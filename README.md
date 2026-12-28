@@ -1,8 +1,8 @@
-# Encounter Lab
+# Hex Strategy
 
 Set up a D&D fight, play it hundreds of times on a real grid, and see how dangerous it is and why.
 
-**Try it:** https://ahmed-sadeq-hussein.github.io/Hex-Strategy/
+**Try it:** https://dramatizer.dev/Hex-Strategy/
 
 **To open it on your own computer:** double-click `index.html`. There is nothing to install.
 
@@ -86,7 +86,7 @@ Run the tests with `python -X utf8 tests/run.py` (needs Python and Microsoft Edg
 
 ## Publishing
 
-`.github/workflows/pages.yml` puts the app on GitHub Pages. It runs only when started by hand from the Actions tab, after Settings > Pages > Source is set to GitHub Actions.
+The live copy is hosted on Cloudflare. To host your own on GitHub Pages, set Settings > Pages > Source to GitHub Actions, then run `.github/workflows/pages.yml` by hand from the Actions tab.
 
 Use the scores to compare fights, not as a promise about your table.
 

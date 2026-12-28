@@ -1,6 +1,6 @@
-# How Encounter Lab works inside
+# How Hex Strategy works inside
 
-Encounter Lab answers one question: how dangerous is this fight? It plays the fight hundreds of times and counts what happens. This page explains the three parts that took the most thought. It is plain JavaScript with no framework, no build step and no server.
+Hex Strategy answers one question: how dangerous is this fight? It plays the fight hundreds of times and counts what happens. This page explains the three parts that took the most thought. It is plain JavaScript with no framework, no build step and no server.
 
 ## 1. The same seed always gives the same fight
 

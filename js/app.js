@@ -126,7 +126,7 @@
   }
   function budget() { const b = Score.book(list(0), list(1)); return b ? `Official budget: <b>${b.label}</b> difficulty, ${b.xp.toLocaleString("en")} XP.` : st.sides[0].length && st.sides[1].length ? "No official budget for this mix (it needs a party with levels and enemies with XP)." : ""; }
   function fightPage() {
-    main.innerHTML = `<div class="stack"><h1>How dangerous is this fight, really?</h1><p class="dim">Set up both sides. The lab plays the fight hundreds of times on a real grid, with every spell slot and trick available, and scores the result.</p></div>
+    main.innerHTML = `<div class="stack"><h1>How dangerous is this fight, really?</h1><p class="dim">Set up both sides. Hex Strategy plays the fight hundreds of times on a real grid, with every spell slot and trick available, and scores the result.</p></div>
       <label style="max-width:360px">Start from an example<select data-preset><option value="">Choose an encounter</option>${[[1, 4], [5, 10], [11, 20]].map(([a, b]) => `<optgroup label="Party level ${a} to ${b}">${PRESETS.map((p, i) => [p, i, +p[1][0][0].split(":")[2]]).filter(x => x[2] >= a && x[2] <= b).sort((x, y) => x[2] - y[2]).map(([p, i, l]) => `<option value="${i}">${p[0]} (level ${l})</option>`).join("")}</optgroup>`).join("")}</select></label>
       <div class="two" id="teams"></div>
       ${mapCard()}${rulesCard()}

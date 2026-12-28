@@ -1,4 +1,4 @@
-/* Encounter Lab fight engine.
+/* Hex Strategy fight engine.
    Pure and seeded: the same setup and seed always give the same fight.
    It is one self-contained function so its source can be handed to a Web Worker
    without a build step (this also works when index.html is opened from disk). */
