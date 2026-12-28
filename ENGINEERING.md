@@ -59,7 +59,13 @@ The encounter builder looks for enemies that reach a danger you choose. Danger i
 
 The comparison tool faces the same noise. It shows the difference between two setups with a margin of error, and says "no clear difference" when luck could explain it. In the tests, two runs of the same fight are compared 20 times to check that this rarely raises a false alarm.
 
-## 5. Something the tests did not catch
+## 5. Checking that the AI can use what it is given
+
+A creature that never picks an ability looks the same as one that has none, so this kind of fault stays hidden. One test part hands the computer each of about 2,000 distinct abilities on its own, against ten kinds of enemy, and fails if it never uses one.
+
+Writing it exposed real faults. Charms did nothing. A feat for archers had no effect. While fixing charms, I found that "save each turn to end it" always failed, so paralysis and fear ran for their full duration. None of the older tests checked that such a save could succeed.
+
+## 6. Something the tests did not catch
 
 Adventuring days carry wounds and spell slots from fight to fight. All the tests passed, but the numbers looked odd: a party told to save its spells still arrived at the last fight with almost none. The rule put a small fixed price on each slot, which a decent target always outweighed.
 
@@ -67,7 +73,7 @@ The new rule makes slots expensive while the party is healthy and cheap once it 
 
 ## Tests
 
-`python -X utf8 tests/run.py` runs the parts in headless Edge, three at a time. They check dice odds against the exact probabilities, creature numbers, class features, every map, house rules, goals, doors, days, imports and random hand-played games.
+`python -X utf8 tests/run.py` runs the parts in headless Edge, three at a time. They check dice odds against the exact probabilities, creature numbers, class features, every map, house rules, goals, doors, days, imports, reactions, feats and random hand-played games.
 
 ## Limits
 

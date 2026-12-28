@@ -21,12 +21,13 @@ Set up a D&D fight, play it hundreds of times on a real grid, and see how danger
 - **House rules:** flanking, no magic, no summons, no healing, no legendary powers, no opportunity attacks, morale, brutal criticals, quick potions, sudden death.
 - **Battle plans:** choose how each side thinks, from Basic to Think ahead, or test which plan works best for a fight.
 - **Maps:** 23, from a tavern to four of 100 by 100 squares, three of them with doors, plus random ones and your own drawings.
-- **Examples:** 33 ready-made fights, from cellar rats to a tarrasque.
-- **Creatures:** 1,072 stat blocks: 1,018 from three free rule sets (330 from SRD 5.1, 328 from SRD 5.2.1, 360 from Black Flag) and 54 originals, with a "Campaign classics" list. Many creatures appear in more than one set, with different numbers. Beholders and mind flayers are not in the free rules, so paste those in yourself. Copy and edit them, add abilities with a form, paste a sheet as text, or open a fillable PDF or a Foundry actor file.
+- **Examples:** 38 ready-made fights, from cellar rats to a tarrasque.
+- **Creatures:** 1,119 stat blocks: 1,018 from three free rule sets (330 from SRD 5.1, 328 from SRD 5.2.1, 360 from Black Flag) and 101 originals, with a "Campaign classics" list. Many creatures appear in more than one set, with different numbers. Beholders and mind flayers are not in the free rules, so paste those in yourself. Copy and edit them, add abilities with a form, paste a sheet as text, or open a fillable PDF or a Foundry actor file.
 - **Lasting areas and auras:** webs, fog, spikes, walls of fire, drifting clouds and auras stay on the map and are drawn in the replay.
-- **Items and kits:** 154 items, 12 ready-made kits and a kit builder. Attunement and item slots are enforced.
+- **Items and kits:** 192 items, 16 ready-made kits and a kit builder. Attunement and item slots are enforced.
 - **Variants:** 11 ways to change any creature, such as Elite, Minion or Fiery.
-- **Create a character:** 9 races, 12 classes with 5 subclasses each, 10 backgrounds, levels 1 to 20.
+- **Create a character:** 9 races, 12 classes with 7 subclasses each, 10 backgrounds, 45 feats, levels 1 to 20.
+- **Reactions:** turn a hit aside, soften it, strike back, step in for an ally, punish a spell and more. When you play by hand, the fight stops and asks which reaction to take. You and the computer can both ready an attack.
 
 Everything stays in your browser. Nothing is uploaded.
 
@@ -60,6 +61,7 @@ Each creature scores every move it could make this turn and takes the best. A ba
 | `js/score.js` | Runs fights in background workers and scores them |
 | `js/spells.js`, `js/classes.js`, `js/maps.js` | Spells, characters and maps |
 | `js/monsters.js`, `js/monsters-more.js` | Creatures, written by `tools/fetch_srd.py` and `tools/fetch_more.py` |
+| `js/feats.js`, `js/reactions.js` | Feats and who they suit; reactions for creatures whose text the importer could not read |
 | `js/subclasses.js`, `js/extras.js` | Extra subclasses; starting buffs, items and summoned creatures |
 | `js/monsters-own.js`, `js/items.js`, `js/kits.js` | Original creatures; items and ready-made kits; the gear popup and Kits page |
 | `js/mapmaker.js`, `js/sandbox.js` | Random and large maps; the picker, and the starting-position board |
@@ -72,14 +74,17 @@ Each creature scores every move it could make this turn and takes the best. A ba
 
 Run the tests with `python -X utf8 tests/run.py` (needs Python and Microsoft Edge).
 
+Three of the parts (`usage0` to `usage2`) give the computer every distinct ability in the game, one at a time, and fail if it never chooses one. Two more check that every feat and item changes how fights go.
+
 ## What is simplified
 
 - Legendary actions follow the turn order, costs and once-a-round limits. A few unusual ones, such as Elemental Roar, Psychic Drain and Command, are left out. Legendary resistance is saved for serious effects.
-- Druids change shape, but shape-changing monsters and Polymorph are left out. Nobody surrenders or readies an action. Flyers can be reached in melee.
+- Druids change shape, but shape-changing monsters and Polymorph are left out. Nobody surrenders. Only weapon attacks can be readied. Flyers can be reached in melee.
+- Charmed creatures avoid attacking their charmer but do not otherwise help it, unless they are under its full control.
 - Swallowed creatures escape by struggling, not by cutting their way out.
 - Regenerating creatures die at 0 hit points. Subclasses start at level 1.
 - Each creature's sheet lists its own abilities that are not simulated.
-- The free rules include one subclass per class. The other four, and six of the ten backgrounds, are originals written for this project. So are 54 creatures and a few items, all marked.
+- The free rules include one subclass per class. The other six, and six of the ten backgrounds, are originals written for this project. So are 101 creatures, most feats and some items, all marked. Original feats have their own names, because most well-known feats are not in the free rules.
 - Walls of fire and blades do not block movement or sight. Wall of Stone, Wall of Force and doors do. Moonbeam stays where it was cast.
 - Loot odds, boss phases and lairs were written for this project.
 - Characters read from a file keep their numbers, but use this app's version of their class.

@@ -168,13 +168,62 @@ const Items = (() => {
   add("thorn-seeds", "Thorn Seeds", "gear", "Uncommon", "Thrown: a 10-foot radius of spikes for 5 rounds, 2d4 for every step", splash({ shape: "sphere", size: 10 }, { ground: 1, difficult: 1, step: 1, left: 5, dmg: [["2d4", "piercing"]], look: "spikes" }, { range: 30 }), OWN);
   add("frost-flask", "Frost Flask", "gear", "Uncommon", "Thrown: 2d6 cold in a 10-foot radius (Constitution, DC 13) and slick ice for 3 rounds", splash({ shape: "sphere", size: 10 }, { ground: 1, difficult: 1, left: 3, look: "ice" }, { range: 30, save: { stat: "con", dc: 13, half: true }, dmg: [["2d6", "cold"]] }), OWN);
 
+  /* --- more from the free rules --- */
+  const reactOf = (when, o) => (s, it, n) => put(s, Object.assign({ id: "item-" + it.id, name: it.name, cost: "reaction", when, range: 5, magical: it.magic || undefined }, JSON.parse(JSON.stringify(o || {}))));
+  const daily = (when, per, o) => reactOf(when, Object.assign({ use: { per } }, o));
+  const needBlade = f => (s, it, n) => arm(s, "blade").length || arm(s, "fist").length ? f(s, it, n) : "no melee weapon";
+  add("scimitar-speed", "Scimitar of Speed", "weapon", "Very rare", "+2, and one more strike as a bonus action", both(weapon(2), s => { const w = arm(s, "blade")[0]; if (w) put(s, Object.assign(JSON.parse(JSON.stringify(w)), { id: "item-speedstrike", name: "Swift Strike", cost: "bonus", follow: undefined, passive: undefined })); }), A);
+  add("luck-blade", "Luck Blade", "weapon", "Legendary", "+1 to hit, damage and saves, and one reroll a day (wishes are left out)", both(weapon(1), saves(1), s => { s.traits.second = (s.traits.second || 0) + 1; }), A);
+  add("berserker-axe", "Berserker Axe", "weapon", "Rare", "+1, and one extra hit point per level (its curse is left out)", both(weapon(1), s => { s.hp += s.level || Math.max(1, Math.round(s.hp / 9)); }), A);
+  add("staff-withering", "Staff of Withering", "weapon", "Rare", "Three times: a strike with +2d10 necrotic damage", needBlade(s => { const w = arm(s, "blade")[0] || arm(s, "fist")[0]; put(s, Object.assign(JSON.parse(JSON.stringify(w)), { id: "item-wither", name: "Withering Strike", cost: "action", passive: undefined, magical: true, use: { per: 3 }, dmg: w.dmg.concat([["2d10", "necrotic"]]) })); }), A);
+  add("efreeti-chain", "Efreeti Chain", "armour", "Legendary", "+3 AC and immune to fire", both(armour(3), s => { s.imm = [...new Set([...(s.imm || []), "fire"])]; }), A);
+  add("glamoured-leather", "Glamoured Studded Leather", "armour", "Rare", "+1 AC", armour(1));
+  add("robe-stars", "Robe of Stars", "cloak", "Very rare", "+1 to saves, and six star-shaped missiles (5d4+5 force each)", both(saves(1), use({ per: 6, range: 120, dmg: [["5d4+5", "force"]] })), A);
+  add("scintillating-robe", "Robe of Scintillating Colours", "cloak", "Very rare", "Three times: foes within 30 feet are stunned for a round (Wisdom, DC 15)", use({ per: 3, range: 0, save: { stat: "wis", dc: 15 }, area: { shape: "aura", size: 30, self: 1, selective: 1 }, status: { name: "Dazzled", conds: ["stunned"], rounds: 1 } }), A);
+  add("mountebank", "Cape of the Mountebank", "cloak", "Rare", "Once: step up to 500 feet away", cast(["dimension door", 1]));
+  add("arachnida", "Cloak of Arachnida", "cloak", "Very rare", "Resists poison, and one web that stays on the map (DC 13)", both(res("poison"), cast(["web", 1, 13])), A);
+  add("spell-turning", "Ring of Spell Turning", "ring", "Legendary", "Advantage on saves against magic (sending spells back is left out)", trait({ magicRes: 1 }), A);
+  add("shooting-stars", "Ring of Shooting Stars", "ring", "Very rare", "Three shooting stars: 5d4 fire in a 15-foot cube (Dexterity, DC 15, for half)", use({ per: 3, range: 60, save: { stat: "dex", dc: 15, half: true }, dmg: [["5d4", "fire"]], area: { shape: "cube", size: 15 } }), A);
+  add("scarab", "Scarab of Protection", "neck", "Legendary", "Advantage on saves against magic", trait({ magicRes: 1 }), A);
+  add("missile-gloves", "Gloves of Missile Snaring", "hands", "Uncommon", "Reaction: cuts the damage of a ranged weapon hit by 1d10 plus Dexterity", s => { if (s.traits.deflect) return "already deflects missiles"; s.traits.deflect = "1d10+" + Math.max(0, mod(s.abil.dex)); }, A);
+  add("arrow-shield", "Arrow-Catching Shield", "shield", "Rare", "Reaction: ranged attacks on you or an ally within 5 feet have disadvantage (simplified)", daily("ward", 99, { self: 1, far: 1 }), A);
+  add("bead-force", "Bead of Force", "gear", "Rare", "Thrown: 5d4 force in a 10-foot radius (Dexterity, DC 15, for nothing)", use({ range: 60, save: { stat: "dex", dc: 15 }, dmg: [["5d4", "force"]], area: { shape: "sphere", size: 10 } }), { magic: true, many: 1 });
+  add("valhalla", "Horn of Valhalla", "", "Rare", "Once: three berserker spirits answer", calls([["berserker", 3]]));
+  add("python-staff", "Staff of the Python", "held", "Uncommon", "Turns into a giant constrictor snake", calls([["giant-constrictor-snake", 1]]), { kind: "Wands and staffs", att: 1 });
+  add("elemental-gem", "Elemental Gem", "gear", "Uncommon", "Breaks to release an earth or fire elemental", calls([["earth-elemental", 1], ["fire-elemental", 1]]), { magic: true, many: 1 });
+  add("invisibility", "Potion of Invisibility", "potion", "Very rare", "Invisible until the drinker attacks", drink({ name: "Hidden", conds: ["invisible"] }));
+  add("invulnerability-potion", "Potion of Invulnerability", "potion", "Rare", "Resists all damage for ten rounds", drink({ rounds: 10, mods: { resist: ["all"] } }));
+
+  /* --- things that react, all original --- */
+  add("parrying-dagger", "Parrying Dagger", "gear", "Common", "Reaction: +2 AC against a melee hit", needBlade(reactOf("hit", { special: "parry", bonus: 2 })), OWN);
+  add("quick-return", "Bracers of the Quick Return", "wrists", "Uncommon", "Reaction: strike back when a melee attack misses you", needBlade(reactOf("missed")), AOWN);
+  add("last-embers", "Cloak of Last Embers", "cloak", "Rare", "Reaction, three times: 3d8 fire to whoever hurts you (Dexterity, DC 15, for half)", daily("rebuke", 3, { range: 60, save: { stat: "dex", dc: 15, half: true }, dmg: [["3d8", "fire"]] }), AOWN);
+  add("sidestep-ring", "Ring of the Sidestep", "ring", "Uncommon", "Reaction, twice: when hurt, appear up to 20 feet away", daily("slip", 2, { teleport: 20 }), AOWN);
+  add("bodyguard-buckler", "Bodyguard's Buckler", "shield", "Uncommon", "Reaction: an attack on an ally within 5 feet has disadvantage", reactOf("ward"), OWN);
+  add("vow-ring", "Vow Ring", "ring", "Rare", "Reaction: take half of a blow meant for an ally within 30 feet", reactOf("guard", { range: 30, take: 1 }), AOWN);
+  add("stormglass", "Stormglass Amulet", "neck", "Uncommon", "Reaction, three times: halve acid, cold, fire, lightning or thunder damage", daily("brace", 3), AOWN);
+  add("boar-spear", "Boar Spear", "weapon", "Uncommon", "+1. Reaction: strike an enemy as it steps into reach", both(weapon(1), s => arm(s, "blade").length ? reactOf("enter")(s, { id: "boar-spear", name: "Boar Spear", magic: 1 }) : undefined), OWN);
+  add("witch-gloves", "Witch-hunter's Gloves", "hands", "Rare", "Reaction: strike anyone who casts a spell within reach", needBlade(reactOf("breaker")), AOWN);
+  add("turtle-charm", "Turtle Charm", "", "Common", "Reaction, once: cut a hit by 2d8", daily("soak", 1, { die: "2d8" }), OWN);
+  add("second-hourglass", "Hourglass of Second Tries", "", "Rare", "Reroll one missed attack or important failed save", s => { s.traits.second = (s.traits.second || 0) + 1; }, AOWN);
+  add("heavy-boots", "Boots of the Anvil", "feet", "Uncommon", "Your opportunity attacks stop people in their tracks", needBlade(trait({ pin: 1 })), OWN);
+
+  /* --- more to throw and drink, original --- */
+  add("glue-bomb", "Glue Bomb", "gear", "Uncommon", "Thrown: a 10-foot square of glue for 3 rounds (Strength, DC 13, or stuck)", splash({ shape: "cube", size: 10 }, { ground: 1, difficult: 1, left: 3, save: { stat: "str", dc: 13 }, status: { name: "Glued", conds: ["restrained"], escape: 13 }, look: "grease" }), OWN);
+  add("shock-bottle", "Bottled Lightning", "gear", "Uncommon", "Thrown: 3d6 lightning in a 5-foot radius (Dexterity, DC 13, for half)", use({ range: 30, save: { stat: "dex", dc: 13, half: true }, dmg: [["3d6", "lightning"]], area: { shape: "sphere", size: 5 } }), { own: 1, many: 1 });
+  add("sleep-dust", "Sleeping Dust", "gear", "Uncommon", "Thrown: puts one creature to sleep until it is hurt (Constitution, DC 13)", use({ range: 20, save: { stat: "con", dc: 13 }, status: { name: "Asleep", conds: ["unconscious"], endOnDmg: 1, wake: 1, saveEnds: 1, not: ["undead", "construct"] } }), { own: 1, many: 1 });
+  add("liquid-courage", "Liquid Courage", "potion", "Common", "8 temporary hit points", drink({ name: "Brave", temp: "8" }), OWN);
+  add("bear-tonic", "Bear Tonic", "potion", "Uncommon", "Resists bludgeoning, piercing and slashing damage for three rounds", drink({ rounds: 3, mods: { resist: ["bludgeoning", "piercing", "slashing"] } }), OWN);
+
   const byId = new Map(L.map(i => [i.id, i]));
   const KITS = [
     { id: "potion-bag", name: "Potion bag", text: "Healing for a long fight", items: [["healing", 4], ["greater-healing", 1]] }, { id: "big-potion-bag", name: "Big potion bag", text: "For tougher days", items: [["greater-healing", 3], ["superior-healing", 1], ["heroism", 1], ["speed", 1]] },
     { id: "plus-1", name: "+1 gear", text: "+1 weapon, bow, armour and wand", items: [["weapon-1", 1], ["bow-1", 1], ["wraps-1", 1], ["armour-1", 1], ["wand-war-1", 1]] }, { id: "plus-2", name: "+2 gear", text: "+2 weapon, bow, armour and wand", items: [["weapon-2", 1], ["bow-2", 1], ["wraps-2", 1], ["armour-2", 1], ["wand-war-2", 1]] }, { id: "plus-3", name: "+3 gear", text: "+3 weapon, bow, armour and wand", items: [["weapon-3", 1], ["bow-3", 1], ["wraps-3", 1], ["armour-3", 1], ["wand-war-3", 1]] },
     { id: "bombs", name: "Bomb satchel", text: "Fire, acid and things that stay on the floor", items: [["alchemist-fire", 2], ["acid-vial", 2], ["oil-barrel", 2], ["frost-flask", 1]] }, { id: "trapper", name: "Trapper's bag", text: "Webs, thorns, nets and caltrops", items: [["web-bomb", 2], ["thorn-seeds", 1], ["caltrops", 2], ["net", 1]] },
     { id: "guardian", name: "Guardian's set", text: "Hard to hurt", items: [["cloak-protection", 1], ["ring-protection", 1], ["adamantine", 1], ["healing", 2]] }, { id: "undead-hunter", name: "Undead hunter", text: "Radiant against the restless dead", items: [["mace-disruption", 1], ["holy-water", 3], ["scroll-spirit-guardians", 1]] }, { id: "dragon-hunter", name: "Dragon hunter", text: "Made for one job", items: [["dragon-slayer", 1], ["giant-slaying-arrow", 2], ["ring-fire", 1], ["resist-fire", 1]] },
-    { id: "war-wizard", name: "War wizard", text: "Extra spells and safety", items: [["wand-fireballs", 1], ["wand-war-1", 1], ["pearl", 1], ["cloak-protection", 1]] }, { id: "standard-bearer", name: "Standard bearer", text: "Auras that carry the team", items: [["rally-banner", 1], ["warm-censer", 1], ["healing", 2]] }
+    { id: "war-wizard", name: "War wizard", text: "Extra spells and safety", items: [["wand-fireballs", 1], ["wand-war-1", 1], ["pearl", 1], ["cloak-protection", 1]] }, { id: "standard-bearer", name: "Standard bearer", text: "Auras that carry the team", items: [["rally-banner", 1], ["warm-censer", 1], ["healing", 2]] },
+    { id: "duellist", name: "Duellist's kit", text: "An answer for every blow", items: [["parrying-dagger", 1], ["quick-return", 1], ["sidestep-ring", 1]] }, { id: "bodyguard", name: "Bodyguard's kit", text: "Keeps somebody else alive", items: [["bodyguard-buckler", 1], ["vow-ring", 1], ["heavy-boots", 1], ["healing", 2]] },
+    { id: "witch-hunter", name: "Witch-hunter's kit", text: "For fighting casters", items: [["witch-gloves", 1], ["stormglass", 1], ["scarab", 1], ["sleep-dust", 1]] }, { id: "troublemaker", name: "Troublemaker's bag", text: "Glue, sparks and sleep", items: [["glue-bomb", 2], ["shock-bottle", 2], ["sleep-dust", 1], ["liquid-courage", 1]] }
   ];
   const LIMIT = { ring: 2 }, SLOT = { weapon: "weapon", bow: "bow", hands2: "pair of wraps", armour: "suit of armour", shield: "shield", cloak: "cloak", neck: "necklace", hands: "pair of gloves", wrists: "pair of bracers", belt: "belt", feet: "pair of boots", head: "hat", ring: "ring", wand: "war wand", held: "staff or wand" };
   /* Put items on a sheet (changes it). Returns what could not be used, and why. */

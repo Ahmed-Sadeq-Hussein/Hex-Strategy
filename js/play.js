@@ -23,12 +23,18 @@ const Play = (() => {
     if (!g.ask) {
       const w = g.f.winner, mine = g.o.team; p.innerHTML = `<div class="note"><b>${w === mine ? "You win." : w < 0 ? "Nobody wins." : "You lose."}</b> ${g.f.rounds} round${g.f.rounds === 1 ? "" : "s"}, ${g.script.length} decisions${g.undo ? `, ${g.undo} taken back` : ""}.</div><div class="row"><button class="btn main" data-g="again">Play again with new dice</button><button class="btn" data-g="retry">Same dice, start over</button><button class="btn" data-g="undo">Take back the last decision</button></div>`; bind(p); g.board.redraw(); return;
     }
+    if (g.ask.react) {
+      const a = g.ask, r = a.react;
+      p.innerHTML = `<div class="note stack react" style="gap:10px" role="group" aria-label="Reaction"><div class="row between"><h3>${esc(name(a.u))} can react</h3><span class="small dim">Round ${a.round}. One reaction a round.</span></div><p>${esc(r.say)}</p><div class="row">${r.opts.map(([id, n, note]) => `<button class="btn" data-g="react" data-v="${esc(id)}"><b>${esc(n)}</b>${note ? ` <span class="small dim">${esc(note)}</span>` : ""}</button>`).join("")}<button class="btn main" data-g="react" data-v="no">Let it pass</button></div></div>
+        <div class="row"><button class="btn" data-g="react" data-v="ai">Let the computer decide reactions from now on</button><button class="btn" data-g="undo" ${g.script.length ? "" : "disabled"}>Undo</button></div>`;
+      bind(p); g.board.redraw(); return;
+    }
     const a = g.ask, k = g.pick && a.list.find(x => x.id === g.pick), groups = [["action", a.act ? "Action" : "Extra attack"], ["bonus", "Bonus action"]];
     p.innerHTML = `<div class="row between"><h3>${esc(name(a.u))}'s turn</h3><span class="small dim">Round ${a.round}. ${a.move} ft. of movement${a.act ? ", action" : ""}${a.bonus ? ", bonus action" : ""}${a.conc ? ". Concentrating on " + esc(a.conc) : ""}</span></div>
       ${k ? aimBox(k) : `${groups.map(([c, n]) => { const l = a.list.filter(x => x.cost === c); return l.length ? `<div class="row"><span class="small dim traylab">${n}</span>${l.map(x => `<button class="chip" data-g="pick" data-v="${esc(x.id)}">${esc(x.name)}${x.slot ? ` <span class="dim">lv ${x.slot}</span>` : x.left != null ? ` <span class="dim">x${x.left}</span>` : ""}</button>`).join("")}</div>` : ""; }).join("")}
-        <div class="row"><span class="small dim traylab">Other</span>${[["dash", "Dash", a.can.dash], ["disengage", "Disengage", a.can.disengage], ["dodge", "Dodge", a.can.dodge], ["hide", "Hide", a.can.hide], ["free", "Break free of " + a.can.free, a.can.free], ["surge", "Action Surge", a.can.surge]].filter(x => x[2]).map(([c, n]) => `<button class="chip" data-g="do" data-v="${c}">${esc(n)}</button>`).join("")}</div>
+        <div class="row"><span class="small dim traylab">Other</span>${[["dash", "Dash", a.can.dash], ["disengage", "Disengage", a.can.disengage], ["dodge", "Dodge", a.can.dodge], ["hide", "Hide", a.can.hide], ["free", "Break free of " + a.can.free, a.can.free], ["surge", "Action Surge", a.can.surge]].filter(x => x[2]).map(([c, n]) => `<button class="chip" data-g="do" data-v="${c}">${esc(n)}</button>`).join("")}${(a.ready || []).map(([id, n]) => `<button class="chip" data-g="ready" data-v="${esc(id)}" title="Use your action to wait, then strike the first enemy that comes within range">Ready ${esc(n)}</button>`).join("")}</div>
         <p class="small dim">${a.reach.length > 1 ? "Press a shaded square to move. Squares with a dot let an enemy strike at you on the way." : "No movement left."}</p>`}
-      <div class="row"><button class="btn main" data-g="do" data-v="end">End turn</button><button class="btn" data-g="do" data-v="auto">Let the computer finish this turn</button><button class="btn" data-g="undo" ${g.script.length ? "" : "disabled"}>Undo</button></div>`;
+      <div class="row"><button class="btn main" data-g="do" data-v="end">End turn</button><button class="btn" data-g="do" data-v="auto">Let the computer finish this turn</button><button class="btn" data-g="undo" ${g.script.length ? "" : "disabled"}>Undo</button><label class="check small"><input type="checkbox" data-g="quiet" ${a.quiet ? "" : "checked"}>Ask me about reactions</label></div>`;
     bind(p); g.board.redraw();
   }
   function aimBox(k) {
@@ -40,12 +46,12 @@ const Play = (() => {
       const b = e.target.closest("[data-g]"); if (!b || !G || G.board.playing) return; const v = b.dataset.v, k = b.dataset.g;
       if (k === "pick") { const x = G.ask.list.find(q => q.id === v); if (x.aim.k === "go" && x.slots.length < 2) return send("use", x.id, x.slots[0] || 0, 0); G.pick = v; G.slot = x.slots[0] || 0; G.rot = 0; menu(); }
       else if (k === "cancel") { G.pick = null; menu(); } else if (k === "slot") { G.slot = +v; menu(); } else if (k === "turn") { G.rot = (G.rot + 1) % 4; G.board.redraw(); }
-      else if (k === "tgt") send("use", G.pick, G.slot, +v); else if (k === "do") send(v); else if (k === "undo") undo();
+      else if (k === "tgt") send("use", G.pick, G.slot, +v); else if (k === "do") send(v); else if (k === "undo") undo(); else if (k === "react") send("react", v); else if (k === "ready") send("ready", v); else if (k === "quiet") send("quiet", b.checked ? 0 : 1);
       else if (k === "retry") start(G.o); else if (k === "again") start(Object.assign({}, G.o, { seed: 1 + Math.floor(Math.random() * 1e9) }));
     };
   }
   function click(c) {
-    const g = G; if (!g || !g.ask) return; const k = g.pick && g.ask.list.find(x => x.id === g.pick);
+    const g = G; if (!g || !g.ask || g.ask.react) return; const k = g.pick && g.ask.list.find(x => x.id === g.pick);
     if (!k) { if (g.ask.reach.some(r => r[0] === c)) send("move", c); return; }
     const m = k.aim;
     if (m.ids) { const i = m.ids.find(i => cellsOf(i).includes(c)); if (i !== undefined) send("use", k.id, g.slot, i); }
@@ -54,7 +60,7 @@ const Play = (() => {
   }
   /* Arrow keys move a cursor over the squares, Enter presses the one it is on, Escape cancels. */
   function key(e) {
-    const g = G; if (!g || !g.ask) return false; const s = g.board.state[g.ask.u]; if (g.at < 0) g.at = s[1] * g.W + s[0];
+    const g = G; if (!g || !g.ask || g.ask.react) return false; const s = g.board.state[g.ask.u]; if (g.at < 0) g.at = s[1] * g.W + s[0];
     const d = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -g.W, ArrowDown: g.W }[e.key];
     if (d) { const n = g.at + d, H = g.setup.map.rows.length; if (n >= 0 && n < g.W * H && !(Math.abs(d) === 1 && Math.floor(n / g.W) !== Math.floor(g.at / g.W))) g.at = n; g.cursor = 1; g.board.redraw(); return true; }
     if (e.key === "Enter" || e.key === " ") { click(g.at); return true; }
@@ -63,7 +69,7 @@ const Play = (() => {
     return false;
   }
   function paint(x, S) {
-    const g = G; if (!g || !g.ask) return; const W = g.W, k = g.pick && g.ask.list.find(q => q.id === g.pick), sq = (c, col, a, pad = 1) => { x.globalAlpha = a; x.fillStyle = col; x.fillRect((c % W) * S + pad, ((c / W) | 0) * S + pad, S - pad * 2, S - pad * 2); x.globalAlpha = 1; };
+    const g = G; if (!g || !g.ask) return; if (g.ask.react) { const u = g.board.state[g.ask.u], n = g.board.units[g.ask.u].n; if (u) { x.strokeStyle = Board.css("--warn") || "#e0a020"; x.lineWidth = 3; x.strokeRect(u[0] * S, u[1] * S, S * n, S * n); } return; } const W = g.W, k = g.pick && g.ask.list.find(q => q.id === g.pick), sq = (c, col, a, pad = 1) => { x.globalAlpha = a; x.fillStyle = col; x.fillRect((c % W) * S + pad, ((c / W) | 0) * S + pad, S - pad * 2, S - pad * 2); x.globalAlpha = 1; };
     const mine = Board.css(g.o.team ? "--enemy" : "--party"), foe = Board.css("--bad");
     if (!k) for (const [c, , risk] of g.ask.reach) { sq(c, mine, c === g.at ? 0.5 : 0.2); if (risk) { x.fillStyle = foe; x.beginPath(); x.arc((c % W + 0.5) * S, (((c / W) | 0) + 0.5) * S, S * 0.09, 0, 7); x.fill(); } }
     else if (k.aim.ids) { for (const i of k.aim.ids) for (const c of cellsOf(i)) sq(c, k.aim.k === "foe" ? foe : "#1fae6b", 0.4, 0); }

@@ -83,6 +83,7 @@ const Extras = (() => {
   function dress(sheet, ids, rules) {
     // Without magic, a character goes back to what they are without their magic items.
     if (rules && rules.noMagic && sheet.built && (sheet.built.items || []).some(([i]) => (Items.get(i) || {}).magic)) sheet = Object.assign(makeCharacter(Object.assign({}, sheet.built, { items: sheet.built.items.filter(([i]) => !(Items.get(i) || {}).magic) })), { id: sheet.id });
+    if (rules && rules.feats && sheet.built && !(sheet.feats || []).length) sheet = Object.assign(makeCharacter(Object.assign({}, sheet.built, { items: rules.noMagic ? (sheet.built.items || []).filter(([i]) => !(Items.get(i) || {}).magic) : sheet.built.items, feats: FEAT_PICKS[sheet.built.cls] })), { id: sheet.id });
     const list = [...new Set(ids || [])].map(buff).filter(Boolean);
     if (!list.length) return { sheet, start: [], unused: sheet.unused || [] };
     const s = JSON.parse(JSON.stringify(sheet));

@@ -11,7 +11,7 @@ const RACES = {
   goliath: { name: "Goliath", size: "medium", speed: 35, text: "Shrugs off part of a heavy hit a few times a day.", stone: 1 },
   orc: { name: "Orc", size: "medium", speed: 30, dark: 120, traits: { relentless: 1, aggressive: 1 }, text: "Fights on at 1 hit point once, and charges in fast." },
   dragonborn: { name: "Dragonborn", size: "medium", speed: 30, dark: 60, breath: 1, res: ["fire"], text: "Fire breath in a 15-foot cone, and resists fire." },
-  tiefling: { name: "Tiefling", size: "medium", speed: 30, dark: 60, res: ["fire"], cantrip: "fire bolt", text: "Resists fire and can throw a fire bolt." }
+  tiefling: { name: "Tiefling", size: "medium", speed: 30, dark: 60, res: ["fire"], cantrip: "fire bolt", text: "Resists fire and can throw a fire bolt. From level 3, burns someone who hurts them, once a day (Hellish Rebuke)." }
 };
 /* bonus = [+2, +1] */
 const BACKGROUNDS = {
@@ -73,7 +73,7 @@ const CLASSES = {
       b.say("Bardic Inspiration (" + die + ") turns one near miss into a hit.");
     },
     subs: {
-      lore: { name: "College of Lore", text: "Cutting Words: subtracts a die from an enemy's attack.", f(b) { b.add({ id: "cutting", name: "Cutting Words", cost: "reaction", special: "cut", die: b.die, use: { res: "insp" } }); } },
+      lore: { name: "College of Lore", text: "Cutting Words: subtracts a die from an attack on you or an ally.", f(b) { b.add({ id: "cutting", name: "Cutting Words", cost: "reaction", special: "cut", range: 60, die: b.die, use: { res: "insp" } }); } },
       wardrums: { name: "College of War Drums", own: 1, text: "A drumbeat gives the whole party extra hit points.", f(b) { b.add({ id: "war-beat", name: "War Beat", cost: "bonus", side: "ally", range: 30, targets: 4, use: { per: 2 }, status: { name: "War Beat", temp: "1d6+" + b.L } }); } },
       nightmares: { name: "College of Nightmares", own: 1, text: "A dreadful chord damages and frightens a group.", f(b) { b.add({ id: "dread-chord", name: "Dread Chord", cost: "action", range: 60, magical: 1, use: { per: 2 }, save: { stat: "wis", dc: b.dc, half: true }, dmg: [[(1 + Math.ceil(b.L / 2)) + "d6", "psychic"]], area: { shape: "sphere", size: 10, selective: 1 }, status: { name: "Frightened", conds: ["frightened"], saveEnds: 1 } }); } }
     }
@@ -190,7 +190,7 @@ const CLASSES = {
   },
   warlock: {
     name: "Warlock", hd: 8, saves: ["wis", "cha"], order: ["cha", "con", "dex", "wis", "int", "str"], armour: "light", weapons: ["dagger"], cast: "pact", stat: "cha",
-    cantrips: ["eldritch blast"], spells: ["burning hands", "bane", "hold person", "misty step", "shatter", "scorching ray", "fear", "hypnotic pattern", "counterspell", "darkness", "blight", "hold monster"],
+    cantrips: ["eldritch blast"], spells: ["burning hands", "bane", "hold person", "misty step", "shatter", "scorching ray", "fear", "hypnotic pattern", "counterspell", "darkness", "blight", "hold monster", "hellish rebuke"],
     text: "Steady force blasts and a few strong spells.", f(b) { if (b.L >= 2) { b.blast = b.m("cha"); b.say("Agonizing Blast: adds Charisma to every beam."); } b.arcanum = [[11, "circle of death"], [13, "finger of death"], [15, "power word stun"]].filter(q => b.L >= q[0]).map(q => q[1]); if (b.arcanum.length) b.say("Mystic Arcanum: " + b.arcanum.map(titleCase).join(", ") + ", once each."); },
     subs: {
       fiend: { name: "The Fiend", text: "Kills grant extra hit points. Adds Fireball.", f(b) { b.t.killTemp = b.L + b.m("cha"); b.spells.unshift("fireball"); if (b.L >= 10) b.res.push("fire"); if (b.L >= 14) b.add({ id: "hurl", name: "Hurl Through Hell", cost: "bonus", follow: 1, attack: 99, melee: false, range: 60, magical: 1, use: { per: 1 }, dmg: [["10d10", "psychic"]] }); } },
@@ -212,29 +212,30 @@ const CLASSES = {
 const ARRAY = [15, 14, 13, 12, 10, 8];
 
 /* Standard array in the class's favourite order, background bonuses, then level-up increases. */
-function autoScores(cls, level, bg) {
+function autoScores(cls, level, bg, feats) {
   const c = CLASSES[cls], s = {};
   c.order.forEach((k, i) => s[k] = ARRAY[i]);
   if (BACKGROUNDS[bg]) { s[BACKGROUNDS[bg].bonus[0]] += 2; s[BACKGROUNDS[bg].bonus[1]] += 1; }
-  return raiseScores(s, c, level);
+  return raiseScores(s, c, level, feats);
 }
-function raiseScores(s, c, level) {
+function raiseScores(s, c, level, feats) {                        // the first feat is free, each later one takes the place of +2
   s = Object.assign({}, s);
-  let pts = [4, 8, 12, 16, 19].filter(l => level >= l).length * 2;
+  let pts = Math.max(0, [4, 8, 12, 16, 19].filter(l => level >= l).length - Math.max(0, (feats || 0) - 1)) * 2;
   for (const k of c.order) while (pts > 0 && s[k] < 20) { s[k]++; pts--; }
   return s;
 }
 
-/* o = {name, race, cls, sub, bg, level, weapon, gear (0 to 3, or left out to suit the level), scores (optional, final), spells (optional list)} */
+/* o = {name, race, cls, sub, bg, level, weapon, feats (list of ids), gear (0 to 3, or left out to suit the level), scores (optional, final), spells (optional list)} */
 function makeCharacter(o) {
   const c = CLASSES[o.cls], race = RACES[o.race] || RACES.human, bg = BACKGROUNDS[o.bg] || { bonus: [] }, L = Math.max(1, Math.min(20, o.level | 0 || 1));
   if (!c) throw new Error("Unknown class: " + o.cls);
-  const abil = o.scores ? Object.assign({}, o.scores) : autoScores(o.cls, L, o.bg);
+  const abil = o.scores ? Object.assign({}, o.scores) : autoScores(o.cls, L, o.bg, Math.min(featRoom(L), (o.feats || []).filter(f => FEATS[f]).length));
   const m = k => Engine.mod(abil[k]), pb = 2 + Math.floor((L - 1) / 4), gear = o.gear == null || o.gear === "" ? (L >= 17 ? 3 : L >= 11 ? 2 : L >= 5 ? 1 : 0) : o.gear | 0;
   const b = {
     L, m, pb, gear, abil, t: {}, abilities: [], pools: {}, features: [], res: (race.res || []).slice(), speed: race.speed, dark: race.dark || 0, armour: c.armour, cast: c.cast, stat: c.stat, spells: (c.spells || []).slice(),
     extra: c.extra && L >= c.extra ? 2 : 1, saves: c.saves.slice(), imm: [], ci: [], fly: 0, hpPer: (race.hpPer || 0) + (bg.hpPer || 0), acBonus: bg.ac || 0, temp: 0, riderDmg: [], potions: 1 + (bg.potions || 0), dc: 8 + pb + (c.stat ? m(c.stat) : m(o.cls === "monk" ? "wis" : "dex")),
-    add: a => b.abilities.push(a), pool: (k, n) => b.pools[k] = n, say: t => b.features.push(t)
+    add: a => b.abilities.push(a), pool: (k, n) => b.pools[k] = n, say: t => b.features.push(t), cls: o.cls,
+    react: (id, name, when, more) => b.abilities.push(Object.assign({ id, name, cost: "reaction", when, range: 5 }, more))
   };
   Object.assign(b.t, race.traits, bg.traits);
   const adv = [...(race.saveAdv || []), ...(b.t.saveAdvAdd || [])]; delete b.t.saveAdvAdd;
@@ -246,6 +247,18 @@ function makeCharacter(o) {
   c.f(b);
   const subLevel = 1, sub = c.subs[o.sub] || Object.values(c.subs)[0];
   if (L >= subLevel) { sub.f(b); b.features.push(sub.name + ": " + sub.text); }
+
+  // Feats come after the class, so they can see its armour, weapon and saves.
+  b.wk = c.weapons.includes(o.weapon) ? o.weapon : c.weapons[0]; b.w = WEAPONS[b.wk];
+  const feats = [], noFeat = [];
+  for (const id of [...new Set(o.feats || [])]) {
+    const f = FEATS[id]; if (!f) continue;
+    const why = feats.length >= featRoom(L) ? "no room at this level" : L < (f.min || 1) ? "needs level " + f.min : f.need ? f.need(b) : "";
+    if (why) { noFeat.push([id, why]); continue; }
+    if (f.f) f.f(b); feats.push(f); b.features.push(f.name + ": " + f.text);
+  }
+
+  if (o.race === "tiefling" && L >= 3) b.abilities.push(...makeSpell("hellish rebuke", { dc: 8 + pb + m("cha"), atk: 0, mod: m("cha"), level: L, per: 1 }).map(a => Object.assign(a, { id: "race-rebuke", dmg: [["3d10", "fire"]] })));
 
   if (b.wild) b.abilities.push({ id: "wild-shape", name: "Wild Shape", cost: b.moon ? "bonus" : "action", side: "self", use: { per: 2, short: 1 }, shape: { pick: b.wild.split(" "), ...(b.moon && L >= 6 ? { magic: 1 } : {}) } });
 
@@ -318,6 +331,8 @@ function makeCharacter(o) {
   if (gear > 1) sheet.plusArmour = gear - 1;
   if (b.known) { sheet.known = b.known; sheet.avail = b.avail; sheet.limit = b.limit; }
   const out = JSON.parse(JSON.stringify(sheet));
+  for (const f of feats) if (f.after) f.after(out, b);
+  if (feats.length) out.feats = feats.map(f => f.id); if (noFeat.length) out.featsUnused = noFeat;
   if (o.items && o.items.length) { const no = Items.equip(out, o.items); out.features.push("Items: " + (Items.words(out.worn.list) || "none in use")); if (no.length) out.unused = no; }
   return out;
 }

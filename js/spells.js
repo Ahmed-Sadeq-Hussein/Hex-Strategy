@@ -31,7 +31,7 @@ const SPELLS = {
   "inflict wounds": { l: 1, range: 5, atk: 1, melee: 1, dmg: [["3d10", "necrotic"]], up: { dmg: "1d10" } },
   "heroism": { l: 1, range: 5, side: "ally", conc: 1, status: { name: "Heroism", tempTurn: "MOD" } },
   "false life": { l: 1, side: "self", status: { name: "False Life", temp: "1d4+4" } },
-  "hellish rebuke": { l: 1, range: 60, save: "dex", half: 1, dmg: [["2d10", "fire"]], up: { dmg: "1d10" } },
+  "hellish rebuke": { l: 1, cost: "reaction", when: "rebuke", range: 60, save: "dex", half: 1, dmg: [["2d10", "fire"]], up: { dmg: "1d10" } },
   "grease": { l: 1, range: 60, area: { shape: "cube", size: 10 }, zone: { any: 1, ground: 1, difficult: 1, save: "dex", look: "grease", status: { name: "Prone", conds: ["prone"], until: "stand", rounds: 99 } } },
   "fog cloud": { l: 1, range: 120, conc: 1, area: { shape: "sphere", size: 20 }, zone: { any: 1, obscure: 1, look: "fog" } },
   // level 2
@@ -126,7 +126,7 @@ function makeSpell(name, c) {
   if (s.dmg) a.dmg = s.dmg.map(([d, t]) => [s.l === 0 && !s.beams ? d.replace(/^\d+/, n => n * tier) : fix(d), t]);
   a.count = s.beams ? tier : s.count;
   if (a.count === undefined) delete a.count;
-  for (const k of ["side", "targets", "conc", "special", "pool", "area", "up", "teleport"]) if (s[k] !== undefined) a[k] = JSON.parse(JSON.stringify(s[k]));
+  for (const k of ["side", "targets", "conc", "special", "pool", "area", "up", "teleport", "when"]) if (s[k] !== undefined) a[k] = JSON.parse(JSON.stringify(s[k]));
   if (s.heal) a.heal = fix(s.heal);
   if (c.healBonus && s.heal && s.l) a.heal += "+" + (c.healBonus + s.l);
   if (s.status) a.status = statusOf(s.status);
