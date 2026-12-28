@@ -114,6 +114,8 @@ const Items = (() => {
   add("bracers-archery", "Bracers of Archery", "wrists", "Uncommon", "+2 damage with bows", s => { const w = singles(s).filter(a => !a.melee && /bow/i.test(a.name)); if (!w.length) return "no bow"; w.forEach(a => { a.dmg[0][0] += "+2"; }); }, A);
   add("speed-boots", "Boots of Speed", "feet", "Rare", "Doubles walking speed (assumes they are already on)", s => { s.speed *= 2; }, A);
   add("winged-boots", "Winged Boots", "feet", "Uncommon", "Flies at walking speed", s => { s.fly = Math.max(s.fly || 0, s.speed); }, A);
+  add("swim-ring", "Ring of Swimming", "ring", "Uncommon", "Swims at 40 feet", s => { s.swim = Math.max(s.swim || 0, 40); });
+  add("manta-cloak", "Cloak of the Manta Ray", "cloak", "Uncommon", "Swims at 60 feet", s => { s.swim = Math.max(s.swim || 0, 60); });
   add("broom", "Broom of Flying", "", "Uncommon", "Flies at 50 feet", s => { s.fly = Math.max(s.fly || 0, 50); });
   add("circlet", "Circlet of Blasting", "head", "Uncommon", "One scorching ray (+5 to hit)", cast(["scorching ray", 1, 0, { atk: 5 }]));
   add("brilliance", "Helm of Brilliance", "head", "Very rare", "Resists fire, +1d6 fire damage, two fireballs and a wall of fire (DC 18)", both(res("fire"), weapon(0, rider("1d6", "fire")), cast(["fireball", 2, 18], ["wall of fire", 1, 18])), A);

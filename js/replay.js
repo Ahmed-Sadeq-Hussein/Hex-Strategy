@@ -3,13 +3,13 @@ const Board = (() => {
   const css = k => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
   const TINT = { fire: "#f0602c", cold: "#58b7ea", lightning: "#6f7df2", acid: "#8cc63f", poison: "#5a9c3c", necrotic: "#6b4c8f", radiant: "#f3c12d", force: "#b25ce0", thunder: "#7f96b2", psychic: "#dd5fa8", heal: "#1fae6b", magic: "#8f7ae8", slashing: "#c94f4f", piercing: "#c94f4f", bludgeoning: "#c94f4f" };
   function ground(c, map, s) {
-    const x = c.getContext("2d"), rows = map.rows, col = { "#": css("--wall"), "~": css("--rough"), o: css("--floor"), "^": css("--hazard"), x: css("--chasm"), ".": css("--floor"), "+": css("--floor") };
+    const x = c.getContext("2d"), rows = map.rows, col = { "#": css("--wall"), "~": css("--rough"), o: css("--floor"), "^": css("--hazard"), x: css("--chasm"), s: css("--shallow"), w: css("--deep"), ".": css("--floor"), "+": css("--floor") };
     x.fillStyle = col["."]; x.fillRect(0, 0, c.width, c.height);
     rows.forEach((r, j) => [...r].forEach((ch, i) => {
       if (ch !== "." && ch !== "o") { x.fillStyle = col[ch]; x.fillRect(i * s, j * s, s + 0.5, s + 0.5); }
       if (ch === "o") { x.fillStyle = css("--cover"); x.beginPath(); x.roundRect ? x.roundRect(i * s + s * 0.16, j * s + s * 0.16, s * 0.68, s * 0.68, s * 0.14) : x.rect(i * s + s * 0.16, j * s + s * 0.16, s * 0.68, s * 0.68); x.fill(); }
       if (ch === "+") door(x, i, j, s, true);
-      if (ch === "~" && s > 14) { x.strokeStyle = css("--ink2"); x.globalAlpha = 0.35; x.lineWidth = 1; for (const k of [0.35, 0.7]) { x.beginPath(); x.moveTo(i * s + s * 0.2, (j + k) * s); x.quadraticCurveTo((i + 0.5) * s, (j + k - 0.18) * s, (i + 0.8) * s, (j + k) * s); x.stroke(); } x.globalAlpha = 1; }
+      if ("~sw".includes(ch) && s > 14) { x.strokeStyle = ch === "~" ? css("--ink2") : "#fff"; x.globalAlpha = ch === "~" ? 0.35 : 0.28; x.lineWidth = 1; for (const k of [0.35, 0.7]) { x.beginPath(); x.moveTo(i * s + s * 0.2, (j + k) * s); x.quadraticCurveTo((i + 0.5) * s, (j + k - 0.18) * s, (i + 0.8) * s, (j + k) * s); x.stroke(); } x.globalAlpha = 1; }
       if (ch === "^" && s > 14) { x.fillStyle = "#ffd27a"; x.globalAlpha = 0.7; x.beginPath(); x.arc((i + 0.3 + (i * 7 + j * 3) % 4 * 0.12) * s, (j + 0.5) * s, s * 0.09, 0, 7); x.fill(); x.globalAlpha = 1; }
     }));
     if (s > 9) { x.strokeStyle = css("--ink"); x.globalAlpha = 0.12; x.lineWidth = 1; x.beginPath(); for (let i = 0; i <= rows[0].length; i++) { x.moveTo(i * s, 0); x.lineTo(i * s, c.height); } for (let j = 0; j <= rows.length; j++) { x.moveTo(0, j * s); x.lineTo(c.width, j * s); } x.stroke(); x.globalAlpha = 1; }

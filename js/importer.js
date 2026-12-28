@@ -203,7 +203,7 @@ const Importer = (() => {
 
   function interpret(raw) {
     const s = {
-      id: slug(raw.name), name: raw.name, kind: raw.kind || "monster", size: raw.size, type: raw.type, ac: raw.ac, hp: raw.hp, speed: raw.speed, fly: raw.fly || undefined,
+      id: slug(raw.name), name: raw.name, kind: raw.kind || "monster", size: raw.size, type: raw.type, ac: raw.ac, hp: raw.hp, speed: raw.speed, fly: raw.fly || undefined, ...(raw.swim ? { swim: raw.swim } : {}),
       abil: raw.abil, saves: raw.saves, cr: raw.cr, xp: raw.xp, prof: raw.prof || 2, res: raw.res, imm: raw.imm, vuln: raw.vuln, ci: raw.ci, dark: raw.dark || 0, blind: raw.blind || 0, stealth: raw.stealth, passive: raw.passive,
       metal: raw.metal || undefined, traits: {}, abilities: [], notes: []
     };
@@ -489,7 +489,7 @@ const Importer = (() => {
     const grabLine = re => (one(re) || "").split(";");
     const raw = {
       name: lines[0].slice(0, 60), kind: level && !cr ? "pc" : "monster", size: kindLine ? kindLine[1].toLowerCase() : "medium", type: kindLine ? (/swarm/i.test(kindLine[2]) ? "swarm" : kindLine[2].toLowerCase()) : "humanoid",
-      ac: ac || 10, hp: hp || 1, speed: parseInt(sp) || 0, fly: +(sp.match(/fly (\d+)/i) || [0, 0])[1], abil: ab, saves, cr: cr ? crNum(cr) : undefined, prof: cr ? 2 + Math.floor(Math.max(0, crNum(cr) - 1) / 4) : 2 + Math.floor((Math.max(1, level) - 1) / 4),
+      ac: ac || 10, hp: hp || 1, speed: parseInt(sp) || 0, fly: +(sp.match(/fly (\d+)/i) || [0, 0])[1], swim: +(sp.match(/swim (\d+)/i) || [0, 0])[1], abil: ab, saves, cr: cr ? crNum(cr) : undefined, prof: cr ? 2 + Math.floor(Math.max(0, crNum(cr) - 1) / 4) : 2 + Math.floor((Math.max(1, level) - 1) / 4),
       res: defences(grabLine(/^(?:Damage )?Resistances?[:\s]+(.+)$/im)), imm: defences(grabLine(/^(?:Damage )?Immunities[:\s]+(.+)$/im)), vuln: defences(grabLine(/^(?:Damage )?Vulnerabilit(?:y|ies)[:\s]+(.+)$/im)),
       ci: CONDS.filter(c => new RegExp(c, "i").test((one(/^Condition Immunities[:\s]+(.+)$/im) || "") + (one(/^Immunities[:\s]+(.+)$/im) || ""))),
       dark: +(se.match(/(?:darkvision|truesight) (\d+)/i) || [0, 0])[1], blind: +(se.match(/(?:blindsight|truesight) (\d+)/i) || [0, 0])[1], passive: +(se.match(/passive perception (\d+)/i) || [])[1] || undefined, stealth: +(String(text || "").match(/stealth \+(\d+)/i) || [])[1] || undefined, metal: /mail|plate|splint/i.test(one(/^(?:Armor Class|AC)[:\s]+(.+)$/im) || ""), entries

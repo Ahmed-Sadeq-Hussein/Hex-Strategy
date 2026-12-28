@@ -1,8 +1,10 @@
 # Hex Strategy
 
+[![Tests](https://github.com/Ahmed-Sadeq-Hussein/Hex-Strategy/actions/workflows/tests.yml/badge.svg)](https://github.com/Ahmed-Sadeq-Hussein/Hex-Strategy/actions/workflows/tests.yml)
+
 Set up a D&D fight, play it hundreds of times on a real grid, and see how dangerous it is and why.
 
-**Try it:** https://dramatizer.dev/Hex-Strategy/
+**Try it:** https://dramatizer.dev/Hex-Strategy/ or go straight to [a fight](https://dramatizer.dev/Hex-Strategy/#watch).
 
 **To open it on your own computer:** double-click `index.html`. There is nothing to install.
 
@@ -22,9 +24,11 @@ Set up a D&D fight, play it hundreds of times on a real grid, and see how danger
 - **Battle plans:** choose how each side thinks, from Basic to Think ahead, or test which plan works best for a fight.
 - **Maps:** 23, from a tavern to four of 100 by 100 squares, three of them with doors, plus random ones and your own drawings.
 - **Examples:** 38 ready-made fights, from cellar rats to a tarrasque.
-- **Creatures:** 1,119 stat blocks: 1,018 from three free rule sets (330 from SRD 5.1, 328 from SRD 5.2.1, 360 from Black Flag) and 101 originals, with a "Campaign classics" list. Many creatures appear in more than one set, with different numbers. Beholders and mind flayers are not in the free rules, so paste those in yourself. Copy and edit them, add abilities with a form, paste a sheet as text, or open a fillable PDF or a Foundry actor file.
+- **Creatures:** 1,151 stat blocks: 1,018 from three free rule sets (330 from SRD 5.1, 328 from SRD 5.2.1, 360 from Black Flag) and 133 originals, with a "Campaign classics" list. Many creatures appear in more than one set, with different numbers. Beholders and mind flayers are not in the free rules, so paste those in yourself. Copy and edit them, add abilities with a form, paste a sheet as text, or open a fillable PDF or a Foundry actor file.
 - **Lasting areas and auras:** webs, fog, spikes, walls of fire, drifting clouds and auras stay on the map and are drawn in the replay.
-- **Items and kits:** 192 items, 16 ready-made kits and a kit builder. Attunement and item slots are enforced.
+- **Water:** shallow water slows everyone. Deep water halves movement for anyone who cannot swim or fly and makes swinging weapons harder (stabbing is fine). Swimmers use their real swimming speeds, resist fire in deep water, and some cannot leave it. Drowning and depth are not simulated.
+- **Story fights:** a crime lord's den, a vault heist with five endings, and a god-king's last stand. The characters and places are original.
+- **Items and kits:** 194 items, 16 ready-made kits and a kit builder. Attunement and item slots are enforced.
 - **Variants:** 11 ways to change any creature, such as Elite, Minion or Fiery.
 - **Create a character:** 9 races, 12 classes with 7 subclasses each, 10 backgrounds, 45 feats, levels 1 to 20.
 - **Reactions:** turn a hit aside, soften it, strike back, step in for an ally, punish a spell and more. When you play by hand, the fight stops and asks which reaction to take. You and the computer can both ready an attack.
@@ -59,6 +63,7 @@ Each creature scores every move it could make this turn and takes the best. A ba
 |---|---|
 | `js/engine.js` | Rules, grid, and how creatures choose what to do |
 | `js/score.js` | Runs fights in background workers and scores them |
+| `js/swim.js` | Swimming speeds, from the same free rules |
 | `js/spells.js`, `js/classes.js`, `js/maps.js` | Spells, characters and maps |
 | `js/monsters.js`, `js/monsters-more.js` | Creatures, written by `tools/fetch_srd.py` and `tools/fetch_more.py` |
 | `js/feats.js`, `js/reactions.js` | Feats and who they suit; reactions for creatures whose text the importer could not read |
@@ -72,7 +77,7 @@ Each creature scores every move it could make this turn and takes the best. A ba
 
 [ENGINEERING.md](ENGINEERING.md) explains the seeded fights, the look-ahead AI and how the engine got faster.
 
-Run the tests with `python -X utf8 tests/run.py` (needs Python and Microsoft Edge).
+Run the tests with `python -X utf8 tests/run.py` (needs Python, and Edge or Chrome). GitHub runs them on every push.
 
 Three of the parts (`usage0` to `usage2`) give the computer every distinct ability in the game, one at a time, and fail if it never chooses one. Two more check that every feat and item changes how fights go.
 

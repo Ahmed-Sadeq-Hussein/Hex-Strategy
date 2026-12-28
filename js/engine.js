@@ -163,12 +163,13 @@ function EngineFactory() {
   }
 
   /* ---------- maps ----------
-     '.' floor  '#' wall  '~' difficult  'o' low cover (climbable)  '^' hazard  'x' chasm  '+' door (shut at the start) */
+     '.' floor  '#' wall  '~' difficult  'o' low cover (climbable)  '^' hazard  'x' chasm  '+' door (shut at the start)
+     's' shallow water (difficult)  'w' deep water (slow and clumsy without a swimming speed) */
   function compileMap(m) {
     const h = m.rows.length, w = m.rows[0].length, g = new Uint8Array(w * h);
-    const doors = [], code = { ".": 0, "#": 1, "~": 2, o: 3, "^": 4, x: 5 };
+    const doors = [], code = { ".": 0, "#": 1, "~": 2, o: 3, "^": 4, x: 5, s: 2, w: 6 };
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { g[y * w + x] = code[m.rows[y][x]] || 0; if (m.rows[y][x] === "+") doors.push(y * w + x); }
-    return { w, h, g, doors, light: m.light || "bright", hazard: m.hazard || ["3d6", "fire"], los: w * h <= 1600 ? new Uint8Array(w * h * w * h) : null, far: w * h > 1600 ? [new Int32Array(1 << 20).fill(-1), new Uint8Array(1 << 20)] : null, name: m.name };
+    return { w, h, g, doors, wet: g.includes(6), light: m.light || "bright", hazard: m.hazard || ["3d6", "fire"], los: w * h <= 1600 ? new Uint8Array(w * h * w * h) : null, far: w * h > 1600 ? [new Int32Array(1 << 20).fill(-1), new Uint8Array(1 << 20)] : null, name: m.name };
   }
   /* 1 blocked, 2 clear, 3 half cover (cached) */
   function sight(M, a, b) {
@@ -318,7 +319,7 @@ function EngineFactory() {
       if (x < 0 || y < 0 || x + u.n > W || y + u.n > H) return false;
       for (let i = 0; i < u.n; i++) for (let j = 0; j < u.n; j++) {
         const g = G[(y + i) * W + x + j];
-        if (g === 1 || (g === 5 && !u.sh.fly)) return false;
+        if (g === 1 || (g === 5 && !u.sh.fly) || (g !== 6 && M.wet && !u.sh.speed && swims(u))) return false;
       }
       if (solid && !gap(u, x, y)) return false;
       return true;
@@ -349,9 +350,13 @@ function EngineFactory() {
       return c[slot] || (c[slot] = Object.assign({}, ab.zone, { dmg: ab.zone.dmg.map((d, i) => i ? d : [d[0] + ("+" + ab.up.zone).repeat(slot - ab.slot), d[1]]) }));
     }
 
+    /* How it gets about: flying, on foot, or swimming. Swimmers carry how many times slower they are on land (9: cannot leave the water). */
+    const inWater = u => M.wet && !u.sh.fly && G[u.y * W + u.x] === 6;
+    const swims = u => M.wet && u.sh.swim > 0 && !u.sh.fly;
+    const gait = u => u.sh.fly ? "f" : !swims(u) ? "g" : "s" + (!u.sh.speed ? 9 : inWater(u) ? Math.max(1, Math.min(8, Math.round(u.sh.swim / u.sh.speed))) : 1);
     /* Per creature size: 0 cannot stand here, 1 normal, 2 slow, 3 hazard. Worked out once per map. */
-    function terrain(n, fly) {
-      const key = n + (fly ? "f" : "g");
+    function terrain(n, gait) {
+      const key = n + gait, fly = gait === "f", dry = gait[0] === "s" ? +gait[1] : 0;
       M.pass = M.pass || {};
       if (M.pass[key]) return M.pass[key];
       const a = new Uint8Array(W * H);
@@ -359,8 +364,8 @@ function EngineFactory() {
         let v = 1;
         for (let i = 0; i < n && v; i++) for (let j = 0; j < n; j++) {
           const g = G[(y + i) * W + x + j];
-          if (g === 1 || (g === 5 && !fly)) { v = 0; break; }
-          if (!fly && g === 4) v = 3; else if (!fly && (g === 2 || g === 3) && v < 2) v = 2;
+          if (g === 1 || (g === 5 && !fly) || (dry === 9 && g !== 6)) { v = 0; break; }
+          if (!fly && g === 4) v = 3; else if (!fly && (g === 2 || g === 3 || (g === 6 && !dry)) && v < 2) v = 2;
         }
         a[y * W + x] = v;
       }
@@ -372,11 +377,11 @@ function EngineFactory() {
     let lookKey = "";
     const riskOf = new Float64Array(W * H), nearOf = new Int32Array(W * H), hitOf = new Int32Array(W * H);
     /* For every square, the squares one step away and what they cost. Worked out once per map, size and kind of movement. */
-    function steps(n, fly, hazardOk) {
-      const key = n + (fly ? "f" : "g") + (hazardOk ? "h" : "");
+    function steps(n, gait, hazardOk) {
+      const key = n + gait + (hazardOk ? "h" : "");
       M.steps = M.steps || {};
       if (M.steps[key]) return M.steps[key];
-      const g = terrain(n, fly), all = [];
+      const g = terrain(n, gait), dry = gait[0] === "s" ? +gait[1] : 1, all = [];
       for (let p = 0; p < W * H; p++) {
         const px = p % W, py = (p / W) | 0, a = [];
         for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
@@ -385,7 +390,7 @@ function EngineFactory() {
           const k = g[y * W + x];
           if (!k || (k === 3 && !hazardOk)) continue;
           if (dx && dy && !(g[py * W + x] && g[y * W + px])) continue;      // no cutting wall corners
-          a.push(y * W + x, k === 2 ? 2 : 1);
+          a.push(y * W + x, (k === 2 ? 2 : 1) * (dry > 1 && G[y * W + x] !== 6 ? dry : 1));
         }
         all.push(Int16Array.from(a));
       }
@@ -397,7 +402,7 @@ function EngineFactory() {
       costOf.fill(-1);
       const start = u.y * W + u.x, out = [];
       costOf[start] = 0; prevOf[start] = -1;
-      const fly = !!u.sh.fly, near = steps(u.n, fly, fly || u.sh.imm.includes(M.hazard[1]) || G[start] === 4);
+      const fly = !!u.sh.fly, near = steps(u.n, gait(u), fly || u.sh.imm.includes(M.hazard[1]) || G[start] === 4);
       const own_ = solid && hands(u);
       const slowZones = zones.filter(z => z.difficult && zoneHits(z, u)), slowed = slowZones.length > 0;
       // Allies can be passed slowly. Enemies only when two sizes apart.
@@ -419,7 +424,7 @@ function EngineFactory() {
           for (let i = 0; i < a.length; i += 2) {
             const q = a[i], o = occ[q];
             if (o === 2) continue;
-            let k = o ? 2 : a[i + 1];
+            let k = o ? Math.max(2, a[i + 1]) : a[i + 1];
             if (solid) {
               const x = q % W, y = (q / W) | 0, px = p % W, py = (p / W) | 0, g = gap(u, x, y, own_);
               if (!g || (x !== px && y !== py && !(gap(u, x, py) && gap(u, px, y)))) continue;
@@ -448,7 +453,7 @@ function EngineFactory() {
     const modAny = (u, k) => u.st.find(s => s.mods[k]) || null;
     const speedOf = u => {
       if (flag(u, "noMove")) return 0;
-      let v = Math.max(u.sh.speed, u.sh.fly || 0);
+      let v = swims(u) && (inWater(u) || !u.sh.speed) ? u.sh.swim : Math.max(u.sh.speed, u.sh.fly || 0);
       for (const s of u.st) if (s.mods.speed) v *= s.mods.speed;
       return Math.floor(v / 5);
     };
@@ -507,6 +512,7 @@ function EngineFactory() {
       let f = 1;
       if (S.res.includes(type) || (nm && S.res.includes("nonmagical"))) f = 0.5;
       else for (const s of t.st) if (s.mods.resist && (s.mods.resist.includes(type) || s.mods.resist.includes("all") || (nm && s.mods.resist.includes("nonmagical")))) { f = 0.5; break; }
+      if (type === "fire" && f === 1 && swims(t) && inWater(t)) f = 0.5;                  // under the surface
       if (S.vuln.includes(type)) f *= 2;
       return f;
     }
@@ -644,7 +650,7 @@ function EngineFactory() {
       if (body) body.raised = 1;
       for (let i = 0; i < b.k; i++) {
         addUnit(b.sh, u.team, b.sh.name + " (summoned " + (units.filter(v => v.summoner).length + 1) + ")");
-        const kid = units[units.length - 1], ground = terrain(kid.n, !!kid.sh.fly), c = body || u, R0 = Math.min(Math.max(W, H), Math.ceil((body ? 10 : m.range) / 5) + 1);
+        const kid = units[units.length - 1], ground = terrain(kid.n, gait(kid)), c = body || u, R0 = Math.min(Math.max(W, H), Math.ceil((body ? 10 : m.range) / 5) + 1);
         let at = null, bs = 1e9;
         for (let y = Math.max(0, c.y - R0); y <= Math.min(H - 1, c.y + R0); y++) for (let x = Math.max(0, c.x - R0); x <= Math.min(W - 1, c.x + R0); x++) {
           if (ground[y * W + x] !== 1 && ground[y * W + x] !== 2 || !free(kid, x, y) || (!body && dist(x, y, kid.n, u.x, u.y, u.n) > m.range)) continue;
@@ -775,6 +781,7 @@ function EngineFactory() {
       if (ab.vsGrappled && hasCond(t, "grappled")) adv = 1;
       if (!ab.melee && units.some(v => v.team !== u.team && canAct(v) && v.sh.reach && ud(v, u) <= 5)) dis = 1;
       if (ab.long && d > ab.range) dis = 1;
+      if (M.wet && ab.weapon && !u.sh.swim && inWater(u) && !(ab.dmg && ab.dmg[0] && ab.dmg[0][1] === "piercing")) dis = 1;   // swinging a blade while treading water
       if (M.light === "dark") {
         const eye = (p, q, dd) => (p.sh.dark || 0) >= dd || (p.sh.blind || 0) >= dd;
         if (!eye(u, t, d)) dis = 1;
@@ -1326,6 +1333,7 @@ function EngineFactory() {
       if (seen.keep) s += Math.min(near, 40) * 0.06;
       for (const z of seen.zones) if (!z.step && (bites(z) || (z.noCast && seen.keep)) && zoneAt(z, x, y, u.n)) s -= z.dmg ? z.dmg.reduce((a, [q, ty]) => a + dice(q).avg * factor(u, ty, true, false), 0) * 0.7 : 4;
       if (G[p] === 4 && !u.sh.fly && !u.sh.imm.includes(M.hazard[1])) s -= 12;
+      if (M.wet && !u.sh.fly && (G[p] === 6) !== inWater(u)) { const like = u.sh.swim > u.sh.speed ? 0.6 : u.sh.swim ? 0 : u.sh.ranged ? -1 : -2.5; s += G[p] === 6 ? like : -like; }   // compared with staying put
       return pScore[p] = s;
     }
     /* Best reachable square from which something at (x,y,n) is within range and in sight. */
@@ -1579,7 +1587,7 @@ function EngineFactory() {
       if (!away && !stuck && !(bound && near.length)) return false;
       const ab = u.sh.abilities.find(a => a.teleport && (leg ? a.cost === "legendary" && (a.legend || 1) <= u.leg && !(a.once && u.legDone[a.id]) : a.cost === "bonus" ? u.bon > 0 : a.cost === "action" && act && (stuck || (away && u.hp < u.max * 0.35 && u.B))) && !blockedBy(u, a) && pickSlot(u, a) !== null && !(a.slot && (u.cast || (act && u.hp > u.max * 0.5))));
       if (!ab) return false;
-      const R0 = Math.floor(ab.teleport / 5), here = u.y * W + u.x, g = terrain(u.n, !!u.sh.fly), F = foes(u);
+      const R0 = Math.floor(ab.teleport / 5), here = u.y * W + u.x, g = terrain(u.n, gait(u)), F = foes(u);
       const rate = (x, y) => {
         let n = 999, vis = 0; for (const e of F) { const d = dist(x, y, u.n, e.x, e.y, e.n); if (d < n) n = d; if (!vis && seeFrom(x, y, u.n, e) !== 1) vis = 1; }
         const danger = F.reduce((a, e) => a + (e.sh.reach && dist(x, y, u.n, e.x, e.y, e.n) <= e.sh.reach ? e.sh.threat : 0), 0);
@@ -2266,14 +2274,14 @@ function EngineFactory() {
         const wide = W * H > 1600, X0 = wide ? Math.max(0, front - 14) : 0, X1 = wide ? Math.min(W, front + 15) : W, Y0 = wide ? Math.max(0, (H >> 1) - 22) : 0, Y1 = wide ? Math.min(H, (H >> 1) + 22) : H;
         for (const u of us) {
           let b = null, bs = 1e9;
-          const ground = terrain(u.n, !!u.sh.fly);
+          const ground = terrain(u.n, gait(u));
           for (let y = Y0; y < Y1; y++) for (let x = X0; x < X1; x++) {
             if (!ground[y * W + x] || !free(u, x, y) || G[y * W + x] === 4 || G[y * W + x] === 5) continue;
             const edgeX = team === 0 ? x + u.n - 1 : x;
             const ahead = team === 0 ? edgeX - front : front - edgeX;
             if (ahead > 0) continue;
             const want = u.sh.ranged ? 3 : 0;
-            const s = Math.abs(-ahead - want) * 2 + Math.abs(y + u.n / 2 - H / 2) + R() * 1.5;
+            const s = Math.abs(-ahead - want) * 2 + Math.abs(y + u.n / 2 - H / 2) + R() * 1.5 + (M.wet && !u.sh.fly && (G[y * W + x] === 6) !== (u.sh.swim > u.sh.speed) ? 40 : 0);
             if (s < bs) { bs = s; b = [x, y]; }
           }
           if (!b) { for (let y = 0; y < H && !b; y++) for (let x = 0; x < W && !b; x++) if (fits(u, x, y) && free(u, x, y) && (team === 0 ? x < W / 2 : x >= W / 2)) b = [x, y]; }

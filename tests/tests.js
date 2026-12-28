@@ -234,7 +234,7 @@ T.parts.legendary = () => {
   ok(bosses.length + " bosses use legendary actions", n > bosses.length * 4, n + " uses"); ok("they can use them before their own first turn", early > 20, early);
   ok("never more than their allowance between turns", !over3.length, [...new Set(over3)].slice(0, 5).join()); ok("only one at the end of each turn", !twoInRow.length, [...new Set(twoInRow)].slice(0, 5).join()); ok("once-a-round effects are not repeated", !again.length, [...new Set(again)].slice(0, 5).join()); ok("not while stunned or paralysed", !stunned.length, stunned.join());
   ok("once-a-round limits are read from the sheet", mon("lich-2024").abilities.filter(a => a.cost === "legendary" && a.once).length === 2 && mon("adult-white-dragon-2024").abilities.filter(a => a.once).length === 2);
-  ok("no creature was lost on import", MONSTERS.length === 1119 && MONSTERS.some(m => m.id === "rug-of-smothering") && !MONSTERS.some(m => m.id === "vampire-mist-form"), MONSTERS.length);
+  ok("no creature was lost on import", MONSTERS.length === 1151 && MONSTERS.some(m => m.id === "rug-of-smothering") && !MONSTERS.some(m => m.id === "vampire-mist-form"), MONSTERS.length);
   // moving as a legendary action
   const post = beast({ name: "Post", hp: 400, speed: 0, ac: 10, abilities: [{ id: "a", name: "Tap", attack: 0, melee: true, range: 5, weapon: true, dmg: [["1", "bludgeoning"]] }] }), slow = Object.assign({}, mon("adult-red-dragon-2024")); slow.abilities = slow.abilities.filter(a => a.multi || a.name === "Rend"); slow.traits = { legendary: 3 };
   const pounce = RUN([post, post], [slow], { spots: [[[2, 6], [2, 8]], [[11, 6]]], maxRounds: 1 }, 12).some(f => { let cur = -1; return f.log.events.some(e => { if (e.k === "turn") cur = e.u; return e.k === "move" && e.u === 2 && cur !== 2; }); }); ok("Pounce moves before it strikes", pounce);
@@ -361,11 +361,11 @@ T.parts.items = () => {
 
 /* Original creatures and variants. */
 T.parts.originals = () => {
-  const own = MONSTERS.filter(m => m.src === "own"), by = new Map(MONSTERS.map(m => [m.id, m])), bad = []; ok("original creatures have valid sheets, XP and unique ids", own.length === 101 && own.every(m => !Engine.checkSheet(m).length && m.xp > 0) && by.size === MONSTERS.length, own.length);
+  const own = MONSTERS.filter(m => m.src === "own"), by = new Map(MONSTERS.map(m => [m.id, m])), bad = []; ok("original creatures have valid sheets, XP and unique ids", own.length === 133 && own.every(m => !Engine.checkSheet(m).length && m.xp > 0) && by.size === MONSTERS.length, own.length);
   const show = id => { const m = by.get(id), k = m.cr < 2 ? 3 : 2, s = [["ranger", "fighter"].map(c => makeCharacter({ name: c, cls: c, level: Math.max(1, Math.min(20, Math.ceil(m.cr))) })), Array(k).fill(m)], P = Engine.prepare({ map: MAPS[0], sides: s, book: Extras.book(s, i => by.get(i)), maxRounds: 12 }); return Array.from({ length: 6 }, (_, i) => Engine.fight(P, i + 1, { log: 1 })); };
   for (const m of own) try { const f = show(m.id); const z = f.some(x => x.log.events.some(e => e.z && e.z.length)); if (((m.innate || []).length || m.abilities.some(a => a.zone && a.cost !== "legendary")) && !z) bad.push(m.name); } catch (e) { bad.push(m.name + " " + e.message); }
   ok("they fight, and those with areas or auras show them", bad.length <= 1, "no area seen: " + (bad.join(", ") || "none"));
-  const V = BUFFS.filter(b => b.group === "Variants"), g = by.get("goblin"), v = id => Extras.dress(g, ["v-" + id]).sheet; ok(V.length + " variants", V.length === 11 && v("elite").hp === g.hp * 2 && v("elite").cr === 1 && v("elite").xp === 200 && v("minion").cr === 0 && g.cr === 0.25);
+  const V = BUFFS.filter(b => b.group === "Variants"), g = by.get("goblin"), v = id => Extras.dress(g, ["v-" + id]).sheet; ok(V.length + " variants", V.length === 12 && v("elite").hp === g.hp * 2 && v("elite").cr === 1 && v("elite").xp === 200 && v("minion").cr === 0 && g.cr === 0.25);
   ok("an elite goblin beats a goblin", wins([v("elite")], [g], 200) > 0.8); ok("a variant never changes the original", !(g.imm || []).includes("fire") && v("fiery").imm.includes("fire"));
 };
 
@@ -398,13 +398,27 @@ T.parts.feats = () => {
   const bad = []; for (const c in CLASSES) for (const s in CLASSES[c].subs) for (const l of [1, 5, 11, 20]) { const x = mk(c, l, FEAT_PICKS[c], { sub: s }), p = Engine.checkSheet(x); if (p.length || !x.abilities.every(q => Describe.ability(q, x).text)) bad.push(c + "/" + s + l + " " + (p[0] || x.abilities.filter(q => !Describe.ability(q, x).text).map(q => q.name))); } ok("every subclass with feats has a valid, fully described sheet", !bad.length, bad.slice(0, 4).join("; "));
 };
 
+T.parts.water = () => {
+  const hit = beast({}).abilities[0];
+  const row = c => ({ name: "t", light: "bright", rows: Array(7).fill(c) }), sea = row("w".repeat(20)), dry = row(".".repeat(20)), reach = (o, m) => { const f = sim([beast(Object.assign({ name: "A", hp: 1e5 }, o))], [beast({ name: "B", hp: 1e5, speed: 0 })], { map: m, gap: 80, maxRounds: 1, log: 1 })(1), e = f.log.events.filter(x => x.k === "move" && x.u === 0); return e.length ? +(e[0].txt.match(/(\d+) f/) || [0, 0])[1] : 0; };
+  const walk = reach({ speed: 30 }, dry), wade = reach({ speed: 30 }, sea), swim = reach({ speed: 10, swim: 60 }, sea), flop = reach({ speed: 10, swim: 60 }, dry), fly = reach({ speed: 30, fly: 60 }, sea);
+  ok("deep water halves a walker's speed", walk > 0 && wade === walk / 2, wade + " against " + walk); ok("swimmers and flyers are not slowed", swim > wade * 2 && fly > wade * 2, swim + " and " + fly); ok("a sea creature is slow on land", flop <= 20, flop);
+  const rate = (o, m, ty) => { let h = 0; const g = sim([beast(Object.assign({ name: "A", hp: 1e5, abilities: [Object.assign({}, hit, { attack: 5, dmg: [["1", ty]] })] }, o))], [beast({ name: "B", hp: 1e5, ac: 15, swim: 30 })], { map: m, gap: 5, maxRounds: 10 }); for (let i = 0; i < 150; i++) h += 1e5 - g(i).units[1].hp; return h; };
+  const land = rate({}, dry, "slashing"), wet = rate({}, sea, "slashing"), stab = rate({}, sea, "piercing"), fin = rate({ swim: 30 }, sea, "slashing");
+  ok("swinging a blade in deep water is harder", wet < land * 0.8, wet + " against " + land); ok("stabbing and swimming creatures manage", stab > land * 0.9 && fin > land * 0.9, stab + " and " + fin);
+  const burn = m => { let d = 0; const g = sim([beast({ name: "A", hp: 1e5, abilities: [Object.assign({}, hit, { attack: 99, dmg: [["10", "fire"]] })] })], [beast({ name: "B", hp: 1e5, ac: 5, swim: 30, speed: 30 })], { map: m, gap: 5, maxRounds: 6 }); for (let i = 0; i < 20; i++) d += 1e5 - g(i).units[1].hp; return d; };
+  ok("fire is halved under water", near(burn(sea) / burn(dry), 0.5, 0.08), (burn(sea) / burn(dry)).toFixed(2));
+  const shore = MAPS.find(m => m.id === "shore"); let out = 0, seen = 0; for (let i = 0; i < 12; i++) for (const e of sim(party(3), rep("hunter-shark", 1), { map: shore, maxRounds: 12, log: 1 })(i).log.events) { const q = e.s && e.s[4]; if (q && q[0] >= 0) { seen++; for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1]]) if (shore.rows[q[1] + b][q[0] + a] !== "w") out++; } }
+  ok("sharks never leave the water", seen > 20 && !out, out + " of " + seen); ok("sea creatures have swimming speeds", ["kraken", "aboleth", "merfolk", "sahuagin", "hunter-shark-bf", "dragon-turtle-2024"].every(i => mon(i).swim > 0)); ok("nothing is stuck for want of a speed", MONSTERS.every(m => m.speed || m.fly || m.swim), MONSTERS.filter(m => !m.speed && !m.fly && !m.swim).map(m => m.id).join(" "));
+};
+
 T.parts.maps = () => {
-  ok("at least two maps are 100 by 100", MAPS.filter(m => m.rows.length === 100 && m.rows[0].length === 100).length >= 2, MAPS.length + " maps"); ok("every map is a clean rectangle", MAPS.every(m => m.rows.every(r => r.length === m.rows[0].length && /^[.#~o^x+]+$/.test(r))));
+  ok("at least two maps are 100 by 100", MAPS.filter(m => m.rows.length === 100 && m.rows[0].length === 100).length >= 2, MAPS.length + " maps"); ok("every map is a clean rectangle", MAPS.every(m => m.rows.every(r => r.length === m.rows[0].length && /^[.#~o^xsw+]+$/.test(r))));
   const party4 = party(5), foes = rep("orc", 8), stuck = [], slow = [];
   for (const m of MAPS) for (const gap of m.rows[0].length > 40 ? [0, 300] : [0]) { const P = Engine.prepare({ map: m, sides: [party4, foes], gap, maxRounds: 50 }), t = performance.now(); for (let i = 0; i < 3; i++) if (Engine.fight(P, i).winner < 0) stuck.push(m.id + gap); const ms = (performance.now() - t) / 3; if (ms > 600) slow.push(m.id + " " + Math.round(ms) + "ms"); }
   ok("both sides find each other on every map", !stuck.length, stuck.join(" ")); ok("no map is slow", !slow.length, slow.join(" "));
   let odd = []; for (const s of Object.keys(MapMaker.STYLES)) for (const [w, h] of [[20, 16], [30, 24], [100, 40]]) for (let seed = 1; seed <= 6; seed++) try { const rows = MapMaker.make(s, w, h, seed), P = Engine.prepare({ map: { rows }, sides: [party4, rep("ogre", 3)], maxRounds: 50 }); if (rows.length !== h || rows.some(r => r.length !== w)) odd.push(s + " size"); if (Engine.fight(P, 1).winner < 0) odd.push(s + w + "x" + h + "#" + seed + " stuck"); } catch (e) { odd.push(s + w + "x" + h + "#" + seed + " " + e.message); }
-  ok("108 random maps are playable", !odd.length, odd.slice(0, 8).join(" | "));
+  ok("126 random maps are playable", !odd.length, odd.slice(0, 8).join(" | "));
 };
 
 /* ---- doors, shapes, goals, bosses, days, reasons, playing, files, builder ---- */
@@ -418,7 +432,7 @@ T.parts.doors = () => {
   const wiz = n => { const s = Object.assign({}, makeCharacter({ name: "wiz", cls: "wizard", level: 11 })); s.abilities = makeSpell(n, { dc: 17, atk: 9, mod: 5, level: 11 }); return s; };
   let hurt = 0, cast = 0; fightLog({ map: MAPS[0], sides: [party(9).concat(wiz("wall of force")), rep("fire-giant", 3)] }, 20, f => { let inside = -1; for (const e of f.log.events) { if (/casts Wall of Force/.test(e.txt)) { cast++; inside = e.tg; } else if (/Wall of Force ends|lets it go|loses concentration|fades/i.test(e.txt)) inside = -1; } });
   ok("Wall of Force gets cast", cast > 3, cast); ok("wizards and druids know the wall spells", CLASSES.wizard && makeCharacter({ name: "w", cls: "wizard", level: 9 }).avail.includes("wall of force") && makeCharacter({ name: "d", cls: "druid", level: 9 }).avail.includes("wall of stone"));
-  const D = MAPS.filter(m => m.rows.some(r => r.includes("+"))); ok("three maps have doors", D.length === 3, D.length); for (const m of D) { let r = 0; fightLog({ map: m, sides: [party(3), rep("goblin", 5)] }, 10, f => { if (f.winner >= 0) r++; }); ok(m.name + " fights finish", r >= 9, r); }
+  const D = MAPS.filter(m => m.rows.some(r => r.includes("+"))); ok("four maps have doors", D.length === 4, D.length); for (const m of D) { let r = 0; fightLog({ map: m, sides: [party(3), rep("goblin", 5)] }, 10, f => { if (f.winner >= 0) r++; }); ok(m.name + " fights finish", r >= 9, r); }
 };
 T.parts.shapes = () => {
   const d = (sub, l) => makeCharacter({ name: "Dru", cls: "druid", sub, level: l }); let same = 0, big = 0, over = 0, n = 0;
@@ -532,9 +546,9 @@ for (let i = 0; i < 3; i++) T.parts["usage" + i] = () => {
 /* Feats and items that work by themselves: the same fights with and without them must come out differently somewhere.
    Those that give an ability to choose are covered by the usage parts. */
 const KIT = [["fighter", "greatsword"], ["fighter", "longsword"], ["fighter", "longbow"], ["rogue", "shortswords"], ["rogue", "shortbow"], ["ranger", "longbow"], ["wizard", "dagger"], ["cleric", "mace"], ["barbarian", "greataxe"], ["monk", "unarmed"], ["paladin", "longsword"], ["druid", "quarterstaff"]];
-const SPECIAL = [["young-blue-dragon", 1], ["young-black-dragon", 1], ["young-white-dragon", 1], ["wraith", 1], ["ghoul", 5], ["gelatinous-cube", 1], ["giant-spider", 3], ["bandit", 6, 0, "dark"]], COLD = ["ray of frost", "lightning bolt", "ice storm"];
+const SPECIAL = [["sahuagin", 2, 0, "wet"], ["young-blue-dragon", 1], ["young-black-dragon", 1], ["young-white-dragon", 1], ["wraith", 1], ["ghoul", 5], ["gelatinous-cube", 1], ["giant-spider", 3], ["bandit", 6, 0, "dark"]], COLD = ["ray of frost", "lightning bolt", "ice storm"];
 function difference() {
-  const base = {}, film = (p, [id, n, gap, light]) => { const f = sim([p, mon("knight")], rep(id, n), { map: Object.assign({}, YARD, { light: light || "bright" }), gap: gap || 0, maxRounds: 6, log: 1 }); return Array.from({ length: 5 }, (_, i) => { const r = f(i + 1); return r.log.events.map(e => e.txt).join("|") + r.units[0].hp; }).join("#"); };
+  const base = {}, film = (p, [id, n, gap, light]) => { const f = sim([p, mon("knight")], rep(id, n), { map: light === "wet" ? Object.assign({}, YARD, { rows: YARD.rows.map(r => r.replace(/\./g, "w")) }) : Object.assign({}, YARD, { light: light || "bright" }), gap: gap || 0, maxRounds: 6, log: 1 }); return Array.from({ length: 5 }, (_, i) => { const r = f(i + 1); return r.log.events.map(e => e.txt).join("|") + r.units[0].hp; }).join("#"); };
   return (level, more, usable) => {
     let fits = 0; const own = [];
     for (const [c, weapon] of KIT) for (const known of c === "wizard" ? [undefined, COLD] : [undefined]) { const o = Object.assign({ weapon }, known ? { spells: known } : {}), p = hero(c, level, Object.assign({}, o, more)); if (usable(p)) own.push([p, o, c]); }

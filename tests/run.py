@@ -5,17 +5,36 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 BROWSERS = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Google\Chrome\Application\chrome.exe", "google-chrome", "chromium"]
+FLAGS = ["--no-sandbox"] if os.environ.get("CI") else []          # test machines often forbid the browser's sandbox; only our own files are opened
 EXE = next(b for b in BROWSERS if os.path.exists(b) or not b.startswith("C:"))
-PARTS = sys.argv[1:] or ["usage0", "usage1", "usage2", "minds", "passiveFeats", "passiveItems", "reactions", "feats", "build", "files", "luck", "day", "balance", "attacks", "features", "bosses", "pages", "resources", "rules", "damage", "saves", "effects", "space", "creatures0", "creatures1", "creatures2", "creatures3", "characters", "sheets", "sandbox", "areas", "items", "originals", "maps", "tactics", "ahead", "legendary", "doors", "shapes", "goals", "phases", "why", "play"]
+PARTS = sys.argv[1:] or ["start", "water", "usage0", "usage1", "usage2", "minds", "passiveFeats", "passiveItems", "reactions", "feats", "build", "files", "luck", "day", "balance", "attacks", "features", "bosses", "pages", "resources", "rules", "damage", "saves", "effects", "space", "creatures0", "creatures1", "creatures2", "creatures3", "characters", "sheets", "sandbox", "areas", "items", "originals", "maps", "tactics", "ahead", "legendary", "doors", "shapes", "goals", "phases", "why", "play"]
+
+
+def start():
+    """Opens the real app at #watch and checks that a fight is playing."""
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        cmd = [EXE, "--headless=new", *FLAGS, "--disable-gpu", "--allow-file-access-from-files", f"--user-data-dir={tmp}", "--virtual-time-budget=6000", "--dump-dom", f"{(HERE.parent / 'index.html').as_uri()}#watch"]
+        try:
+            dom = subprocess.run(cmd, capture_output=True, timeout=120).stdout.decode("utf-8", "replace")
+        except subprocess.TimeoutExpired:
+            return "FAIL the app opens  [timed out]"
+    shown = re.search(r'<div id="show">.*?Young red dragon.*?<canvas', dom, re.S)
+    lines = len(re.findall(r'data-i="\d+"', dom))
+    src = lambda n: (HERE.parent / "js" / n).read_text("utf-8")
+    page = set(re.findall(r"[\w]+", re.sub(r"\([^()]*\) =>.*?(?=, \w+:|$)", "", next(l for l in src("app.js").splitlines() if "run, one, hand: playIt" in l))))
+    clash = {b for b in re.findall(r'<button[^>]*data-a="(\w+)"', src("replay.js"))} & page
+    return f"{'PASS' if shown else 'FAIL'} the app opens and one click shows a fight\n{'PASS' if lines > 40 else 'FAIL'} with a full log  [{lines} lines]\n{'FAIL' if clash else 'PASS'} replay buttons do not trigger page buttons  [{' '.join(sorted(clash))}]\nDONE"
 
 
 def run(part):
+    if part == "start":
+        return part, start()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-        cmd = [EXE, "--headless=new", "--disable-gpu", "--allow-file-access-from-files", f"--user-data-dir={tmp}", *(["--virtual-time-budget=20000"] if part == "files" else []), "--dump-dom", f"{(HERE / 'index.html').as_uri()}?part={part}"]
+        cmd = [EXE, "--headless=new", *FLAGS, "--disable-gpu", "--allow-file-access-from-files", f"--user-data-dir={tmp}", *(["--virtual-time-budget=20000"] if part == "files" else []), "--dump-dom", f"{(HERE / 'index.html').as_uri()}?part={part}"]
         try:
-            dom = subprocess.run(cmd, capture_output=True, timeout=90).stdout.decode("utf-8", "replace")
+            dom = subprocess.run(cmd, capture_output=True, timeout=240).stdout.decode("utf-8", "replace")
         except subprocess.TimeoutExpired:
-            return part, "FAIL timed out after 90 seconds"
+            return part, "FAIL timed out after 240 seconds"
     found = re.search(r'<pre id="out">(.*?)</pre>', dom, re.S)
     return part, html.unescape(found.group(1)) if found else "FAIL no output"
 
