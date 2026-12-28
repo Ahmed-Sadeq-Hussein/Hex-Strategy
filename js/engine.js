@@ -270,7 +270,7 @@ function EngineFactory() {
         i: units.length, sh, team, name: label, x: -1, y: -1, n: sh.n, hp: sh.startHp || sh.hp, max: sh.hp, temp: sh.temp || 0, acLoss: 0,
         st: [], pools: Object.assign({}, sh.pools), used: {}, ready: {}, react: 1, leg: sh.traits.legendary || 0, legDone: {}, proof: {}, legRes: sh.traits.legRes || 0,
         down: false, dead: false, ds: 0, df: 0, conc: null, stopRegen: false, move: 0, bon: 0, slip: false, hitTick: -99, B: sh.abil.int > 4 ? plans[team] : null, turnTag: -1, onceTag: -1,
-        S: { dmg: 0, assist: 0, prevented: 0, control: 0, heal: 0, taken: 0, over: 0, resisted: 0, kills: 0, downs: 0, aoeCasts: 0, aoeHits: 0, turns: 0, lost: 0, crits: 0, slots: 0, by: {}, did: {} }
+        S: { dmg: 0, assist: 0, prevented: 0, control: 0, heal: 0, taken: 0, over: 0, resisted: 0, types: {}, kills: 0, downs: 0, aoeCasts: 0, aoeHits: 0, turns: 0, lost: 0, crits: 0, slots: 0, by: {}, did: {} }
       });
     }
     [0, 1].forEach(t => {
@@ -535,7 +535,7 @@ function EngineFactory() {
           else if (src) src.S.resisted += lost;
         }
         total += v;
-        if (v > 0) { types.push(type); if (t.sh.traits.regen && t.sh.traits.regen.stop.includes(type)) t.stopRegen = true; if (type === "radiant") fire = true; }
+        if (v > 0) { types.push(type); if (src && src.team !== t.team) t.S.types[type] = (t.S.types[type] || 0) + v; if (t.sh.traits.regen && t.sh.traits.regen.stop.includes(type)) t.stopRegen = true; if (type === "radiant") fire = true; }
       }
       if (t.down) {   // hitting someone who is dying
         if (total > 0) { t.df += o.crit ? 2 : 1; if (t.df >= 3) die(t); }
@@ -1994,7 +1994,7 @@ function EngineFactory() {
       const own_ = u.st.find(s => s.conds.includes("thrall")); if (own_) return betray(u, own_);
       if (goal && u.sh.role === "ritual") { ev("goal", u, u.name + " keeps chanting (" + round + " of " + goal.n + ")."); return; }
       if (goal && u.sh.role === "vip") { u.safe = true; flee(u, 1); if (on(u)) addStatus(u, u, { name: "Dodging", mods: { disAgainst: 1, saveAdv: ["dex"] }, rounds: 1 }); return; }
-      const T = { act: 1, quick: modAny(u, "hasteAct") ? 1 : 0, surge: u.sh.traits.surge && !ablate[u.team].noDaily ? u.sh.traits.surge : 0, dashed: false };
+      const T = { act: 1 + (u.sh.traits.extraAct || 0), quick: modAny(u, "hasteAct") ? 1 : 0, surge: u.sh.traits.surge && !ablate[u.team].noDaily ? u.sh.traits.surge : 0, dashed: false };
       u.slip = !!u.sh.traits.nimble;                                          // Disengage or Hide as a bonus action
       if (play && u.team === play.team && !trial && !u.summoner) return human(u, T);
       if (goal && goal.k === "escape" && u.team === 0 && !u.summoner && bolt(u, T)) return;
@@ -2026,10 +2026,11 @@ function EngineFactory() {
     }
     /* The rest of a turn. T holds what is left to spend; `first` is a move already decided on. */
     function carryOn(u, T, first) {
-      let act = T.act, quick = T.quick, surge = T.surge, dashed = T.dashed;
+      let act = Math.min(1, T.act), more = T.act - act, quick = T.quick, surge = T.surge, dashed = T.dashed;   // more: whole extra actions
       const slowed = modAny(u, "oneAttack");
       if (first) { act = 0; if (first.ab.side !== "self") u.fought = 1; useOption(u, first); }
       for (let guard = 0; guard < 10 && on(u) && !over() && !flag(u, "noAct"); guard++) {
+        if (!act && more > 0) { more--; act = 1; if (dashed) dashed = false; }
         look(u);
         const b = u.bon && !(slowed && !act) ? best(u, "bonus") : null;
         if (b && (b.ab.side || b.ab.status || !act)) { recall(u, "bonus", b); u.bon = 0; useOption(u, b); continue; }   // buffs come before attacks
@@ -2044,7 +2045,7 @@ function EngineFactory() {
           if (x) { act = 0; escape(u, x); continue; }
           const r = fallBack(u, a); if (r) { act = 0; u.safe = true; ev("buff", u, u.name + " disengages.", { ts: [u.i] }); walk(u, r.p); u.move = 0; continue; }
           if (w && (!a || w.v > a.score)) { act = 0; wake(u, w); continue; }
-          const quickest = a; if (a && u.B && u.B.think && !trial) a = ponder(u, a, { act, quick, surge, dashed });
+          const quickest = a; if (a && u.B && u.B.think && !trial) a = ponder(u, a, { act: act + more, quick, surge, dashed });
           if (a) recall(u, "action", a); if (a && a !== quickest && thought) thought.ahead = 1;
           if (a) { act = 0; if (a.ab.side !== "self") u.fought = 1; useOption(u, a); continue; }
           if (u.bon && !dashed && u.move > 0 && (u.sh.traits.cunning || u.sh.traits.aggressive)) { u.bon = 0; dashed = 0.5; u.move += speedOf(u); continue; }   // dash as a bonus action, then try again
@@ -2104,13 +2105,13 @@ function EngineFactory() {
         if (k === "end") return;
         if (k === "auto") { u.slip = !!u.sh.traits.nimble; return carryOn(u, { act, quick, surge, dashed: false }); }
         if (k === "move") { if (reach.includes(c[1]) && !flag(u, "noMove")) walk(u, c[1]); continue; }
-        if (k === "dash") { if (act) act = 0; else if (u.bon && u.sh.traits.cunning) u.bon = 0; else continue; u.move += speedOf(u); ev("dash", u, u.name + " dashes."); continue; }
-        if (k === "disengage") { if (u.bon && u.sh.traits.nimble) u.bon = 0; else if (act) act = 0; else continue; u.safe = true; ev("buff", u, u.name + " disengages.", { ts: [u.i] }); continue; }
-        if (k === "dodge") { if (!act) continue; act = 0; addStatus(u, u, { name: "Dodging", mods: { disAgainst: 1, saveAdv: ["dex"] }, rounds: 1 }); ev("buff", u, u.name + " takes the Dodge action.", { ts: [u.i] }); continue; }
+        if (k === "dash") { if (act) act--; else if (u.bon && u.sh.traits.cunning) u.bon = 0; else continue; u.move += speedOf(u); ev("dash", u, u.name + " dashes."); continue; }
+        if (k === "disengage") { if (u.bon && u.sh.traits.nimble) u.bon = 0; else if (act) act--; else continue; u.safe = true; ev("buff", u, u.name + " disengages.", { ts: [u.i] }); continue; }
+        if (k === "dodge") { if (!act) continue; act--; addStatus(u, u, { name: "Dodging", mods: { disAgainst: 1, saveAdv: ["dex"] }, rounds: 1 }); ev("buff", u, u.name + " takes the Dodge action.", { ts: [u.i] }); continue; }
         if (k === "quiet") { quiet = c[1]; continue; }
         if (k === "ready") { const a = u.sh.by[c[1]]; if (!act || !a || !canReady(a)) continue; act--; u.readied = a; ev("buff", u, u.name + " readies " + a.name + ".", { ts: [u.i] }); continue; }
         if (k === "hide") { const B = u.B; u.B = PLANS.clever; hide(u); u.B = B; continue; }
-        if (k === "free") { const x = escapeOption(u, null); if (x && act) { act = 0; escape(u, x); } continue; }
+        if (k === "free") { const x = escapeOption(u, null); if (x && act) { act--; escape(u, x); } continue; }
         if (k === "surge") { if (surge && (u.used.surge || 0) < surge) { u.used.surge = (u.used.surge || 0) + 1; surge = 0; act++; ev("buff", u, u.name + " uses Action Surge.", { ts: [u.i] }); } continue; }
         if (k !== "use") continue;
         const ab = u.sh.by[c[1]], o = ab && offerFor(u, ab, c[2] || 0, c[3], act, quick); if (!o) continue;
@@ -2180,7 +2181,7 @@ function EngineFactory() {
       for (const u of s.order) order.push(u);
       round = s.round; tick = s.tick; cur = s.cur; sid = s.sid; acting = s.acting; R = s.R; events = s.events; shut = s.shut.slice(); hurtWall = s.hurtWall; dver = s.dver; dlast = s.dlast; done = s.done; if (M.doors.length) raise(); rezone(true); zver = s.zver; zlast = s.zlast;
     }
-    const blank = () => ({ dmg: 0, assist: 0, prevented: 0, control: 0, heal: 0, taken: 0, over: 0, resisted: 0, kills: 0, downs: 0, aoeCasts: 0, aoeHits: 0, turns: 0, lost: 0, crits: 0, slots: 0, by: {}, did: {} });
+    const blank = () => ({ dmg: 0, assist: 0, prevented: 0, control: 0, heal: 0, taken: 0, over: 0, resisted: 0, types: {}, kills: 0, downs: 0, aoeCasts: 0, aoeHits: 0, turns: 0, lost: 0, crits: 0, slots: 0, by: {}, did: {} });
     /* How well a side is doing, from 0 to 1: fighting strength times staying power, compared with the enemy's. */
     function outlook(team) {
       const P = [0, 0], Q = [0, 0];

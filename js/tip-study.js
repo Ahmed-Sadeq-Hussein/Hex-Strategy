@@ -1,0 +1,36 @@
+/* What one change does to a near-even fight, measured in this app in December 2026.
+   17 example fights, party level 1 to 19, adjusted until the party won 38% to 70%. Each change was given to a whole side for 80 fights.
+   Each row: change, average gain in that side's win rate in percentage points when the party has it, the same when the enemies have it,
+   then both again by party level (1 to 4, 5 to 10, 11 and up). The averages are good to about 3 to 10 points. */
+const TIP_STUDY = { fights: 17, runs: 80, rows: [
+  ["tip:res:all",42,47,[39,49,38],[53,36,54]],
+  ["tip:hp:100",35,46,[30,41,35],[52,37,51]],
+  ["haste",33,43,[33,39,25],[52,33,43]],
+  ["tip:act:1",35,40,[41,36,25],[42,37,39]],
+  ["more",34,29,[38,35,28],[28,32,28]],
+  ["tip:ward:10",23,36,[33,19,11],[52,24,26]],
+  ["tip:hp:50",23,34,[19,25,27],[39,29,34]],
+  ["tip:res:weapons",26,30,[33,29,10],[36,21,32]],
+  ["tip:arms:3",28,25,[32,26,22],[34,18,20]],
+  ["worst",30,16,[27,42,17],[22,13,12]],
+  ["tip:arms:2",22,18,[28,21,15],[24,15,11]],
+  ["tip:ward:5",14,25,[21,10,5],[39,14,17]],
+  ["tip:hp:25",13,22,[10,16,15],[25,17,23]],
+  ["tip:ac:3",18,14,[20,22,8],[20,6,14]],
+  ["bless",14,18,[17,12,14],[21,16,17]],
+  ["death-ward",15,16,[16,18,10],[30,6,8]],
+  ["tip:dice:1",17,13,[21,18,10],[25,3,9]],
+  ["tip:arms:1",16,11,[18,16,12],[14,8,8]],
+  ["tip:ac:2",12,9,[16,13,5],[14,5,8]],
+  ["item:greater-healing:2",8,11,[10,11,-2],[24,1,2]],
+  ["tip:magic:1",7,8,[6,6,8],[10,6,5]],
+  ["tip:ac:1",5,4,[6,8,0],[7,0,4]],
+  ["tip:saves:2",4,4,[2,4,7],[3,2,6]],
+  ["tip:first:5",3,3,[1,9,-2],[2,6,0]],
+  ["tip:ac:-2",-12,-8,[-13,-11,-11],[-13,-5,-4]],
+  ["bane",-13,-18,[-17,-7,-14],[-18,-23,-12]],
+  ["tip:hp:-25",-16,-22,[-14,-13,-22],[-23,-23,-18]],
+  ["tip:arms:-2",-23,-19,[-33,-17,-15],[-22,-23,-10]],
+  ["tip:hp:-50",-33,-38,[-30,-30,-44],[-38,-41,-31]],
+  ["slow",-34,-41,[-31,-37,-35],[-42,-43,-35]]
+] };

@@ -12,10 +12,12 @@ Set up a fight for a fifth edition game, play it hundreds of times on a real gri
 
 - **Fight:** pick a party, enemies and a map. You get a danger score, win rate, grades for each creature, a fight you can watch move by move, and the same fight again without area attacks, buffs, control, healing or limited-use abilities.
 - **Sandbox:** any creatures or characters against any others. Drag buffs, curses and items onto them, move them on the map, switch house rules on, then watch one fight or run hundreds. Setups can be saved or shared as a link.
+- **Challenge:** a small game. You get credits and a random enemy, buy creatures, characters, buffs and gear, then fight it yourself or let the computer play your side. Prices were learned from tens of thousands of simulated battles. Every challenge has a link.
 - **Adventuring day:** up to eight fights in a row. Hit points, slots, potions and deaths carry over, with rests and loot in between.
 - **Encounter builder:** ask for a kind of enemy and a danger level, and it tests combinations against your party.
 - **Play it yourself:** run either side by hand against the computer, with undo.
 - **Compare:** keep one result, change something, and see whether the difference is more than luck.
+- **Tip the scales:** after a run, test what would make the fight easier or harder (hit points, armour, weapons, resistances, extra actions, buffs, numbers), aim for a win rate, and put the change in the fight. The guide lists how much 30 such changes usually matter, measured on 17 near-even fights.
 - **Why?** Every choice in a replay can show the options the creature weighed up.
 - **Goals:** hold out, protect someone, stop a ritual or escape.
 - **Boss phases and lairs:** five of each, to add to any creature.

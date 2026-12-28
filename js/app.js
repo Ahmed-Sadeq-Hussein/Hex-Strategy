@@ -41,10 +41,10 @@
   const setups = { fight: clean(Object.assign({ sides: [four(1), [["goblin", 6]]], map: "forest" }, load("setup", {}))), sandbox: clean(Object.assign({ sides: [[["quick:druid:5:greatpack:", 1], ["owlbear", 1]], [["quick:barbarian:5:avalanche:", 1], ["troll", 1]]], map: "arena", n: 100 }, load("sandbox", {}))) };
   let st = setups.fight;
   const sand = () => st === setups.sandbox, save = () => keep(sand() ? "sandbox" : "setup", st);
-  const mapNow = () => { const m = st.map === "custom" && st.rows ? { id: "custom", name: "Your map", rows: st.rows, light: "bright" } : MAPS.find(m => m.id === st.map) || MAPS[0]; return Object.assign({}, m, st.light ? { light: st.light } : {}); };
+  const mapNow = (s = st) => { const m = s.map === "custom" && s.rows ? { id: "custom", name: "Your map", rows: s.rows, light: "bright" } : MAPS.find(m => m.id === s.map) || MAPS[0]; return Object.assign({}, m, s.light ? { light: s.light } : {}); };
   const list = t => st.sides[t].flatMap(([r, n]) => Array(n).fill(sheetOf(r)));
   /* The same creatures with their starting buffs on: changed sheets, and effects to apply when the fight starts. */
-  const dressed = t => st.sides[t].flatMap(([r, n, b]) => Array(n).fill(Extras.dress(sheetOf(r), b, st.rules)));
+  const dressed = (t, s = st) => s.sides[t].flatMap(([r, n, b]) => Array(n).fill(Extras.dress(sheetOf(r), b, s.rules)));
   const sideName = t => sand() ? ["the blue side", "the orange side"][t] : ["the party", "the enemies"][t];
   let results = {}, result = null, board = null, armed = null, replay = null, busy = false, page = "";
   const tok = (name, enemy) => `<span class="tok ${enemy ? "enemy" : ""}" aria-hidden="true">${esc(Board.initials(name))}</span>`;
@@ -191,7 +191,9 @@
   }
   function add(t, ref, n) { const e = st.sides[t].find(x => x[0] === ref && !(x[2] || []).length); if (e) e[1] = Math.min(30, e[1] + (n || 1)); else st.sides[t].push([ref, n || 1]); st.spots = null; save(); }
 
-  const raw = (o) => { const d = [dressed(0), dressed(1)], sides = d.map(x => x.map(y => y.sheet)); return Goals.apply(Object.assign({ map: mapNow(), sides, start: d.map(x => x.map(y => y.start)), book: Extras.book(sides, id => byId.get(id)), surprise: +st.surprise, policy: st.policy, plan: st.plan, maxRounds: +st.rounds, rules: st.rules, gap: +st.gap || 0, spots: st.spots, ...(sand() ? { names: ["Blue", "Orange"] } : {}) }, o), st.goal, +st.goaln); };
+  /* A setup for the engine, from the page's own settings or from a changed copy of them. */
+  const build = (s, isSand, o) => { const d = [0, 1].map(t => dressed(t, s)), sides = d.map(x => x.map(y => y.sheet)); return Goals.apply(Object.assign({ map: mapNow(s), sides, start: d.map(x => x.map(y => y.start)), book: Extras.book(sides, id => byId.get(id)), surprise: +s.surprise, policy: s.policy, plan: s.plan, maxRounds: +s.rounds, rules: s.rules, gap: +s.gap || 0, spots: s.spots, ...(isSand ? { names: ["Blue", "Orange"] } : {}) }, o), s.goal, +s.goaln); };
+  const raw = o => build(st, sand(), o);
   const ready = () => !st.sides[0].length || !st.sides[1].length ? "Both sides need at least one creature." : list(0).length + list(1).length > 60 ? "Sixty creatures is the limit." : "";
   /* Take a side yourself. */
   function playIt() {
@@ -220,11 +222,11 @@
     const total = list(0).length + list(1).length;
     if (!st.sides[0].length || !st.sides[1].length) return toast("Both sides need at least one creature.");
     if (total > 60) return toast("Sixty creatures is the limit."); const where = page; Play.stop(); closeShow();
-    busy = true; const me = ++runId, btn = $("[data-a=run]"), pr = $("#progress"), n = +st.n, setup = raw(), sheets = setup.sides.flat(), isSand = sand(); btn.disabled = true; btn.textContent = "Fighting...";
+    busy = true; const me = ++runId, btn = $("[data-a=run]"), pr = $("#progress"), n = +st.n, setup = raw(), from = JSON.parse(JSON.stringify(st)), sheets = setup.sides.flat(), isSand = sand(); btn.disabled = true; btn.textContent = "Fighting...";
     try {
       Engine.fight(Engine.prepare(setup), 1, {});                          // fails early if somebody does not fit on the map
       const fights = await Runner.run(setup, n, 1, p => { if (pr.isConnected) pr.innerHTML = `<div class="bar"><i style="width:${Math.round(p * 100)}%"></i></div>`; });
-      const res = results[where] = { s: Score.summarise(fights), setup, sheets, sand: isSand, book: isSand || Object.values(setup.rules).some(Boolean) ? null : Score.book(setup.sides[0].filter(x => x.role !== "vip"), setup.sides[1]), abl: null, sweep: null, me };
+      const res = results[where] = { s: Score.summarise(fights), setup, from, sheets, sand: isSand, book: isSand || Object.values(setup.rules).some(Boolean) ? null : Score.book(setup.sides[0].filter(x => x.role !== "vip"), setup.sides[1]), abl: null, sweep: null, me };
       if (page === where) { result = res; showResults(); $("#results").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }
       busy = false; if (btn.isConnected) { btn.disabled = false; btn.textContent = "Run the fights"; pr.innerHTML = ""; }
       // Then the "without it" versions, with fewer fights each.
@@ -245,6 +247,11 @@
     document.querySelectorAll("[data-watch]").forEach(b => b.setAttribute("aria-pressed", b.dataset.watch === k));
     replay = Replay($("[data-r=replay]"), f, result.setup.map, result.sheets); if (!quiet) replay.play();
   }
+  /* Changes picked under "Tip the scales" go into the setup on screen, and the old result is kept to compare with. */
+  TipPanel.start({ current: () => result, build, sheet: sheetOf, toast, apply: (r, deals) => {
+    if (busy) return toast("Wait for the fights to finish first.");
+    const same = st.sides.every((l, t) => l.length === r.from.sides[t].length && l.every((e, i) => e[0] === r.from.sides[t][i][0])), c = TipPanel.change(same ? st : r.from, deals);   // keep edits made since the run when the line-up is the same
+    st.sides = c.sides; if (!c.spots) st.spots = null; Compare.set(r); drawTeams(); toast("Added to the fight. The old result is kept as A."); run(); } });
   /* The same fight with one side following each battle plan in turn. */
   async function planRun(btn) {
     const res = result, t = +btn.dataset.side, box = $("[data-r=plans]"), n = 200, names = Object.keys(Engine.PLANS).filter(k => k !== "ahead" && k !== "basic"); box.innerHTML = `<p class="dim">Trying ${names.length} plans, ${n} fights each...</p>`;
@@ -379,6 +386,8 @@
       <p><b>Think ahead</b> goes further. A creature takes its best few moves, plays each one out on a private copy of the fight for a full round several times, and changes its mind only if another move does better by more than luck explains. It knows everyone's hit points and abilities, which real players would not. Fights run much slower this way.</p>
       <h2>Hiding, falling back and teleporting</h2><ul><li><b>Disengage and Hide</b> cost rogues, goblins and other nimble creatures their bonus action. Hiding needs a spot no enemy can see, and a Stealth roll against every enemy's passive Perception. A hidden creature has advantage on its next attack and is found when an enemy gets it in view.</li><li><b>Falling back:</b> a badly hurt creature with allies may use its action to Disengage, but only if it can get out of reach.</li><li><b>Teleports</b> such as Misty Step are used to escape a melee or a grapple, or to reach an enemy it could not walk to.</li><li><b>Morale</b> is a house rule. With it on, beaten monsters may run, and one that gets out of sight or off the map is out of the fight.</li></ul>
       <h2>The danger score</h2><p>Each fight gets up to 100 points, and the score is the average:</p><ul><li><b>45</b> if the party loses (half if nobody wins before the round limit)</li><li><b>20</b> if anyone in the party falls, and <b>10</b> more if anyone dies</li><li>up to <b>25</b> for damage taken, as a share of the party's total hit points, before healing</li></ul><p>${Score.BANDS.map((b, i) => `<b>${b[1]}</b> ${i ? "from " + Score.BANDS[i - 1][0] : "below " + b[0]}`).join(", ")}. The weights are this project's own choice, not an official rule. The official difficulty shown beside it is the 2024 XP budget.</p>
+      <h2>The Challenge page</h2><p>You get credits and a random enemy worth a share of them, then buy a team. Prices were learned from random simulated battles between mixed armies, starting from each creature's hit points and damage: whoever won more often than their price said became dearer. Challenge ratings play no part. Buffs and gear were measured by giving them to one of two identical parties, and cost more on a stronger wearer. Selling gives the full price back. Prices are averages, so some buys are bargains against a particular enemy. Finding those is the game.</p>
+      <h2>Tipping the scales</h2><p>After a run, <b>Tip the scales</b> tests changes on the same fight: hit points, armour, weapons, resistances, extra actions, buffs and numbers. Ask what would help a side, aim for a win rate, or build your own mix, then put it in the fight. The old result is kept to compare with.</p><p>What we found by trying every change on both sides of ${TIP_STUDY.fights} near-even fights:</p><ul><li><b>More actions and staying power count most.</b> Haste, an extra action, one more ally or double hit points each move an even fight by about 30 to 45 points.</li><li><b>+1 armour barely shows.</b> It is worth about 5 points. +1 weapons and spells are worth about 11 to 16, and +2 about 20.</li><li><b>Hit points are the finest dial.</b> 25% more or less is worth about 13 to 22 points, and it behaves much the same at every level.</li><li><b>One resistance only pays if it fits.</b> Resisting the damage a side suffers most is worth about 30 points to a party. Saves and initiative do little on their own.</li><li><b>Small flat bonuses fade.</b> A shield of 5 or 10 points a turn matters far more at low level than at high level.</li></ul>${TipPanel.findings()}
       <h2>Sandbox, buffs and house rules</h2><ul><li><b>Sides:</b> either side can mix characters and creatures. The danger score there is danger to the blue side.</li><li><b>Buffs and curses</b> handed out before the fight need no concentration and last up to 100 rounds unless they say otherwise.</li><li><b>Flanking</b> counts when two allies stand on exactly opposite sides or corners of an enemy and both can reach it. Creatures look for these spots when the rule is on.</li><li><b>No magic</b> removes spells, spell slots and smites. Breath weapons, auras and other natural powers stay.</li></ul>
       <h2>Items and kits</h2><p>Press <b>Gear</b> beside anyone on the Fight or Sandbox page, choose gear in the character creator, or make your own bundles under Kits. In the Sandbox you can also drag them.</p><ul><li>Three attuned items at most, one item for each part of the body, two rings, and no doubling up on the same item. Anything that cannot be used is listed with the reason.</li><li>A magic weapon or armour replaces the bonus a higher-level character already has, so +1 gear does nothing for someone who has +2.</li><li>Monsters use a magic weapon in place of their best one. Claws and bites do not count.</li><li><b>No magic</b> takes magic items away but leaves ordinary gear such as alchemist's fire.</li><li>Items with a choice, such as Defender, always use the attacking option. Each description says what is left out.</li></ul>
       <h2>Variants</h2><p>The Sandbox tray can turn any creature into an elite, a minion, or a fiery, frostbound, spectral or web-spinning version. The change in challenge rating is this project's estimate.</p>
@@ -405,14 +414,19 @@
     load, keep, toast, presets: PRESETS, sheet: r => sheetOf(r), party: () => F().sides[0], rules: () => F().rules, clean: foes => clean({ sides: [[], foes] }).sides[1], partySheets: () => partyOf().map(x => x.sheet), result: () => results.fight,
     partyRaw: () => { const p = partyOf(), q = F(); return { sides: [p.map(x => x.sheet)], start: [p.map(x => x.start)], policy: q.policy, plan: q.plan.map(k => k === "ahead" ? "clever" : k), maxRounds: 25, rules: q.rules }; },
     enemies: () => { const q = F(), foes = JSON.parse(JSON.stringify(q.sides[1])); return { name: foes.map(([r, n]) => (n > 1 ? n + " " : "") + sheetOf(r).name).join(", ").slice(0, 60) || "Fight", map: MAPS.some(m => m.id === q.map) ? q.map : "field", foes }; },
+    view: s => sheetView(s), replay: r => { if (replay) replay.stop(); replay = r; }, show: ref => {   // a sheet in a popup, without leaving the page
+      let d = $("#peek"); if (!d) { d = document.createElement("dialog"); d.id = "peek"; d.className = "popup"; document.body.append(d); d.onclick = e => { if (e.target === d || e.target.closest("[data-x]")) d.close(); }; }
+      d.setAttribute("aria-label", sheetOf(ref).name); d.innerHTML = `<div class="stack"><div style="text-align:right"><button class="btn" data-x>Close</button></div>${sheetView(sheetOf(ref))}</div>`; d.showModal(); d.scrollTop = 0;
+    },
     use: (foes, map) => { const q = F(); Object.assign(q, { sides: [q.sides[0], foes], map, light: "", spots: null }); keep("setup", q); results.fight = null; location.hash = "fight"; }
   };
 
   /* ---------- events ---------- */
-  function go() { const quick = location.hash === "#watch"; if (quick) history.replaceState(null, "", "#fight"); const [p, code] = (location.hash.slice(1) || "fight").split("/"); if (p === "sandbox" && code) { toast(readLink(code) ? "Scenario loaded from the link." : "That link could not be read."); history.replaceState(null, "", "#sandbox"); } page = { fight: 1, sandbox: 1, creatures: 1, create: 1, kits: 1, guide: 1, day: 1, build: 1, dm: 1 }[p] ? p : "fight"; if (replay) { replay.stop(); replay = null; } Play.stop(); Day.stop(); main.onclick = main.onchange = null; Tip.hide(); document.querySelectorAll("#nav a").forEach(a => a.hash === "#" + page ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); if (page === "fight" || page === "sandbox") { st = setups[page]; result = results[page] || null; } else st = setups.fight; ({ fight: fightPage, sandbox: sandboxPage, creatures: creaturesPage, create: createPage, kits: kitsPage, guide: guidePage, day: () => Day.page(main, app), build: () => Builder.page(main, app), dm: () => DmSheet.page(main, app) })[page](); scrollTo(0, 0); if (quick) show(); }
+  function go() { const quick = location.hash === "#watch"; if (quick) history.replaceState(null, "", "#fight"); const [p, code] = (location.hash.slice(1) || "fight").split("/"); if (p === "sandbox" && code) { toast(readLink(code) ? "Scenario loaded from the link." : "That link could not be read."); history.replaceState(null, "", "#sandbox"); } page = { fight: 1, sandbox: 1, creatures: 1, create: 1, kits: 1, guide: 1, day: 1, build: 1, dm: 1, challenge: 1 }[p] ? p : "fight"; if (replay) { replay.stop(); replay = null; } Play.stop(); Day.stop(); Challenge.stop(); main.onclick = main.onchange = null; Tip.hide(); document.querySelectorAll("#nav a").forEach(a => a.hash === "#" + page ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")); if (page === "fight" || page === "sandbox") { st = setups[page]; result = results[page] || null; } else st = setups.fight; ({ fight: fightPage, sandbox: sandboxPage, creatures: creaturesPage, create: createPage, kits: kitsPage, guide: guidePage, day: () => Day.page(main, app), build: () => Builder.page(main, app), dm: () => DmSheet.page(main, app), challenge: () => Challenge.page(main, app, code) })[page](); scrollTo(0, 0); if (quick) show(); }
   addEventListener("hashchange", go);
   main.addEventListener("click", e => {
     const b = e.target.closest("button"); if (!b) return; const d = b.dataset;
+    if (d.tipDo || d.tipMix || d.tipDrop) { if (result) TipPanel.click(b, result); return; }
     if (d.n) { const [t, i, k] = d.n.split(",").map(Number), r = st.sides[t][i]; r[1] = Math.min(30, r[1] + k); if (r[1] < 1) st.sides[t].splice(i, 1); st.spots = null; drawTeams(); const again = $(`[data-n="${d.n}"]`); if (again) again.focus(); }
     else if (d.add) { const k = d.add.indexOf(","); add(+d.add.slice(0, k), d.add.slice(k + 1)); drawTeams(); $(`[data-find="${d.add.slice(0, k)}"]`).focus(); document.querySelectorAll(".drop").forEach(x => x.hidden = true); }
     else if (d.gear) { const [t, i] = d.gear.split(",").map(Number); openGear(t, i); }
@@ -465,6 +479,7 @@
   main.addEventListener("change", e => {
     const t = e.target, d = t.dataset;
     if ("file" in d) return openFile(t.files[0]);
+    if (d.tipSet) { if (result) TipPanel.set(t, result); return; }
     if (d.boss) { if (t.value) { const [k, i] = d.boss.split(",").map(Number); give(k, i, t.value); } return; }
     if (d.set) { st[d.set] = d.set === "light" || d.set === "goal" ? t.value : +t.value; if (d.set === "goaln") t.value = st.goaln = Math.max(2, Math.min(30, Math.round(+t.value) || 5)); if (d.set === "goal") goalNote(); if (d.set === "gap") st.spots = null; save(); if (sand() && d.set === "gap") place(); }
     else if (d.rule) { if (t.checked) st.rules[d.rule] = 1; else delete st.rules[d.rule]; save(); }

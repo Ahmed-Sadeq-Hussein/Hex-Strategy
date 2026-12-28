@@ -507,6 +507,43 @@ T.parts.luck = () => {
   let wrong = 0; const Q = Engine.prepare({ map: MAPS[0], sides: [party(2), rep("goblin", 8)], maxRounds: 25 }), S = k => Score.summarise(Array.from({ length: 60 }, (_, i) => Engine.fight(Q, k * 1000 + i))); for (let k = 0; k < 20; k++) if (Compare.judge(S(2 * k + 1), S(2 * k + 2)).sure) wrong++; ok("identical fights are rarely called different", wrong <= 5, wrong + "/20");
 };
 
+/* The changes under "Tip the scales". */
+T.parts.tips = () => {
+  const toks = Object.entries(Tips.LIST).flatMap(([k, d]) => d.levels.map(l => `tip:${k}:${l}`)), all = [...toks, ...Tips.HELP, ...Tips.HINDER, ...Tips.FIXED], lost = all.filter(t => !Extras.buff(t)); ok("every change exists", !lost.length, lost.join(" ") || all.length);
+  ok("made-up changes are refused", ["tip:hp:9999", "tip:constructor:1", "tip:__proto__:1", "tip:hp", "tip::", "tip:res:love"].every(t => !Extras.buff(t)));
+  const bad = []; for (const s of [mon("goblin"), mon("adult-red-dragon"), mon("rat"), ...party(5)]) for (const t of toks) { const p = Engine.checkSheet(Extras.dress(s, [t], {}).sheet); if (p.length) bad.push(s.name + " " + t + ": " + p[0]); } ok("every change leaves a valid sheet", !bad.length, bad.slice(0, 3).join("; "));
+  const g = mon("goblin"), D = (...t) => Extras.dress(g, t, {}).sheet; ok("hit points and armour change as asked", D("tip:hp:100").hp === g.hp * 2 && D("tip:hp:-50").hp === Math.round(g.hp / 2) && D("tip:ac:2").ac === g.ac + 2); ok("the original sheet is untouched", mon("goblin").ac === g.ac && !g.name.includes("("));
+  const did = tok => { const x = Extras.dress(beast({ name: "A" }), tok ? [tok] : [], {}), y = sack({ ac: 1 }); let S = 0; const f = sim([x.sheet], [y], { map: FLAT(6, 3), start: [[x.start], [[]]] }); for (let i = 0; i < 300; i++) S += (f(i).units[0].S.by.Hit || { uses: 0 }).uses; return S / 300; };
+  ok("an extra action doubles the attacks", near(did("tip:act:1") / did(), 2, 0.05), (did("tip:act:1") / did()).toFixed(2));
+  const dmg = tok => { const x = Extras.dress(sack({ ac: 1 }), tok ? [tok] : [], {}), f = sim([beast({ name: "A", abilities: [{ id: "a", name: "Hit", attack: 9, melee: true, range: 5, weapon: true, dmg: [["40", "fire"]] }] })], [x.sheet], { map: FLAT(6, 3) }); let S = 0, ty = 0; for (let i = 0; i < 400; i++) { const u = f(i).units[1]; S += u.S.taken; ty += u.S.types.fire || 0; } return [S, ty]; };
+  const [a, at] = dmg(), [b] = dmg("tip:res:fire"), [c] = dmg("tip:res:weapons"); ok("resistance halves only its own type", near(b / a, 0.5, 0.02) && c === a, (b / a).toFixed(2)); ok("damage is counted by type", at === a);
+  const st = { sides: [[["quick:fighter:3", 1]], [["goblin", 3, ["tip:hp:25", "bless"]], ["bugbear", 1]]], spots: [[], []] }, C = (...d) => TipPanel.change(st, d);
+  ok("a new level replaces the old one", JSON.stringify(C({ tok: "tip:hp:50", side: 1, row: null }).sides[1]) === '[["goblin",3,["bless","tip:hp:50"]],["bugbear",1,["tip:hp:50"]]]'); ok("two resistances can be held together", C({ tok: "tip:res:fire", side: 1, row: 1 }, { tok: "tip:res:cold", side: 1, row: 1 }).sides[1][1][2].length === 2);
+  ok("one more and one fewer", C({ tok: "more", side: 1, row: 0 }).sides[1][0][1] === 4 && C({ tok: "fewer", side: 1, row: 1 }).sides[1].length === 1); ok("the setup itself is not touched", st.sides[1][0][1] === 3 && st.spots);
+  const rows = [["tip:hp:25", 0, 0.62], ["tip:hp:50", 0, 0.73], ["tip:ac:2", 0, 0.73], ["bane", 1, 0.62]].map(([tok, side, win]) => ({ d: { tok, side, row: null }, s: { win } })), q = TipPanel.guess(0.5, rows, 0.88, 1)[0]; ok("a mix is guessed from single changes, one of each kind", q.length === 2 && q.some(d => d.tok === "tip:hp:50") && q.some(d => d.tok === "tip:ac:2"), q.map(d => d.tok).join(" + "));
+  ok("nothing is guessed in the wrong direction", !TipPanel.guess(0.5, rows, 0.2, 3).length);
+};
+
+/* The Challenge page: prices, random enemies and the shop's arithmetic. */
+T.parts.challenge = () => {
+  const by = new Map(MONSTERS.map(m => [m.id, m])), Q = {}, sheet = r => { if (!r.startsWith("quick:")) return by.get(r); if (!Q[r]) { const [, c, l] = r.split(":"); Q[r] = makeCharacter({ name: c, cls: c, level: +l, race: "human", bg: "soldier" }); } return Q[r]; };
+  Challenge.init({ sheet });
+  const lost = Object.keys(PRICES.c).filter(id => !by.has(id) || !(PRICES.c[id] >= 1)); ok("every price belongs to a creature", !lost.length, Object.keys(PRICES.c).length + " priced");
+  const none = Shop.LIST.filter(t => !Extras.buff(t.startsWith("item:") ? t + ":1" : t)); ok("every buff and item in the shop exists", !none.length, none.join(" ") || Shop.LIST.length);
+  const dips = []; for (const c in CLASSES) for (let l = 2; l <= 20; l++) if (PRICES.pc[c][l - 1] < PRICES.pc[c][l - 2]) dips.push(c + l); ok("a higher level never costs less", !dips.length && Object.keys(PRICES.pc).length === 12, dips.join(" "));
+  ok("things that are not for sale have no price", Shop.unit("constructor") === null && Shop.unit("quick:fighter:21") === null && Shop.gear("tip:hp:9999", 100) === null && Shop.gear("toString", 100) === null);
+  ok("two potions cost twice one, and a team is the sum of its parts", Shop.gear("item:healing:2", 200) === 2 * Shop.gear("item:healing:1", 200) && Shop.row(["goblin", 3, ["bless"]]) === 3 * (Shop.unit("goblin") + Shop.gear("bless", Shop.unit("goblin"))));
+  ok("gear costs more on someone stronger", Shop.gear("haste", 1000) > Shop.gear("haste", 100));
+  ok("a second buff costs more than the first, in any order", Shop.row(["ogre", 1, ["haste", "v-elite"]]) > Shop.unit("ogre") + Shop.gear("haste", Shop.unit("ogre")) + Shop.gear("v-elite", Shop.unit("ogre")) && Shop.row(["ogre", 1, ["haste", "v-elite"]]) === Shop.row(["ogre", 1, ["v-elite", "haste"]]));
+  ok("cheap creatures get no discount on items", Shop.gear("item:valhalla", Shop.unit("rat")) === Shop.gear("item:valhalla", PRICES.levels[0]) && Shop.gear("valhalla", 2) > 50);
+  let far = 0, crowd = 0, n = 0, same = 0; const kinds = new Set(); for (const c of [250, 500, 1000, 2500, 6000]) for (const h of ["easy", "fair", "hard"]) for (let s = 1; s <= 8; s++) { const g = Challenge.generate(c, h, s), v = Shop.total(g.foes) / (c * { easy: 0.75, fair: 1, hard: 1.25 }[h]); n++; if (Math.abs(v - 1) > 0.12) far++; if (g.foes.reduce((a, r) => a + r[1], 0) > 10) crowd++; g.foes.forEach(r => kinds.add(r[0])); if (s === 1 && JSON.stringify(Challenge.generate(c, h, s)) === JSON.stringify(g)) same++; }
+  ok("random enemies are worth what was asked", far <= n * 0.05 && !crowd, far + " of " + n + " off by more than 12%"); ok("the same link gives the same enemy", same === 15); ok("enemies are varied", kinds.size > 100, kinds.size + " kinds");
+  ok("stars", Challenge.stars(true, 0, 60, 500) === 3 && Challenge.stars(true, 1, 60, 500) === 2 && Challenge.stars(true, 1, 0, 500) === 1 && Challenge.stars(false, 0, 500, 500) === 0);
+  // Fairness: teams that cost the same should win about equally often, whichever kinds they are made of.
+  const R = Engine.rng(4), miss = []; let first = 0, all = 0; for (let i = 0; i < 40; i++) { const c = [250, 600, 1500, 4000][i % 4], a = Challenge.army(R, c, 0.4), b = Challenge.army(R, c, 0.4); try { const P = Engine.prepare(Challenge.make(a, b, "field")); let w = 0; for (let k = 0; k < 6; k++) w += Engine.fight(P, k + 1).winner === 0 ? 1 : 0; first += w; all += 6; miss.push(Math.abs(w / 6 - 0.5)); } catch (e) { /* too big for the map */ } }
+  ok("equal credits give an even game on average", near(first / all, 0.5, 0.15), (100 * first / all).toFixed(0) + "% of " + all);
+};
+
 /* Can the computer use everything it is given? Each distinct ability of every creature, subclass, item and feat is handed to its owner alone,
    in fights against ten kinds of enemy, with and without friends. It has to choose the ability by itself at least once. Split in three to run side by side. */
 const YARD = { name: "Yard", light: "bright", rows: Array(14).fill(".".repeat(18)) };

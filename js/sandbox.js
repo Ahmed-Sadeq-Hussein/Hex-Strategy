@@ -8,6 +8,7 @@ const Picker = (() => {
   const pcRef = () => `quick:${pc.cls}:${pc.level}:${pc.sub}:${pc.race}`;
   function open(o) {
     ctx = o; mode = o.mode; sel = null; many = 1;
+    if (o.price) for (pc.level = 20; pc.level > 1 && !(o.price(pcRef()) <= o.left());) pc.level--;   // start on the best level the credits can pay for
     if (!box) {
       box = document.createElement("dialog"); box.id = "picker"; box.setAttribute("aria-label", "Pick a fighter"); document.body.append(box);
       box.addEventListener("click", e => {
@@ -18,7 +19,8 @@ const Picker = (() => {
         else if (d.p === "cls") { pc.cls = d.v; pc.sub = Object.keys(CLASSES[d.v].subs)[0]; sel = null; draw(); box.querySelector(`[data-p=cls][data-v="${d.v}"]`).focus(); }
         else if (d.p === "sub") { pc.sub = d.v; sel = null; draw(); box.querySelector(`[data-p=sub][data-v="${d.v}"]`).focus(); }
         else if (d.p === "row") { sel = d.v; box.querySelectorAll("[data-p=row]").forEach(x => x.setAttribute("aria-pressed", x === b)); side(); if (innerWidth < 821) box.querySelector(".pv").scrollIntoView(); }
-        else if (d.p === "add") { const ref = sel || (mode === "pc" ? pcRef() : null); if (ref) { ctx.add(ref, many); box.querySelector("[data-said]").textContent = `Added ${many} x ${ctx.sheet(ref).name}. ${ctx.count()} on this side now.`; } }
+        else if (d.p === "add") { const ref = sel || (mode === "pc" ? pcRef() : null); if (ref && ctx.price) { const c = cost(ref) * many, no = c > ctx.left() ? "Not enough credits: that costs " + c.toLocaleString("en") + "." : many > ctx.room() ? "Your team can have twelve at most." : ""; if (no) { box.querySelector("[data-said]").textContent = no; return; } ctx.add(ref, many); const said = `Bought ${many} x ${ctx.sheet(ref).name}.`; if (mode === "monster") rows(); side(); box.querySelector("[data-said]").textContent = said; return; }
+          if (ref) { ctx.add(ref, many); box.querySelector("[data-said]").textContent = `Added ${many} x ${ctx.sheet(ref).name}. ${ctx.count()} on this side now.`; } }
       });
       box.addEventListener("input", e => { const d = e.target.dataset; if (d.f === "q") { q = e.target.value; rows(); } if (d.f === "many") many = Math.max(1, Math.min(30, +e.target.value | 0)); });
       box.addEventListener("change", e => { const d = e.target.dataset, v = e.target.value; if (d.f === "cr") { cr = v; rows(); } if (d.f === "book") { book = v; rows(); } if (d.f === "type") { type = v; rows(); } if (d.f === "level") { pc.level = +v; sel = null; side(); } if (d.f === "race") { pc.race = v; sel = null; side(); } });
@@ -27,11 +29,11 @@ const Picker = (() => {
   }
   function draw() {
     const mine = ctx.custom().filter(s => mode === "pc" ? s.level : !s.level);
-    box.innerHTML = `<div class="stack"><div class="row between"><h2>Add to ${esc(ctx.side)}</h2><button class="btn" data-p="close">Done</button></div>
+    box.innerHTML = `<div class="stack"><div class="row between"><h2>${ctx.price ? "Buy for" : "Add to"} ${esc(ctx.side)}</h2><button class="btn" data-p="close">Done</button></div>
       <div class="row" role="group" aria-label="Kind">${[["pc", "Playable character"], ["monster", "Creature"]].map(([k, n]) => `<button class="btn" data-p="mode" data-v="${k}" aria-pressed="${k === mode}">${n}</button>`).join("")}</div>
       <div class="side pick2"><div class="stack">${mode === "pc" ? `
         <div class="classes">${Object.entries(CLASSES).map(([k, c]) => `<button class="btn tiny" data-p="cls" data-v="${k}" aria-pressed="${k === pc.cls}">${c.name}</button>`).join("")}</div>
-        <div class="fields"><label>Level<select data-f="level">${opts(Array.from({ length: 20 }, (_, i) => [i + 1, i + 1]), pc.level)}</select></label><label>Race<select data-f="race">${opts([["", "Suits the class"], ...Object.entries(RACES).map(([k, r]) => [k, r.name])], pc.race)}</select></label></div>
+        <div class="fields"><label>Level<select data-f="level">${opts(Array.from({ length: 20 }, (_, i) => [i + 1, ctx.price ? `${i + 1}: ${ctx.price(`quick:${pc.cls}:${i + 1}`).toLocaleString("en")} credits` : i + 1]), pc.level)}</select></label><label>Race<select data-f="race">${opts([["", "Suits the class"], ...Object.entries(RACES).map(([k, r]) => [k, r.name])], pc.race)}</select></label></div>
         <div class="subs">${Object.entries(CLASSES[pc.cls].subs).map(([k, s]) => `<button data-p="sub" data-v="${k}" aria-pressed="${k === pc.sub}"><b>${esc(s.name)}</b><span class="small dim">${esc(s.text)}</span></button>`).join("")}</div>
         ${mine.length ? `<h3>Your characters</h3><div class="list" style="max-height:200px">${mine.map(row).join("")}</div>` : `<p class="small dim">Characters you save under Create a character also show up here.</p>`}` : `
         <input data-f="q" placeholder="Search by name" aria-label="Search creatures" value="${esc(q)}"><div class="fields"><label>Challenge<select data-f="cr">${opts(Object.entries(CR).map(([k, v]) => [k, v[0]]), cr)}</select></label><label>Rule set<select data-f="book">${opts([["", BOOKS[""]], ["2014", BOOKS[2014]], ["2024", BOOKS[2024]], ["bf", BOOKS.bf], ["own", BOOKS.own], ["mine", "Yours"]], book)}</select></label><label>Type<select data-f="type">${opts([["", "Any type"], ...[...new Set(MONSTERS.map(m => m.type.split(/[ ,(]/)[0]))].sort().map(t => [t, t[0].toUpperCase() + t.slice(1)])], type)}</select></label></div>
@@ -39,16 +41,17 @@ const Picker = (() => {
       <div class="stack pv"></div></div></div>`;
     if (mode === "monster") rows(); side();
   }
-  const row = m => `<button data-p="row" data-v="${esc(m.id)}" aria-pressed="${m.id === sel}"><span><b>${esc(m.name)}</b> <span class="dim small">${esc(m.size)} ${esc(m.type)}${m.src ? ", " + bookName(m) : ""}</span></span><span class="small dim">${esc(m.hp)} hp</span><span class="small">${m.level ? "Level " + esc(m.level) : "CR " + esc(Describe.crText(m.cr) || "?")}</span></button>`;
+  const cost = id => ctx.price ? ctx.price(id) : null;
+  const row = m => `<button data-p="row" data-v="${esc(m.id)}" aria-pressed="${m.id === sel}"><span><b>${esc(m.name)}</b> <span class="dim small">${esc(m.size)} ${esc(m.type)}${m.src ? ", " + bookName(m) : ""}</span></span><span class="small dim">${cost(m.id) != null ? `<b>${cost(m.id).toLocaleString("en")}</b> credits` : esc(m.hp) + " hp"}</span><span class="small">${m.level ? "Level " + esc(m.level) : "CR " + esc(Describe.crText(m.cr) || "?")}</span></button>`;
   function rows() {
-    const k = q.trim().toLowerCase(), base = book === "mine" ? ctx.custom().filter(s => !s.level) : MONSTERS.filter(m => !book || bookOf(m) === book), hit = base.filter(m => m.name.toLowerCase().includes(k) && CR[cr][1](m.cr == null ? 0 : m.cr) && (!type || m.type.startsWith(type)));
-    hit.sort((a, b) => k ? b.name.toLowerCase().startsWith(k) - a.name.toLowerCase().startsWith(k) : a.cr - b.cr || a.name.localeCompare(b.name));
+    const k = q.trim().toLowerCase(), base = book === "mine" ? ctx.custom().filter(s => !s.level) : MONSTERS.filter(m => !book || bookOf(m) === book), hit = base.filter(m => m.name.toLowerCase().includes(k) && CR[cr][1](m.cr == null ? 0 : m.cr) && (!type || m.type.startsWith(type)) && (!ctx.price || (cost(m.id) != null && cost(m.id) <= ctx.left())));
+    if (ctx.price && !k) hit.sort((a, b) => cost(b.id) - cost(a.id)); else hit.sort((a, b) => k ? b.name.toLowerCase().startsWith(k) - a.name.toLowerCase().startsWith(k) : a.cr - b.cr || a.name.localeCompare(b.name));
     box.querySelector("[data-n]").textContent = hit.length > 120 ? `${hit.length} creatures. Showing the first 120, so search to narrow it down.` : hit.length === 1 ? "1 creature" : hit.length + " creatures";
     box.querySelector("[data-l]").innerHTML = hit.slice(0, 120).map(row).join("");
   }
   function side() {
-    const ref = sel || (mode === "pc" ? pcRef() : null), el = box.querySelector(".pv"), s = ref && ctx.sheet(ref);
-    el.innerHTML = s ? `<div class="row addbar"><label class="row small" style="display:flex">How many <input data-f="many" type="number" min="1" max="30" value="${many}" style="width:76px"></label><button class="btn main" data-p="add">Add to ${esc(ctx.side)}</button></div><p class="small" data-said role="status"></p>${ctx.view(s)}` : `<p class="dim">Pick a creature to see its sheet and add it.</p>`;
+    const ref = sel || (mode === "pc" ? pcRef() : null), el = box.querySelector(".pv"), s = ref && ctx.sheet(ref), each = ref && cost(ref);
+    el.innerHTML = s ? `<div class="row addbar"><label class="row small" style="display:flex">How many <input data-f="many" type="number" min="1" max="30" value="${many}" style="width:76px"></label><button class="btn main" data-p="add">${ctx.price ? "Buy" : `Add to ${esc(ctx.side)}`}</button>${ctx.price ? `<span><b>${each.toLocaleString("en")}</b> credits each, ${ctx.left().toLocaleString("en")} left</span>` : ""}</div><p class="small" data-said role="status"></p>${ctx.view(s)}` : `<p class="dim">Pick a creature to see its sheet and add it.</p>`;
   }
   return { open, bookName, bookOf, BOOKS };
 })();

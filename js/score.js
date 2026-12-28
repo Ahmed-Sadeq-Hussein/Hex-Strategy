@@ -85,6 +85,7 @@ const Score = (() => {
     return {
       n, win: won.length / n, ci: wilson(won.length, n), lose: fights.filter(f => f.winner === 1).length / n, stall: fights.filter(f => f.winner < 0).length / n, danger: avg, band: band(avg), swing: Math.sqrt(mean(d.map(x => (x - avg) ** 2))),
       rounds: mean(fights.map(f => f.rounds)), fled: mean(fights.map(f => f.units.filter(u => u.fled).length)), hpLeft: won.length ? mean(won.map(f => { const p = f.units.filter(u => u.team === 0); return p.reduce((a, u) => a + u.hp, 0) / p.reduce((a, u) => a + u.max, 0); })) : 0,
+      taken: [0, 1].map(t => { const o = {}; for (const f of fights) for (const u of f.units) if (u.team === t) for (const [k, v] of Object.entries(u.S.types || {})) o[k] = (o[k] || 0) + v / n; return o; }),
       anyDown: mean(fights.map(f => f.units.some(u => u.team === 0 && (u.S.downs || u.dead)) ? 1 : 0)), deaths: mean(fights.map(f => f.units.filter(u => u.team === 0 && u.dead).length)), units, kinds, curve,
       hist: Array.from({ length: 10 }, (_, i) => d.filter(x => Math.min(9, Math.floor(x / 10)) === i).length / n),
       watch: { typical: sorted[Math.floor(n / 2)][1].seed, best: sorted[0][1].seed, worst: sorted[n - 1][1].seed, closest: close ? close[1].seed : sorted[0][1].seed }

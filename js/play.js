@@ -21,7 +21,7 @@ const Play = (() => {
   function menu() {
     const g = G, p = g.board.panel; g.ask = g.next;
     if (!g.ask) {
-      const w = g.f.winner, mine = g.o.team; p.innerHTML = `<div class="note"><b>${w === mine ? "You win." : w < 0 ? "Nobody wins." : "You lose."}</b> ${g.f.rounds} round${g.f.rounds === 1 ? "" : "s"}, ${g.script.length} decisions${g.undo ? `, ${g.undo} taken back` : ""}.</div><div class="row"><button class="btn main" data-g="again">Play again with new dice</button><button class="btn" data-g="retry">Same dice, start over</button><button class="btn" data-g="undo">Take back the last decision</button></div>`; bind(p); g.board.redraw(); return;
+      const w = g.f.winner, mine = g.o.team; if (g.o.done && !g.told) { g.told = 1; g.o.done(g.f, g.undo); } p.innerHTML = `<div class="note"><b>${w === mine ? "You win." : w < 0 ? "Nobody wins." : "You lose."}</b> ${g.f.rounds} round${g.f.rounds === 1 ? "" : "s"}, ${g.script.length} decisions${g.undo ? `, ${g.undo} taken back` : ""}.</div><div class="row"><button class="btn main" data-g="again">Play again with new dice</button><button class="btn" data-g="retry">Same dice, start over</button><button class="btn" data-g="undo">Take back the last decision</button></div>`; bind(p); g.board.redraw(); return;
     }
     if (g.ask.react) {
       const a = g.ask, r = a.react;

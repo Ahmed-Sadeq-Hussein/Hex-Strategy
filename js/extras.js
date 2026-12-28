@@ -79,6 +79,7 @@ const Extras = (() => {
     const [k, a, n] = String(id).split(":");
     if (k === "item") { const i = Items.get(a), c = Math.max(1, Math.min(20, +n || 1)); return i ? { id, name: (c > 1 ? c + " x " : "") + i.name, text: i.text, items: [[a, c]] } : undefined; }
     if (k === "kit") { const q = Items.kit(a); return q ? { id, name: q.name, text: Items.words(q.items), items: q.items, kit: 1 } : undefined; }
+    if (k === "tip") return Tips.buff(id);
     return BUFFS.find(b => b.id === id);
   }
   /* A copy of the sheet with its starting effects, and the statuses to apply when the fight begins. */

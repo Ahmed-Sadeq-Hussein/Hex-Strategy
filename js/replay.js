@@ -94,7 +94,7 @@ function Replay(root, fight, map, sheets, live) {
   }
   const mid = i => { const s = state[i], n = units[i].n; return [(s[0] + n / 2) * S, (s[1] + n / 2) * S]; };
   function step() {
-    if (at >= events.length - 1) { playing = false; play.textContent = "Play again"; if (live && live.ended) live.ended(); return; }
+    if (at >= events.length - 1) { playing = false; play.textContent = "Play again"; root.dispatchEvent(new Event("fightend")); if (live && live.ended) live.ended(); return; }
     const e = events[++at];
     const from = e.k === "move" && e.path && state[e.u] ? state[e.u].slice() : null;
     apply(e); mark();
