@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/Ahmed-Sadeq-Hussein/Hex-Strategy/actions/workflows/tests.yml/badge.svg)](https://github.com/Ahmed-Sadeq-Hussein/Hex-Strategy/actions/workflows/tests.yml)
 
-Set up a D&D fight, play it hundreds of times on a real grid, and see how dangerous it is and why.
+Set up a fight for a fifth edition game, play it hundreds of times on a real grid, and see how dangerous it is and why.
 
 **Try it:** https://dramatizer.dev/Hex-Strategy/ or go straight to [a fight](https://dramatizer.dev/Hex-Strategy/#watch).
 
@@ -24,7 +24,7 @@ Set up a D&D fight, play it hundreds of times on a real grid, and see how danger
 - **Battle plans:** choose how each side thinks, from Basic to Think ahead, or test which plan works best for a fight.
 - **Maps:** 23, from a tavern to four of 100 by 100 squares, three of them with doors, plus random ones and your own drawings.
 - **Examples:** 38 ready-made fights, from cellar rats to a tarrasque.
-- **Creatures:** 1,151 stat blocks: 1,018 from three free rule sets (330 from SRD 5.1, 328 from SRD 5.2.1, 360 from Black Flag) and 133 originals, with a "Campaign classics" list. Many creatures appear in more than one set, with different numbers. Beholders and mind flayers are not in the free rules, so paste those in yourself. Copy and edit them, add abilities with a form, paste a sheet as text, or open a fillable PDF or a Foundry actor file.
+- **Creatures:** 1,151 stat blocks: 1,018 from three free rule sets (330 from SRD 5.1, 328 from SRD 5.2.1, 360 from Black Flag) and 133 originals, with a "Campaign classics" list. Many creatures appear in more than one set, with different numbers. Some famous creatures are not in the free rules, so they are not included. You can paste in a sheet you own; it stays in your browser. Copy and edit them, add abilities with a form, paste a sheet as text, or open a fillable PDF or a Foundry actor file.
 - **Lasting areas and auras:** webs, fog, spikes, walls of fire, drifting clouds and auras stay on the map and are drawn in the replay.
 - **Water:** shallow water slows everyone. Deep water halves movement for anyone who cannot swim or fly and makes swinging weapons harder (stabbing is fine). Swimmers use their real swimming speeds, resist fire in deep water, and some cannot leave it. Drowning and depth are not simulated.
 - **Story fights:** a crime lord's den, a vault heist with five endings, and a god-king's last stand. The characters and places are original.
@@ -102,4 +102,14 @@ Use the scores to compare fights, not as a promise about your table.
 
 ## Credits
 
-This work includes material from the System Reference Document 5.1 ("SRD 5.1") and the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, both licensed under the Creative Commons Attribution 4.0 International License: https://creativecommons.org/licenses/by/4.0/legalcode. The material was adapted for simulation. It also includes material from the Black Flag Reference Document by Open Design LLC, doing business as Kobold Press, under the same license. Creature data was collected through https://www.dnd5eapi.co and https://open5e.com. This is an unofficial fan project.
+This work includes material taken from the System Reference Document 5.1 (“SRD 5.1”) by Wizards of the Coast LLC and available at https://dnd.wizards.com/resources/systems-reference-document. The SRD 5.1 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode.
+
+This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
+
+This work includes material taken from the Black Flag Reference Document 0.2 (“BFRD 0.2”) by Kobold Press and available at https://koboldpress.com/Black-Flag-Roleplaying. The BFRD 0.2 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode. Black Flag Roleplaying Reference Document v0.2, © Open Design LLC d/b/a Kobold Press
+
+Changes made: the text was turned into data for simulation, simplified in places and corrected where noted in the guide. Everything marked Original was written for this app.
+
+Creature data was collected through https://www.dnd5eapi.co and https://open5e.com.
+
+An independent project, compatible with fifth edition.

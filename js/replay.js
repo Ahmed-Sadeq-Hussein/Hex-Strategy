@@ -12,7 +12,18 @@ const Board = (() => {
       if ("~sw".includes(ch) && s > 14) { x.strokeStyle = ch === "~" ? css("--ink2") : "#fff"; x.globalAlpha = ch === "~" ? 0.35 : 0.28; x.lineWidth = 1; for (const k of [0.35, 0.7]) { x.beginPath(); x.moveTo(i * s + s * 0.2, (j + k) * s); x.quadraticCurveTo((i + 0.5) * s, (j + k - 0.18) * s, (i + 0.8) * s, (j + k) * s); x.stroke(); } x.globalAlpha = 1; }
       if (ch === "^" && s > 14) { x.fillStyle = "#ffd27a"; x.globalAlpha = 0.7; x.beginPath(); x.arc((i + 0.3 + (i * 7 + j * 3) % 4 * 0.12) * s, (j + 0.5) * s, s * 0.09, 0, 7); x.fill(); x.globalAlpha = 1; }
     }));
+    rows.forEach((r, j) => [...r].forEach((ch, i) => { if (ch === "x") drop(x, rows, i, j, s); }));
     if (s > 9) { x.strokeStyle = css("--ink"); x.globalAlpha = 0.12; x.lineWidth = 1; x.beginPath(); for (let i = 0; i <= rows[0].length; i++) { x.moveTo(i * s, 0); x.lineTo(i * s, c.height); } for (let j = 0; j <= rows.length; j++) { x.moveTo(0, j * s); x.lineTo(c.width, j * s); } x.stroke(); x.globalAlpha = 1; }
+  }
+  /* A chasm: stars far below and a broken rock edge where the floor stops, so that it cannot be mistaken for a wall. */
+  function drop(x, rows, i, j, s) {
+    const k = (i * 37 + j * 61 + i * j * 7) % 11, solid = (a, b) => rows[b] && rows[b][a] && rows[b][a] !== "x";
+    if (k < 4) { x.fillStyle = "#cfe0ff"; x.globalAlpha = 0.25 + k * 0.15; x.beginPath(); x.arc((i + 0.2 + k * 0.18) * s, (j + 0.75 - k * 0.15) * s, Math.max(0.5, s * (k ? 0.035 : 0.06)), 0, 7); x.fill(); x.globalAlpha = 1; }
+    const e = s * 0.24; x.fillStyle = "#7b6a58";
+    for (const [a, b, X, Y, dx, dy] of [[i, j - 1, i, j, 0, 1], [i, j + 1, i, j + 1, 0, -1], [i - 1, j, i, j, 1, 0], [i + 1, j, i + 1, j, -1, 0]]) if (solid(a, b)) {
+      const at = (t, d) => dy ? [(X + t) * s, Y * s + dy * d] : [X * s + dx * d, (Y + t) * s];
+      x.beginPath(); x.moveTo(...at(0, 0)); [[0, 0.5], [0.2, 1], [0.4, 0.55], [0.65, 0.95], [0.85, 0.4], [1, 0.5], [1, 0]].forEach(([t, d]) => x.lineTo(...at(t, d * e))); x.fill();
+    }
   }
   /* A door: a solid leaf when shut, just its frame when open. */
   function door(x, i, j, s, shut) {
@@ -46,7 +57,7 @@ function Replay(root, fight, map, sheets, live) {
   root.innerHTML = `<div class="stage"><div class="stack"><canvas role="img" aria-label="Battle map"></canvas>
     <div data-a="panel" class="stack"></div><input type="range" ${live ? "hidden" : ""} min="0" max="${events.length - 1}" value="0" aria-label="Position in the fight">
     <div class="row"><button class="btn main" data-a="play" ${live ? "hidden" : ""}>Play</button><button class="btn" ${live ? "hidden" : ""} data-a="back" aria-label="One step back">Back</button><button class="btn" ${live ? "hidden" : ""} data-a="next" aria-label="One step forward">Next</button><label class="row small" style="display:flex">Speed <select data-a="speed" style="width:auto"><option value="1">Normal</option><option value="2.5">Fast</option><option value="6">Very fast</option></select></label>${big ? `<button class="btn" data-a="cam" aria-pressed="false">Whole map</button>` : ""}<span class="dim small" data-a="round" aria-live="off"></span></div>
-    <p class="dim small">Outer ring: hit points. Faded: unconscious. Small dots: conditions (point at a token to read them).</p><div class="key areas" data-a="areas" aria-label="Areas in effect"></div></div><div class="stack logs"><div class="log" tabindex="0" aria-label="Fight log"></div><div data-a="why" class="whybox small" role="status">${events.some(e => e.w) || live ? "Press <b>why?</b> beside a line to see what the creature was choosing between." : ""}</div></div></div>`;
+    <p class="dim small">Outer ring: hit points. Faded: unconscious. Wings: flying over a drop. Small dots: conditions (point at a token to read them).</p><div class="key areas" data-a="areas" aria-label="Areas in effect"></div></div><div class="stack logs"><div class="log" tabindex="0" aria-label="Fight log"></div><div data-a="why" class="whybox small" role="status">${events.some(e => e.w) || live ? "Press <b>why?</b> beside a line to see what the creature was choosing between." : ""}</div></div></div>`;
   const cv = root.querySelector("canvas"), cx = cv.getContext("2d"), bar = root.querySelector("input"), log = root.querySelector(".log"), play = root.querySelector("[data-a=play]"), rd = root.querySelector("[data-a=round]");
   cv.width = VW * S * dpr; cv.height = VH * S * dpr; cv.style.maxWidth = `calc(78vh * ${(VW / VH).toFixed(3)})`;
   const bg = document.createElement("canvas"); const bs = Math.min(S * dpr, 2400 / Math.max(W, H)); bg.width = Math.round(W * bs); bg.height = Math.round(H * bs); Board.ground(bg, map, bs);
@@ -136,6 +147,8 @@ function Replay(root, fight, map, sheets, live) {
       if (s[5] === 2) { cx.strokeStyle = team; cx.globalAlpha = 0.35; cx.lineWidth = 3; cx.beginPath(); cx.moveTo(px - r * 0.4, py - r * 0.4); cx.lineTo(px + r * 0.4, py + r * 0.4); cx.moveTo(px + r * 0.4, py - r * 0.4); cx.lineTo(px - r * 0.4, py + r * 0.4); cx.stroke(); cx.globalAlpha = 1; continue; }
       cx.globalAlpha = s[5] ? 0.4 : s[4].includes("Invisible") ? 0.55 : 1;
       if (i === turn) { cx.fillStyle = ring; cx.globalAlpha *= 0.3; cx.beginPath(); cx.arc(px, py, r + 5, 0, 7); cx.fill(); cx.globalAlpha = s[5] ? 0.4 : 1; }
+      const air = map.rows[Math.floor(y + u.n / 2)] && map.rows[Math.floor(y + u.n / 2)][Math.floor(x + u.n / 2)] === "x";
+      if (air) { cx.strokeStyle = "#e8f1ff"; cx.lineWidth = 3; cx.lineCap = "round"; for (const d of [-1, 1]) for (const [a, h] of [[0.62, -0.42], [0.5, -0.05]]) { cx.beginPath(); cx.moveTo(px + d * r * 0.95, py + r * (h + 0.35)); cx.quadraticCurveTo(px + d * r * (1 + a * 0.7), py + r * (h - 0.25), px + d * r * (1 + a), py + r * h); cx.stroke(); } cx.lineCap = "butt"; }   // wings: flying over a chasm
       cx.fillStyle = Board.css("--paper"); cx.beginPath(); cx.arc(px, py, r, 0, 7); cx.fill(); cx.fillStyle = team; cx.beginPath(); cx.arc(px, py, r - 5, 0, 7); cx.fill();
       cx.strokeStyle = ring; cx.lineWidth = 4; cx.beginPath(); cx.arc(px, py, r - 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, s[2] / u.max)); cx.stroke();
       cx.fillStyle = Board.css("--paper"); cx.font = `600 ${Math.max(11, r * 0.62)}px ${Board.css("--head")}`; cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText(Board.initials(u.name), px, py + 1);

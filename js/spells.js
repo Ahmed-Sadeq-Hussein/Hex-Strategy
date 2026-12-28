@@ -1,4 +1,4 @@
-/* Spells, written as data. Numbers follow the free D&D rules (SRD 5.1, CC-BY-4.0).
+/* Spells, written as data. Numbers follow the free fifth edition rules (SRD 5.1, CC-BY-4.0).
    atk = a spell attack; save = the saving throw; MOD in dice = the caster's ability modifier.
    Cantrip dice grow at levels 5, 11 and 17. `up` is what one extra slot level adds. */
 const SPELLS = {

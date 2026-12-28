@@ -1,6 +1,7 @@
 """Runs the test parts in headless Edge or Chrome, three at a time.  Usage: python tests/run.py [part ...]"""
-import html, os, re, subprocess, sys, tempfile
+import html, os, re, subprocess, sys, tempfile, threading
 from concurrent.futures import ThreadPoolExecutor
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -26,11 +27,28 @@ def start():
     return f"{'PASS' if shown else 'FAIL'} the app opens and one click shows a fight\n{'PASS' if lines > 40 else 'FAIL'} with a full log  [{lines} lines]\n{'FAIL' if clash else 'PASS'} replay buttons do not trigger page buttons  [{' '.join(sorted(clash))}]\nDONE"
 
 
+class Hold(BaseHTTPRequestHandler):
+    """The browser prints a page as soon as it has loaded, even if a test is still reading a file.
+    So the page asks for a picture at /hold, which only answers once the page has asked for /free."""
+    free = threading.Event()
+
+    def do_GET(self):
+        if self.path == "/free":
+            Hold.free.set()
+        else:
+            Hold.free.wait(120)
+        self.send_response(204)
+        self.end_headers()
+
+    def log_message(self, *_):
+        pass
+
+
 def run(part):
     if part == "start":
         return part, start()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-        cmd = [EXE, "--headless=new", *FLAGS, "--disable-gpu", "--allow-file-access-from-files", f"--user-data-dir={tmp}", *(["--virtual-time-budget=20000"] if part == "files" else []), "--dump-dom", f"{(HERE / 'index.html').as_uri()}?part={part}"]
+        cmd = [EXE, "--headless=new", *FLAGS, "--disable-gpu", "--allow-file-access-from-files", f"--user-data-dir={tmp}", "--dump-dom", f"{(HERE / 'index.html').as_uri()}?part={part}" + (f"&hold={server.server_port}" if part == "files" else "")]
         try:
             dom = subprocess.run(cmd, capture_output=True, timeout=240).stdout.decode("utf-8", "replace")
         except subprocess.TimeoutExpired:
@@ -39,6 +57,9 @@ def run(part):
     return part, html.unescape(found.group(1)) if found else "FAIL no output"
 
 
+server = ThreadingHTTPServer(("127.0.0.1", 0), Hold)
+server.daemon_threads = True
+threading.Thread(target=server.serve_forever, daemon=True).start()
 failed = 0
 with ThreadPoolExecutor(3) as pool:
     for part, text in pool.map(run, PARTS):
