@@ -1,0 +1,465 @@
+/* Run with: python tests/run.py   (or open tests/index.html) */
+const T = { parts: {}, out: [] };
+const near = (a, b, tol) => Math.abs(a - b) <= tol;
+function ok(name, pass, info) { T.out.push([!!pass, name, info === undefined ? "" : String(info)]); }
+const FLAT = (w, h, light) => ({ name: "t", light: light || "bright", rows: Array(h || 5).fill(".".repeat(w || 9)) });
+const beast = (o) => Object.assign({ id: "x", name: "X", kind: "monster", size: "medium", type: "beast", ac: 10, hp: 30, speed: 30, abil: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, abilities: [{ id: "a", name: "Hit", attack: 5, melee: true, range: 5, weapon: true, dmg: [["1", "slashing"]] }] }, o);
+/* A target that never fights back. */
+const sack = o => beast(Object.assign({ name: "Sack", hp: 1e6, speed: 0, abilities: [{ id: "n", name: "Nothing", side: "self", heal: "1", cost: "action" }] }, o));
+const sim = (a, b, o) => { const P = Engine.prepare(Object.assign({ map: FLAT(), sides: [a, b], maxRounds: 1 }, o)); return s => Engine.fight(P, s, o && o.log ? { log: 1 } : {}); };
+const mon = id => { const m = MONSTERS.find(x => x.id === id); if (!m) throw new Error("no " + id); return m; };
+const rep = (m, n) => Array(n).fill(typeof m === "string" ? mon(m) : m);
+function party(level, over) { return [["fighter", "champion", "dwarf", "soldier"], ["cleric", "life", "human", "acolyte"], ["rogue", "thief", "halfling", "criminal"], ["wizard", "evocation", "elf", "sage"]].map(([cls, sub, race, bg]) => makeCharacter(Object.assign({ name: cls, cls, sub, race, bg, level }, over))); }
+function wins(a, b, n, o) { const f = sim(a, b, Object.assign({ map: MAPS[0], maxRounds: 25 }, o)); let w = 0; for (let i = 0; i < n; i++) if (f(1000 + i).winner === 0) w++; return w / n; }
+
+function hitRate(att, tgt, o) { const f = sim(att, [tgt], Object.assign({ map: FLAT(6, 3) }, o)); let h = 0, u = 0, c = 0, d = 0; for (let i = 0; i < 12000; i++) { const S = f(i).units[0].S; const b = S.by.Hit || {}; h += b.hits || 0; u += b.uses || 0; c += S.crits; d += S.dmg; } return { p: h / u, c: c / u, d: d / u, n: u / 12000 }; }
+T.parts.rules = () => {
+  const rate = hitRate;
+  ok("dice average 8d6+3 is 31", Engine.dice("8d6+3").avg === 31);
+  let bad = 0; for (const s of ["", "d", "2d", "abc", "1d6++2"]) try { Engine.dice(s); } catch (e) { bad++; }
+  ok("bad dice are rejected", bad === 5, bad);
+  let r = rate([beast({ name: "A" })], sack({ ac: 15 }));
+  ok("+5 to hit against AC 15 lands 55%", near(r.p, 0.55, 0.015), r.p.toFixed(3)); ok("critical hits land 5%", near(r.c, 0.05, 0.008), r.c.toFixed(3));
+  r = rate([beast({ name: "A" })], sack({ ac: 99 })); ok("a natural 20 always hits", near(r.p, 0.05, 0.008), r.p.toFixed(3));
+  r = rate([beast({ name: "A" })], sack({ ac: 1 })); ok("a natural 1 always misses", near(r.p, 0.95, 0.008), r.p.toFixed(3));
+  r = rate([beast({ name: "A", traits: { reckless: 1 } })], sack({ ac: 15 })); ok("advantage gives 79.8%", near(r.p, 0.7975, 0.013), r.p.toFixed(3)); ok("advantage gives 9.75% criticals", near(r.c, 0.0975, 0.01), r.c.toFixed(3));
+  r = rate([beast({ name: "A" })], sack({ ac: 15 }), { map: FLAT(6, 3, "dark") }); ok("darkness cancels out when nobody can see", near(r.p, 0.55, 0.015), r.p.toFixed(3));
+  r = rate([beast({ name: "A" })], sack({ ac: 15, dark: 60 }), { map: FLAT(6, 3, "dark") }); ok("attacking blind against darkvision gives 30.3%", near(r.p, 0.3025, 0.014), r.p.toFixed(3));
+  r = rate([beast({ name: "A", traits: { critRange: 19 } })], sack({ ac: 15 })); ok("critical range 19-20 gives 10%", near(r.c, 0.1, 0.01), r.c.toFixed(3));
+};
+T.parts.damage = () => {
+  const N = 12000, rate = hitRate;
+  const D = (extra, dmg, more) => rate([beast({ name: "A", abilities: [Object.assign({ id: "a", name: "Hit", attack: 100, melee: true, range: 5, weapon: true, dmg: [[dmg || "10", "slashing"]] }, more)] })], sack(Object.assign({ ac: 1 }, extra))).d / 0.95;
+  ok("plain damage", near(D({}), 10, 0.15)); ok("resistance halves", near(D({ res: ["slashing"] }), 5, 0.1)); ok("immunity removes", !D({ imm: ["slashing"] })); ok("vulnerability doubles", near(D({ vuln: ["slashing"] }), 20, 0.3));
+  ok("resists nonmagical weapons", near(D({ res: ["nonmagical"] }), 5, 0.1)); ok("magic weapons get through", near(D({ res: ["nonmagical"] }, "10", { magical: true }), 10, 0.15));
+  ok("criticals double the dice, not the bonus", near(D({}, "2d6+3"), 10 + 7 * 0.05 / 0.95, 0.15), D({}, "2d6+3").toFixed(2));
+};
+T.parts.saves = () => {
+  const N = 12000;
+  const S = (extra, half) => { const f = sim([beast({ name: "A", abilities: [{ id: "a", name: "Blast", range: 60, magical: true, spell: 1, save: { stat: "dex", dc: 15, half }, dmg: [["8d6", "fire"]] }] })], [sack(extra)]); let d = 0; for (let i = 0; i < N; i++) d += f(i).units[0].S.dmg; return d / N; };
+  ok("save for half averages 23.7", near(S({}, true), 28 * 0.7 + 27.5 / 2 * 0.3, 0.35), S({}, true).toFixed(2)); ok("save for nothing averages 19.6", near(S({}, false), 19.6, 0.4), S({}, false).toFixed(2));
+  ok("magic resistance", near(S({ traits: { magicRes: 1 } }, false), 28 * 0.49, 0.4)); ok("evasion", near(S({ traits: { evasion: 1 } }, true), 13.75 * 0.7, 0.3)); ok("save proficiency is used", near(S({ saves: { dex: 5 } }, false), 28 * 0.45, 0.4));
+};
+T.parts.effects = () => {
+  const J = (o) => JSON.stringify(o);
+  const P = sim(party(3), rep("goblin", 6), { map: MAPS[1], maxRounds: 25, log: 1 });
+  ok("the same seed gives the same fight", J(P(7)) === J(P(7))); ok("another seed gives another fight", J(P(7)) !== J(P(8)));
+  const hold = { id: "a", name: "Hold", range: 60, use: { per: 1 }, save: { stat: "wis", dc: 99 }, status: { name: "Held", conds: ["paralyzed"], saveEnds: 1 } };
+  let f = sim([beast({ name: "A", hp: 500, abilities: [hold, beast({}).abilities[0]] })], [beast({ name: "B", hp: 500 })], { maxRounds: 6 }), r = f(1);
+  ok("a paralysed creature loses its turns", r.units[1].S.lost >= 5, r.units[1].S.lost); ok("every hit up close on it is a critical", r.units[0].S.crits === r.units[0].S.by.Hit.hits, r.units[0].S.crits);
+  f = sim([beast({ name: "A", hp: 500, abilities: [hold] })], [beast({ name: "B", hp: 500, ci: ["paralyzed"] })], { maxRounds: 4 }); ok("condition immunity works", f(1).units[1].S.lost === 0);
+  f = sim([beast({ name: "A", hp: 500, abilities: [hold] })], [beast({ name: "B", hp: 500, traits: { legRes: 3 } })], { maxRounds: 4 }); ok("legendary resistance saves", f(1).units[1].S.lost === 0);
+  // Concentration
+  const web = Object.assign({}, hold, { conc: 1, use: null, status: { name: "Held", conds: ["frightened"], saveEnds: null } });
+  let drops = 0, casts = 0; f = sim([beast({ name: "A", hp: 1e5, abil: { str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, abilities: [web] })], [beast({ name: "B", hp: 1e5, abilities: [{ id: "a", name: "Hit", attack: 99, melee: true, range: 5, weapon: true, dmg: [["1", "fire"]] }] })], { maxRounds: 10, log: 1 });
+  for (let i = 0; i < 300; i++) { const e = f(i).log.events; drops += e.filter(x => x.k === "conc").length; casts += e.filter(x => x.k === "hit").length; }
+  ok("small hits break concentration 45% of the time", near(drops / casts, 0.45, 0.04), (drops / casts).toFixed(3));
+  // Undead fortitude, regeneration, splitting, corrosion
+  let stood = 0; f = sim([beast({ name: "A", abilities: [{ id: "a", name: "Hit", attack: 99, melee: true, range: 5, weapon: true, dmg: [["5", "slashing"]] }] })], [sack({ hp: 5, traits: { undeadFort: 1 } })], { map: FLAT(6, 3), log: 1 });
+  let tot = 0; for (let i = 0; i < 3000; i++) { const e = f(i).log.events.filter(x => x.k === "hit"); if (!e.length || /critical/.test(e[0].txt)) continue; tot++; if (f(i).units[1].hp === 1) stood++; }
+  ok("undead fortitude: DC 10 with no bonus holds 55%", near(stood / tot, 0.55, 0.03), (stood / tot).toFixed(3));
+  const poke = ty => { const g = sim([beast({ name: "A", abilities: [{ id: "a", name: "Hit", attack: 99, melee: true, range: 5, weapon: true, magical: true, dmg: [["10", ty]] }] })], [sack({ hp: 1000, traits: { regen: { n: 10, stop: ["fire"] } } })], { maxRounds: 10, map: FLAT(6, 3) }); return 1000 - g(3).units[1].hp; };
+  ok("regeneration stops after fire", poke("fire") > poke("cold") + 50, poke("fire") + " vs " + poke("cold"));
+  f = sim(rep(beast({ name: "A", hp: 400, abilities: [{ id: "a", name: "Cut", attack: 9, melee: true, range: 5, weapon: true, dmg: [["1d8", "slashing"], ["2", "fire"]] }] }), 2), [mon("ochre-jelly")], { maxRounds: 25, log: 1, map: MAPS[0] });
+  let sp = 0; for (let i = 0; i < 20; i++) sp += f(i).log.events.filter(x => x.k === "spawn").length; ok("an ochre jelly splits when cut", sp > 10, sp);
+  f = sim([makeCharacter({ cls: "fighter", level: 5 })], rep("gray-ooze", 3), { maxRounds: 25, log: 1 }); let co = 0; for (let i = 0; i < 20; i++) co += f(i).log.events.filter(x => /corrodes/.test(x.txt)).length; ok("a gray ooze corrodes metal armour", co > 3, co);
+  f = sim([sack({ name: "Thin", size: "medium", hp: 30, speed: 30 })], [mon("mimic")], { maxRounds: 8, log: 1 }); let st = 0; for (let i = 0; i < 20; i++) st += f(i).log.events.some(e => Object.values(e.s).some(s => s[4].includes("Stuck to the mimic"))) ? 1 : 0; ok("a mimic sticks to its victim", st > 15, st);
+  f = sim(party(2), [mon("gelatinous-cube")], { maxRounds: 25, log: 1, map: MAPS[0] }); let en = 0; for (let i = 0; i < 40; i++) en += f(i).log.events.some(e => /engulfed/.test(e.txt)) ? 1 : 0; ok("a gelatinous cube engulfs people", en > 5, en);
+  // Bless and shield are credited
+  f = sim(party(3), rep("bugbear", 4), { map: MAPS[0], maxRounds: 25 }); let as = 0, he = 0, pr = 0; for (let i = 0; i < 60; i++) { const u = f(i).units; as += u[1].S.assist; he += u[1].S.heal; pr += u[3].S.prevented; } ok("Bless earns the cleric credit", as > 50, as); ok("healing is counted", he > 100, he); ok("Shield earns the wizard credit", pr > 20, pr);
+};
+T.parts.space = () => {
+  const wall = { name: "w", rows: ["....#....", "....#....", ".........", "....#....", "....#...."] };
+  const reach = size => { const f = sim([beast({ name: "A", size, hp: 1e4 })], [sack({ hp: 1e4 })], { map: wall, maxRounds: 8 }); let h = 0; for (let i = 0; i < 6; i++) h += f(i).units[0].S.dmg > 0 ? 1 : 0; return h; };
+  ok("a Medium creature fits through a 5-foot gap", reach("medium") === 6, reach("medium")); ok("a Large creature does not", reach("large") === 0, reach("large"));
+  const blast = (shape, size, width, mapW, n, sz) => { const f = sim([beast({ name: "A", speed: 0, abilities: [{ id: "a", name: "Blast", range: 200, magical: true, save: { stat: "dex", dc: 99 }, dmg: [["1", "fire"]], area: { shape, size, width, self: shape === "cone" || shape === "line" ? 1 : undefined } }] })], rep(sack({ size: sz || "medium" }), n), { map: FLAT(mapW, 9), maxRounds: 1 }); let m = 0; for (let i = 0; i < 20; i++) m = Math.max(m, f(i).units[0].S.aoeHits); return m; };
+  ok("a 20-foot sphere can catch a big crowd", blast("sphere", 20, 0, 12, 27) >= 20, blast("sphere", 20, 0, 12, 27)); ok("a 5-foot sphere catches fewer", blast("sphere", 5, 0, 12, 27) <= 5, blast("sphere", 5, 0, 12, 27)); ok("a line catches a row, not a crowd", blast("line", 60, 5, 12, 27) <= 6, blast("line", 60, 5, 12, 27));
+  // Friendly fire is avoided, and everyone stays on the board without overlapping.
+  let over = 0, off = 0, neg = 0, wallIn = 0;
+  for (const m of MAPS) for (let i = 0; i < 3; i++) {
+    const r = Engine.fight(Engine.prepare({ map: m, sides: [party(5), [...rep("ogre", 2), ...rep("goblin", 4), mon("hell-hound")]] }), i, { log: 1 });
+    const pos = r.log.first.map(x => x.slice()), n = r.units.map(u => Engine.SIZES[(u.team ? MONSTERS : party(5)).find(q => q.id === u.id)?.size || "medium"]);
+    for (const e of r.log.events) { for (const k in e.s) pos[k] = e.s[k]; if (e.k !== "turn") continue;
+      for (let a = 0; a < pos.length; a++) { const p = pos[a], s = n[a] || 1; if (p[2] < 0) neg++; if (p[0] < 0 || p[1] < 0 || p[0] + s > m.rows[0].length || p[1] + s > m.rows.length) off++; else for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) if (m.rows[p[1] + y][p[0] + x] === "#") wallIn++;
+        for (let b = a + 1; b < pos.length; b++) { const q = pos[b], t = n[b] || 1; if (p[5] || q[5]) continue; if (p[0] < q[0] + t && q[0] < p[0] + s && p[1] < q[1] + t && q[1] < p[1] + s) over++; } } }
+  }
+  ok("nobody leaves the map", off === 0, off); ok("nobody stands in a wall", wallIn === 0, wallIn); ok("nobody shares a square", over === 0, over); ok("no negative hit points", neg === 0, neg);
+};
+T.parts.attacks = () => {
+  // Extra Attack: with two weak enemies in reach, every attack is used.
+  const weak = sack({ name: "Weak", hp: 1, ac: 1 }), small = FLAT(6, 3);
+  for (const [cls, L, want] of [["fighter", 4, 1], ["fighter", 5, 2], ["fighter", 11, 3], ["fighter", 20, 4], ["barbarian", 5, 2], ["paladin", 5, 2], ["monk", 5, 2], ["ranger", 5, 2]]) {
+    const pc = makeCharacter({ cls, level: L }), P = Engine.prepare({ map: small, sides: [[pc], rep(weak, 6)], maxRounds: 1, ablate: [{ noDaily: 1 }, {}] });
+    let low = 99, high = 0;
+    for (let i = 0; i < 40; i++) { const ev = Engine.fight(P, i, { log: 1 }).log.events.filter(e => (e.k === "hit" || e.k === "miss") && e.u === 0 && !/Off-hand|Unarmed/.test(cls === "monk" ? "" : e.a)); if (ev.length) { low = Math.min(low, ev.length); high = Math.max(high, ev.length); } }
+    ok(cls + " level " + L + " attacks " + want + " times even when one would do", low >= want && (cls === "monk" || high === want), low + " to " + high);
+  }
+  const f5 = makeCharacter({ cls: "fighter", level: 5 }), bow = Engine.compile(makeCharacter({ cls: "fighter", level: 5, weapon: "longbow" }));
+  let thrown = 0; const far = sim([Object.assign({}, f5, { speed: 0 })], [sack({ ac: 1 })], { map: FLAT(9, 3), log: 1, ablate: [{ noDaily: 1 }, {}] });
+  for (let i = 0; i < 20; i++) thrown = Math.max(thrown, far(i).log.events.filter(e => e.a === "Javelin").length);
+  ok("a level 5 fighter throws two javelins", thrown === 2, thrown);
+  ok("an archer carries a blade for opportunity attacks", bow.oa && bow.oa.name === "Shortsword", bow.oa && bow.oa.name);
+  const lacking = MONSTERS.filter(m => Engine.compile(m).abilities.some(a => a.multi && a.parts.some(p => !p))).length; ok("every multiattack has all its parts", !lacking, lacking);
+  // Opportunity attacks: made when leaving reach, by someone standing next to the mover, once a round each.
+  let n = 0, far2 = 0, twice = 0, gob = 0;
+  for (const [L, foe] of [[3, [...rep("bandit", 8), mon("bandit-captain")]], [1, rep("kobold", 10)], [3, rep("wolf", 6)], [2, rep("goblin", 8)]]) {
+    const P = Engine.prepare({ map: MAPS[5], sides: [party(L), foe] });
+    for (let i = 0; i < 40; i++) {
+      const F = Engine.fight(P, i, { log: 1 }).log, pos = F.first.map(x => x.slice()); let used = {};
+      for (const e of F.events) {
+        if (e.k === "turn") delete used[e.u];
+        if (/strikes as/.test(e.txt)) { n++; if (used[e.u]) twice++; used[e.u] = 1; const a = pos[e.u], b = pos[e.tg]; if (Math.max(Math.abs(a[0] - b[0]), Math.abs(a[1] - b[1])) > 1) far2++; if (e.tg > 3 && foe[0].id === "goblin") gob++; }
+        for (const k in e.s) pos[k] = e.s[k];
+      }
+    }
+  }
+  ok("opportunity attacks happen", n > 20, n); ok("only against someone leaving reach", far2 === 0, far2); ok("one reaction a round", twice === 0, twice); ok("goblins slip away freely", gob === 0, gob);
+};
+T.parts.features = () => {
+  const pc = (cls, level, sub, more) => makeCharacter(Object.assign({ cls, level, sub, gear: 0 }, more)), log = (a, b, o) => sim(a, b, Object.assign({ map: MAPS[0], maxRounds: 25, log: 1 }, o));
+  const count = (a, b, re, n, o) => { const f = log(a, b, o); let c = 0; for (let i = 0; i < (n || 30); i++) c += f(i).log.events.filter(e => re.test(e.txt)).length; return c; };
+  const foe = (o) => beast(Object.assign({ name: "Foe", hp: 400, ac: 12, abilities: [{ id: "a", name: "Club", attack: 9, melee: true, range: 5, weapon: true, dmg: [["2d8", "bludgeoning"]] }] }, o));
+  const dmgOf = (c, o) => { const f = sim([c], [sack({ ac: 5 })], Object.assign({ map: FLAT(6, 3) }, o)); let d = 0, k = 0; for (let i = 0; i < 6000; i++) { const S = f(i).units[0].S; if (S.crits) { d += S.dmg; k++; } } return d / k; };
+  const hitter = brutal => beast({ name: "B", abilities: [{ id: "a", name: "Axe", attack: 9, melee: true, range: 5, weapon: true, dmg: [["1d12", "slashing"]] }], traits: brutal ? { brutal } : {} });
+  const b0 = dmgOf(hitter(0)), b2 = dmgOf(hitter(2)); ok("Brutal Critical adds two weapon dice (13)", near(b2 - b0, 13, 1.2), (b2 - b0).toFixed(2));
+  ok("barbarian: faster at 5, brutal at 9", pc("barbarian", 5).speed === 40 && pc("barbarian", 9).traits.brutal === 1 && pc("barbarian", 17).traits.brutal === 3);
+  ok("berserker retaliates from level 14", count([pc("barbarian", 14, "berserker")], [foe()], /retaliates/) > 20 && !count([pc("barbarian", 13, "berserker")], [foe()], /retaliates/));
+  const held = foe({ abilities: [{ id: "h", name: "Hold", range: 60, magical: true, save: { stat: "wis", dc: 18 }, status: { name: "Held", conds: ["paralyzed"], saveEnds: 1 } }, { id: "a", name: "Club", attack: 9, melee: true, range: 5, weapon: true, dmg: [["2d8", "bludgeoning"]] }] });
+  ok("fighter rerolls a dangerous save (Indomitable)", count([pc("fighter", 9)], [held], /rerolls,/) > 5 && !count([pc("fighter", 8)], [held], /rerolls,/));
+  ok("champion regains hit points at 18", count([pc("fighter", 18, "champion")], rep(foe(), 3), /from Survivor/) > 10);
+  const archer = foe({ abilities: [{ id: "b", name: "Bow", attack: 9, melee: false, range: 150, weapon: true, dmg: [["1d8+3", "piercing"]] }] });
+  ok("monk deflects missiles", count([pc("monk", 5)], [archer], /deflects/) > 20); ok("monk uses Patient Defense or flurries", count([pc("monk", 6)], rep(foe(), 3), /Patient Defense|Unarmed|Open Hand/) > 50);
+  ok("monk saves with everything at 14", Object.keys(pc("monk", 14).saves).length === 6 && pc("monk", 10).imm.includes("poison"));
+  const scare = foe({ abilities: [{ id: "f", name: "Scare", range: 0, magical: true, save: { stat: "wis", dc: 25 }, area: { shape: "aura", size: 60, self: 1 }, status: { name: "Scared", conds: ["frightened"], saveEnds: 1 } }] });
+  ok("Aura of Courage stops fear", !count([pc("paladin", 10)], [scare], /: scared/, 10) && count([pc("paladin", 9)], [scare], /: scared/, 10) > 0);
+  ok("cleric destroys weak undead", count([pc("cleric", 8)], rep("skeleton", 8), /radiant damage from Turn Undead/) > 20); ok("life cleric: Divine Strike at 8", pc("cleric", 8, "life").traits.divineStrike[0] === "1d8");
+  const q = log([pc("sorcerer", 5)], rep(foe({ hp: 60 }), 3)); let qn = 0, bad = 0; for (let i = 0; i < 30; i++) { let lv = 0; for (const e of q(i).log.events) { if (e.k === "turn") lv = 0; if (/quickens/.test(e.txt)) qn++; if (e.k === "cast" && e.u === 0 && /casts (Fireball|Burning|Magic Missile|Scorching|Haste|Hold|Web|Slow)/.test(e.txt)) if (++lv > 1) bad++; } }
+  ok("sorcerer quickens spells, never two big ones in a turn", qn > 10 && !bad, qn + ", " + bad);
+  ok("warlock has Mystic Arcanum once each", pc("warlock", 15).abilities.filter(a => a.use && a.use.per === 1 && a.spell >= 6).length === 3); ok("evoker adds Intelligence to Fireball at 10", /\+\d$/.test(pc("wizard", 10, "evocation").abilities.find(a => a.name === "Fireball").dmg[0][0]));
+  ok("rogue: Slippery Mind and Elusive", pc("rogue", 15).saves.wis != null && pc("rogue", 18).traits.elusive === 1); ok("hunter: harder to hit twice", pc("ranger", 7, "hunter").traits.multiDefense === 1);
+  // The right weapon for the distance.
+  const gap = { name: "gap", rows: Array(5).fill("....xx....") };
+  for (const [n, c] of [["fighter", pc("fighter", 5)], ["barbarian", pc("barbarian", 5)], ["orc", mon("orc")], ["ogre", mon("ogre")], ["rogue", pc("rogue", 5, "thief", { weapon: "rapier" })]]) { const f = sim([c], [sack({ hp: 300, ac: 10 })], { map: gap, maxRounds: 6, log: 1 }); let d = 0; for (let i = 0; i < 10; i++) d += f(i).units[0].S.dmg > 0 ? 1 : 0; ok(n + " throws or shoots across a chasm", d >= 9, d); }
+  const far = sim([pc("fighter", 5)], [sack({ ac: 1, hp: 300 })], { map: { name: "g", rows: Array(5).fill("........xx.............") }, maxRounds: 4, log: 1 }); let lg = 0; for (let i = 0; i < 10; i++) lg += far(i).log.events.some(e => e.a === "Javelin") ? 1 : 0; ok("long throws are possible when nothing else is", lg >= 8, lg);
+  let near5 = 0, thr = 0; const f = log([Object.assign(pc("fighter", 5), { hp: 200 })], [sack({ hp: 60, ac: 14 })], {}); for (let i = 0; i < 10; i++) for (const e of f(i).log.events) if (e.u === 0 && e.a) e.a === "Javelin" ? thr++ : near5++; ok("a healthy fighter still prefers the sword", near5 > thr, near5 + " vs " + thr);
+};
+T.parts.bosses = () => {
+  const go = (id, L, n, map) => { const f = sim(["fighter", "cleric", "rogue", "wizard"].map(cls => makeCharacter({ cls, level: L })), [mon(id)], { map: map || MAPS[0], maxRounds: 25, log: 1 }); return Array.from({ length: n }, (_, i) => f(i)); };
+  const has = (F, re) => F.filter(r => r.log.events.some(e => re.test(e.txt))).length;
+  const red = go("adult-red-dragon", 13, 12); ok("adult red dragon: frightens, breathes, acts between turns", has(red, /Frightful Presence/) === 12 && has(red, /Fire Breath/) > 9 && has(red, /Tail|Wing Attack/) > 9);
+  const rem = go("remorhaz", 8, 40); ok("remorhaz swallows only what it holds, then digests it", has(rem, /swallowed/i) > 3 && has(rem, /acid damage from Swallowed/) > 0, has(rem, /swallowed/i)); ok("tarrasque acts between turns", has(go("tarrasque", 18, 8), /Tarrasque attacks/) === 8 && mon("tarrasque").abilities.filter(a => a.cost === "legendary").length === 5);
+  const bal = go("balor", 14, 8); ok("balor burns and explodes", has(bal, /Fire Aura/) > 4 && has(bal, /Balor bursts/) > 2);
+  ok("roper drags its catch in", has(go("roper", 5, 8), /drags/) > 3); ok("behir's breath is a line", mon("behir").abilities.find(a => a.id === "lightning-breath").area.shape === "line");
+  ok("kraken hits as hard as its strength says", mon("kraken").abilities.find(a => a.id === "tentacle").attack === 17); ok("invisible stalker starts unseen", has(go("invisible-stalker", 6, 3), /nvisible/) === 3);
+  const surge = sim([makeCharacter({ cls: "fighter", level: 17 })], [sack({ hp: 5000 })], { map: FLAT(6, 3), maxRounds: 4, log: 1 }); let twice = 0; for (let i = 0; i < 10; i++) { let k = 0; for (const e of surge(i).log.events) { if (e.k === "turn") k = 0; if (/Action Surge/.test(e.txt) && ++k > 1) twice++; } } ok("Action Surge once a turn at most", !twice, twice);
+  const scary = beast({ name: "Horror", hp: 500, ac: 10, abilities: [{ id: "f", name: "Scare", range: 0, magical: true, use: { per: 1 }, cost: "bonus", save: { stat: "wis", dc: 40 }, area: { shape: "aura", size: 120, self: 1, selective: 1 }, status: { name: "Scared", conds: ["frightened"], rounds: 99 } }, { id: "a", name: "Tap", attack: 0, melee: true, range: 5, weapon: true, dmg: [["1", "bludgeoning"]] }] });
+  const f = sim([makeCharacter({ cls: "fighter", level: 5 })], [Object.assign(scary, { speed: 0 })], { map: MAPS[0], maxRounds: 6, surprise: 1, log: 1 }); let hits = 0, jav = 0; for (let i = 0; i < 10; i++) for (const e of f(i).log.events) if (e.u === 0 && e.a) /Javelin/.test(e.a) ? jav++ : hits++;
+  ok("the frightened keep their distance and throw", hits === 0 && jav > 20, hits + ", " + jav);
+};
+T.parts.pages = () => {
+  const bad = [], look = s => { try { const x = Describe.traits(s).join(" ") + s.abilities.map(a => JSON.stringify(Describe.ability(a, s))).join(" "); if (/undefined|NaN|\[object/.test(x)) bad.push(s.name + ": " + x.match(/.{30}(undefined|NaN|\[object).{10}/)); } catch (e) { bad.push(s.name + ": " + e.message); } };
+  MONSTERS.forEach(look); for (const cls of Object.keys(CLASSES)) for (const sub of Object.keys(CLASSES[cls].subs)) for (const level of [1, 5, 11, 18, 20]) look(makeCharacter({ cls, sub, level, name: cls + sub + level }));
+  ok("every creature and character sheet can be shown", !bad.length, bad.slice(0, 4).join("; "));
+};
+T.parts.balance = () => {
+  const m = wins(rep("bugbear", 3), rep("bugbear", 3), 700); ok("a mirror match is even", near(m, 0.5, 0.06), m.toFixed(3));
+  const g = [4, 8, 14].map(n => wins(party(1), rep("goblin", n), 80)); ok("more goblins, fewer wins", g[0] >= g[1] && g[1] > g[2], g.join(" "));
+  const l = [1, 3, 5].map(v => wins(party(v), rep("ogre", 3), 80)); ok("higher level, more wins", l[0] < l[1] && l[1] <= l[2], l.join(" "));
+};
+T.parts.resources = () => {
+  const a = wins(party(5), rep("goblin", 24), 50), b = wins(party(5), rep("goblin", 24), 50, { ablate: [{ noAoe: 1 }, {}] }); ok("area spells matter against a horde", a >= b, a + " vs " + b);
+  const d = wins(party(3), rep("ogre", 3), 80), e = wins(party(3), rep("ogre", 3), 80, { ablate: [{ noDaily: 1 }, {}] }); ok("limited resources matter", d > e, d + " vs " + e);
+};
+function smoke(list) { return () => {
+  let err = [], stall = [], n = 0;
+  for (const m of list) { try { const c = m.cr, L = Math.max(1, Math.min(20, Math.round(c * 1.2) || 1)), P = Engine.prepare({ map: MAPS[n % 2 ? 0 : 1], sides: [party(L), rep(m, c < 1 ? 4 : c < 5 ? 2 : 1)], maxRounds: 25 }); const bad = Engine.checkSheet(m); if (bad.length) err.push(m.name + ": " + bad.join(" ")); let dmg = 0; for (let i = 0; i < 2; i++) { const r = Engine.fight(P, i); dmg += r.units.filter(u => u.team === 1).reduce((a, u) => a + u.S.turns - u.S.lost, 0) ? 1 : 0; if (r.winner < 0) stall.push(m.name); for (const u of r.units) for (const k in u.S) if (typeof u.S[k] === "number" && !isFinite(u.S[k])) err.push(m.name + " bad number " + k); } n++; } catch (e) { err.push(m.name + ": " + e.stack.split("\n").slice(0, 3).join(" ")); } }
+  ok(n + " creatures fight without errors", !err.length, err.slice(0, 4).join(" | ")); ok("no stalled fights", stall.length <= 2, [...new Set(stall)].join(", "));
+}; }
+for (let i = 0; i < 4; i++) T.parts["creatures" + i] = smoke(typeof MONSTERS === "undefined" ? [] : MONSTERS.filter((_, k) => k % 4 === i));
+T.parts.characters = () => {
+  let n = 0, err = [], unused = new Set(); const races = Object.keys(RACES), bgs = Object.keys(BACKGROUNDS); let k = 0;
+  for (const cls in CLASSES) for (const sub in CLASSES[cls].subs) for (const level of [1, 3, 5, 11, 20]) { k++; try { const pc = makeCharacter({ name: "P", cls, sub, race: races[k % 9], bg: bgs[k % 10], level, gear: k % 4 }); const bad = Engine.checkSheet(pc); if (bad.length) err.push(cls + "/" + sub + level + ": " + bad.join(" ")); const foe = level < 3 ? rep("goblin", 2) : level < 5 ? rep("orc", 2) : level < 11 ? rep("ogre", 2) : rep("young-red-dragon", 1); const P = Engine.prepare({ map: MAPS[0], sides: [[pc], foe] }); for (let i = 0; i < 2; i++) Engine.fight(P, i); n++; } catch (e) { err.push(cls + "/" + sub + level + ": " + e.stack.split("\n").slice(0, 3).join(" ")); } }
+  ok(n + " character builds fight without errors", !err.length && n === 300, err.slice(0, 5).join(" | "));
+  const f = makeCharacter({ cls: "fighter", sub: "champion", race: "human", bg: "soldier", level: 5, gear: 0, weapon: "greatsword" });
+  ok("level 5 fighter: Strength 19, 44 hit points, AC 18, +7 to hit", f.abil.str === 19 && f.hp === 44 && f.ac === 18 && f.abilities[0].attack === 7, [f.abil.str, f.hp, f.ac, f.abilities[0].attack].join(" "));
+  const w = makeCharacter({ cls: "wizard", race: "elf", bg: "sage", level: 5 }); ok("level 5 wizard: 4/3/2 slots, DC 15", w.pools.slot1 === 4 && w.pools.slot2 === 3 && w.pools.slot3 === 2 && w.abilities.find(a => a.name === "Fireball").save.dc === 15, JSON.stringify(w.pools));
+};
+T.parts.sheets = () => {
+  const r = Importer.fromText(SAMPLE_SHEET), s = r.sheet;
+  ok("pasted sheet reads without problems", !r.problems.length, r.problems.join(" ")); ok("numbers are right", s.ac === 15 && s.hp === 33 && s.speed === 30 && s.abil.dex === 16 && s.size === "medium", [s.ac, s.hp, s.speed, s.abil.dex].join(" "));
+  ok("defences are right", s.res.includes("cold") && s.imm.includes("poison") && s.ci.includes("poisoned")); ok("attack is right", (q => q && q.attack === 5 && q.dmg[0][0] === "1d8+3")(s.abilities.find(a => a.id === "rapier")));
+  ok("breath with recharge is right", s.abilities.some(a => a.area && a.area.shape === "cone" && a.use.recharge === 5 && a.save.dc === 13)); ok("multiattack is right", s.abilities.some(a => a.multi && a.multi.length === 2)); ok("spells are read", s.abilities.some(a => a.id === "sp-fireball") && s.pools.slot3 === 2, JSON.stringify(s.pools));
+  const e = Importer.fromText("hello"); ok("nonsense gives clear problems, not a crash", e.problems.length > 3, e.problems.length);
+};
+
+const RUN = (a, b, o, n) => { const by = new Map(MONSTERS.map(m => [m.id, m])), sides = [a, b], P = Engine.prepare(Object.assign({ map: MAPS[0], sides, book: Extras.book(sides, i => by.get(i)), maxRounds: 25 }, o)); return Array.from({ length: n || 1 }, (_, i) => Engine.fight(P, i + 1, { log: 1 })); };
+const J = x => JSON.stringify(x);
+const TXT = f => f.flatMap(x => x.log.events.map(e => e.txt || "")).join("\n");
+T.parts.tactics = () => {
+  const four = l => ["fighter", "cleric", "rogue", "wizard"].map(cls => makeCharacter({ name: cls, cls, level: l })), cave = MAPS.find(m => m.id === "cave");
+  // disengaging: a nimble creature pays with its bonus action, once a turn, and is then safe
+  const G = RUN(rep("goblin", 6), four(2), { map: cave }, 40); let twice = 0, struck = 0;
+  for (const f of G) { let left = {}; for (const e of f.log.events) { if (e.k === "turn") left = {}; if (/disengages \(bonus/.test(e.txt)) { twice += left[e.u] ? 1 : 0; left[e.u] = 1; } const m = /strikes as (.+?) leaves/.exec(e.txt || ""); if (m && e.tg != null && left[e.tg]) struck++; } }
+  ok("goblins disengage as a bonus action", /disengages \(bonus/.test(TXT(G))); ok("only once a turn", !twice, twice); ok("nobody strikes them as they leave", !struck, struck);
+  ok("goblins hide", /hides\./.test(TXT(G)));
+  let seen = 0, hid = 0; for (const f of G) { let st = f.log.first.map(q => q.slice()); for (const e of f.log.events) { for (const k in e.s) st[k] = e.s[k]; if ((e.k === "hit" || e.k === "miss") && e.u >= 0 && st[e.u][4].includes("Hidden")) seen++; if (/hides\./.test(e.txt)) hid++; } }
+  ok("attacking gives a hidden creature away", !seen && hid > 0, seen + " of " + hid);
+  // teleporting
+  const pit = { id: "pit", name: "pit", rows: Array.from({ length: 12 }, () => ".........xxx.........") }, dog = Object.assign({}, mon("blink-dog")), post = beast({ name: "Post", hp: 60, speed: 0, abilities: [{ id: "a", name: "Tap", attack: 0, melee: true, range: 5, weapon: true, dmg: [["1", "bludgeoning"]] }] });
+  const hop = RUN([dog], [post], { map: pit, spots: [[[4, 5]], [[14, 5]]] }, 10); ok("a blink dog teleports over a chasm and bites", hop.every(f => /reappears/.test(TXT([f])) && f.units[0].S.dmg > 0));
+  const far = hop.concat(RUN([mon("mage")], rep("orc", 3), {}, 20)); let long = 0; for (const f of far) for (const e of f.log.events) { const m = /reappears (\d+) feet/.exec(e.txt || ""); if (m && +m[1] > 40) long++; } ok("teleports stay within range", !long, long);
+  ok("wizards know Misty Step", makeCharacter({ name: "w", cls: "wizard", level: 5, spells: ["misty step", "fireball"] }).abilities.some(a => a.teleport === 30));
+  // morale
+  const M = o => RUN(four(3), rep("bandit", 8), Object.assign({ map: cave }, o), 30), ran = f => f.reduce((a, x) => a + x.units.filter(u => u.fled).length, 0);
+  ok("with Morale on, beaten bandits run", ran(M({ rules: { morale: 1 } })) > 0); ok("without it nobody runs", ran(M({})) === 0); ok("those who run are not counted dead", M({ rules: { morale: 1 } }).every(x => x.units.every(u => !u.fled || (!u.dead && u.hp > 0))));
+  ok("the undead never run", ran(RUN(four(3), rep("zombie", 6), { rules: { morale: 1 } }, 20)) === 0);
+  // every plan plays a whole fight, and plans matter only to creatures with some wits
+  let bad = []; for (const k in Engine.PLANS) if (k !== "ahead") for (const map of MAPS.slice(0, 8)) { const f = RUN(four(5), rep("ogre", 4), { plan: [k, k], map }, 2); if (f.some(x => x.winner < 0)) bad.push(k + " on " + map.name); } ok("every plan finishes its fights", !bad.length, bad.join(", "));
+  const w = p => J(RUN(rep("wolf", 4), rep("boar", 4), { plan: [p, p] }, 3).map(x => [x.winner, x.rounds])); ok("animals ignore battle plans", w("basic") === w("hunt"));
+};
+T.parts.legendary = () => {
+  const four = l => ["fighter", "cleric", "rogue", "wizard"].map(cls => makeCharacter({ name: cls, cls, level: l })), bosses = MONSTERS.filter(m => m.traits.legendary && m.abilities.some(a => a.cost === "legendary"));
+  // Read the log of many bosses and check every legendary action against the rules.
+  let early = 0, over3 = [], twoInRow = [], again = [], own = [], stunned = [], n = 0;
+  for (const b of bosses) for (const f of RUN(four(Math.min(20, Math.max(8, Math.round(b.cr)))), [b], { maxRounds: 8 }, 2)) {
+    const names = new Map(b.abilities.filter(a => a.cost === "legendary").map(a => [a.name, a])), st = f.log.first.map(q => q.slice()); let started = 0, cur = -1, spent = 0, perTurn = 0, done = {}, react = 0;
+    for (const e of f.log.events) {
+      if (e.k === "turn") { cur = e.u; perTurn = 0; if (e.u === 4) { started = 1; spent = 0; done = {}; } }
+      if (e.k === "death") perTurn = 0;                                      // the turn of someone unconscious
+      const m = e.u === 4 && cur !== 4 && cur >= 0 && !/leaves|retaliat|counter/.test(e.txt) && (/ (?:uses|casts) (.+?)(?: with a level.*| on .*)?\.$/.exec(e.txt) || / attacks .+ with (.+?): /.exec(e.txt)), a0 = m && names.get(m[1]), a = a0 && !(a0.spell != null && / attacks /.test(e.txt)) ? a0 : null;   // a spell attack has two lines
+      if (a) { n++; if (!started) early++; if (!(a.count > 1 && perTurn)) { perTurn++; spent += a.legend || 1; } if (perTurn > 1) twoInRow.push(b.id + ":" + a.name); if (spent > b.traits.legendary) over3.push(b.id + ":" + spent); if (a.once && done[a.name] && !(a.count > 1)) again.push(b.id + ":" + a.name); done[a.name] = 1; if (st[4][4].some(x => /Stunned|Paraly|^Held$/.test(x))) stunned.push(b.id); }
+      for (const k in e.s) st[k] = e.s[k];
+    }
+  }
+  ok(bosses.length + " bosses use legendary actions", n > bosses.length * 4, n + " uses"); ok("they can use them before their own first turn", early > 20, early);
+  ok("never more than their allowance between turns", !over3.length, [...new Set(over3)].slice(0, 5).join()); ok("only one at the end of each turn", !twoInRow.length, [...new Set(twoInRow)].slice(0, 5).join()); ok("once-a-round effects are not repeated", !again.length, [...new Set(again)].slice(0, 5).join()); ok("not while stunned or paralysed", !stunned.length, stunned.join());
+  ok("once-a-round limits are read from the sheet", mon("lich-2024").abilities.filter(a => a.cost === "legendary" && a.once).length === 2 && mon("adult-white-dragon-2024").abilities.filter(a => a.once).length === 2);
+  ok("no creature was lost on import", MONSTERS.length === 1072 && MONSTERS.some(m => m.id === "rug-of-smothering") && !MONSTERS.some(m => m.id === "vampire-mist-form"), MONSTERS.length);
+  // moving as a legendary action
+  const post = beast({ name: "Post", hp: 400, speed: 0, ac: 10, abilities: [{ id: "a", name: "Tap", attack: 0, melee: true, range: 5, weapon: true, dmg: [["1", "bludgeoning"]] }] }), slow = Object.assign({}, mon("adult-red-dragon-2024")); slow.abilities = slow.abilities.filter(a => a.multi || a.name === "Rend"); slow.traits = { legendary: 3 };
+  const pounce = RUN([post, post], [slow], { spots: [[[2, 6], [2, 8]], [[11, 6]]], maxRounds: 1 }, 12).some(f => { let cur = -1; return f.log.events.some(e => { if (e.k === "turn") cur = e.u; return e.k === "move" && e.u === 2 && cur !== 2; }); }); ok("Pounce moves before it strikes", pounce);
+  const hop = mon("solar"), walk = mon("vampire-vampire-form"); ok("sheets list legendary moves and teleports", hop.abilities.some(a => a.teleport && a.cost === "legendary") && walk.abilities.some(a => a.dash && a.stepSafe) && mon("lich").abilities.some(a => a.cost === "legendary" && a.spell === 0));
+  // legendary resistance
+  const hold = beast({ name: "Holder", hp: 9000, ac: 30, abilities: [{ id: "h", name: "Hold", range: 60, save: { stat: "wis", dc: 40 }, status: { name: "Stunned", conds: ["stunned"], rounds: 1, until: "srcStart" } }] }), jab = beast({ name: "Jabber", hp: 900, ac: 30, abilities: [{ id: "j", name: "Jab", range: 60, save: { stat: "dex", dc: 40 }, dmg: [["2d6", "force"]] }] });
+  const used = (a, b, r) => RUN([a], [Object.assign({}, mon(b), { imm: [] })], { maxRounds: r }, 4).map(f => f.log.events.filter(e => /legendary resistance/.test(e.txt)).length);
+  ok("three resistances and no more", used(hold, "adult-red-dragon", 8).every(x => x === 3), used(hold, "adult-red-dragon", 8).join()); ok("six for the 2024 tarrasque", used(hold, "tarrasque-2024", 10).every(x => x === 6), used(hold, "tarrasque-2024", 10).join()); ok("not wasted on small damage", used(jab, "adult-red-dragon", 5).every(x => x === 0));
+  const dying = RUN([jab], [Object.assign({}, mon("adult-red-dragon"), { startHp: 2, legRes: 3 })], { maxRounds: 1 }, 6).filter(f => f.log.events.some(e => e.k === "save" && e.u === 1)); ok("spent when the damage would kill", dying.length > 0 && dying.every(f => f.log.events.some(e => /legendary resistance/.test(e.txt))));
+};
+T.parts.ahead = () => {
+  const four = l => ["fighter", "cleric", "rogue", "wizard"].map(cls => makeCharacter({ name: cls, cls, level: l }));
+  const cases = [[four(5), [mon("troll"), ...rep("goblin", 4)], "cave"], [four(5), rep("mage", 2), "dungeon"], [four(5), [mon("black-pudding")], "field"], [[makeCharacter({ name: "d", cls: "druid", sub: "greatpack", level: 5 }), ...four(5).slice(0, 2)], rep("ogre", 3), "forest"]];
+  let bad = [], jump = [], tot = 0;
+  for (const [a, b, id] of cases) for (const [i, f] of RUN(a, b, { map: MAPS.find(m => m.id === id), plan: ["ahead", "ahead"] }, 3).entries()) {
+    const P = Engine.prepare({ map: MAPS.find(m => m.id === id), sides: [a, b], plan: ["ahead", "ahead"], maxRounds: 25, book: Extras.book([a, b], q => MONSTERS.find(m => m.id === q)) }), g = Engine.fight(P, i + 1, {});
+    if (J([f.winner, f.rounds, f.units.map(u => [u.hp, u.S.dmg])]) !== J([g.winner, g.rounds, g.units.map(u => [u.hp, u.S.dmg])])) bad.push(id + i);
+    // nothing from an imagined future may leak into the real fight: every change of hit points has its own line
+    const st = f.log.first.map(q => q.slice()); for (const e of f.log.events) { tot++; for (const k in e.s) { if (st[k] && e.s[k][2] < st[k][2] && !["dmg", "down", "dead", "gone", "spawn"].includes(e.k)) jump.push(id + ":" + e.k); st[k] = e.s[k]; } }
+  }
+  ok("thinking ahead gives the same fight for the same seed, recorded or not", !bad.length, bad.join()); ok("imagined moves never touch the real fight", !jump.length && tot > 100, [...new Set(jump)].join() + " " + tot);
+};
+
+T.parts.sandbox = () => {
+  const by = new Map(MONSTERS.map(m => [m.id, m])), pc = (cls, sub, level) => makeCharacter({ name: cls, cls, sub, level });
+  const run = (a, b, o, n) => { const sides = [a, b], P = Engine.prepare(Object.assign({ map: MAPS[0], sides, book: Extras.book(sides, i => by.get(i)), maxRounds: 25 }, o)); return Array.from({ length: n || 1 }, (_, i) => Engine.fight(P, i + 1, { log: 1 })); };
+  const used = (f, k) => f.some(x => x.units.some(u => Object.keys(u.S.by).some(n => k.test(n)))), spawns = f => f.reduce((a, x) => a + x.log.events.filter(e => e.k === "spawn").length, 0), txt = f => f.flatMap(x => x.log.events.map(e => e.txt || "")).join("\n");
+  // flanking: an unmoving pair either side of a target, against the same pair side by side
+  const wall = beast({ name: "Post", hp: 5000, speed: 0, abilities: [{ id: "a", name: "Tap", attack: 0, melee: true, range: 5, weapon: true, dmg: [["1", "bludgeoning"]] }] }), hit = beast({ name: "Striker", hp: 500, speed: 0, abilities: [{ id: "a", name: "Cut", attack: 3, melee: true, range: 5, weapon: true, dmg: [["1d6", "slashing"]] }] });
+  const dmg = (spots, rules) => run([hit, hit], [Object.assign({}, wall, { ac: 14 })], { spots: [spots, [[10, 7]]], rules, maxRounds: 40 }, 25).reduce((a, x) => a + x.units[0].S.dmg + x.units[1].S.dmg, 0);
+  const opp = dmg([[9, 7], [11, 7]], { flanking: 1 }), off = dmg([[9, 7], [11, 7]], {}), beside = dmg([[9, 7], [10, 6]], { flanking: 1 });
+  ok("flanking helps two allies on opposite sides", opp > off * 1.3, opp + " vs " + off); ok("flanking does nothing when they are not opposite", Math.abs(beside / off - 1) < 0.12, beside + " vs " + off);
+  const both = run([hit, hit], [Object.assign({}, wall, { ac: 14 })], { spots: [[[9, 7], [11, 7]], [[10, 7]]], rules: { flanking: 1 }, maxRounds: 40 }, 1);
+  ok("hand-placed creatures start where they were put", JSON.stringify(both[0].log.first.map(q => q.slice(0, 2))) === "[[9,7],[11,7],[10,7]]");
+  const wiz = pc("wizard", "raising", 9), four = ["fighter", "cleric", "rogue", "wizard"].map(c => pc(c, null, 7)), ogres = rep("ogre", 4);
+  ok("summoners summon", spawns(run([wiz], ogres, {}, 6)) > 0); ok("No summons stops them", spawns(run([wiz], ogres, { rules: { noSummons: 1 } }, 6)) === 0);
+  ok("No magic stops spells and smites", !/ casts /.test(txt(run(four.concat(pc("paladin", null, 7)), ogres, { rules: { noMagic: 1 } }, 6))) && / casts /.test(txt(run(four, ogres, {}, 3))));
+  ok("No healing stops healing", run(four, ogres, { rules: { noHealing: 1 } }, 6).every(x => x.units.every(u => !u.S.heal)));
+  ok("No legendary powers", !run(four, [mon("adult-red-dragon")], { rules: { noLegendary: 1 } }, 3).some(x => x.log.events.some(e => /legendary/i.test(e.txt || ""))));
+  ok("No opportunity attacks", !/opportunity/i.test(txt(run(four, rep("goblin", 8), { rules: { noOA: 1 } }, 10))));
+  ok("Sudden death: nobody makes death saves", run([pc("wizard", null, 1)], ogres, { rules: { suddenDeath: 1 } }, 5).every(x => x.units[0].dead));
+  // summoned creatures
+  const f = run([pc("druid", "greatpack", 5)], ogres, {}, 40), conc = f.filter(x => /loses concentration on Conjure/.test(txt([x])));
+  ok("losing concentration sends conjured creatures away", conc.length > 0 && conc.every(x => /disappears/.test(txt([x]))), conc.length + " cases"); ok("summoned creatures are not listed as party members", f.every(x => x.units.length === 5));
+  const lone = run([Object.assign(pc("wizard", "raising", 9), { hp: 1 })], rep("goblin", 6), {}, 20); ok("a side with only summoned creatures left has lost", lone.some(x => x.winner === 1));
+  ok("crowds stay under 30 a side", run([mon("vampire-vampire-form"), mon("vampire-vampire-form"), pc("wizard", "raising", 15), pc("druid", null, 15)], ogres.concat(ogres), {}, 4).every(x => { const st = x.log.first.map(q => q.slice()), team = x.units.map(u => u.team); let top = 0; for (const e of x.log.events) { if (e.unit) team[e.unit.i] = e.unit.team; for (const k in e.s) st[k] = e.s[k]; top = Math.max(top, st.filter((q, i) => q && q[5] < 2 && team[i] === 0).length); } return top <= 31; }));
+  // buffs
+  const start = b => { const d = Extras.dress(four[0], [b]); return { sheet: d.sheet, start: d.start }; }; let bad = [];
+  for (const b of BUFFS) try { const d = start(b.id), g = run([d.sheet], [mon("ogre")], { start: [[d.start], []] }, 3); if (b.status && (b.status.conds || b.status.mods) && !g[0].log.first[0][4].includes(b.status.name)) bad.push(b.name); if (Engine.checkSheet(d.sheet).length) bad.push(b.name + " sheet"); } catch (e) { bad.push(b.name + " " + e.message); }
+  ok(BUFFS.length + " starting effects apply", !bad.length, bad.join(", "));
+  const win = b => { const d = start(b); return run([d.sheet], rep("ogre", 3), { start: [[d.start], []] }, 80).filter(x => x.winner === 0).length; }, plain = run([four[0]], rep("ogre", 3), {}, 80).filter(x => x.winner === 0).length, haste = win("haste"), slow = win("slow");
+  ok("Haste helps and Slow hurts", haste > plain && slow < plain, [slow, plain, haste].join(" < "));
+  ok("Wounded starts at half", (d => run([d.sheet], [mon("ogre")], { start: [[d.start], []] })[0].log.first[0][2] === Math.floor(four[0].hp / 2))(start("wounded")));
+};
+/* Areas that stay on the battlefield, and auras. */
+T.parts.areas = () => {
+  const by = new Map(MONSTERS.map(m => [m.id, m])), Z = (o, sz) => ({ id: "z", name: "Zone", cost: "action", range: 60, use: { per: 1 }, area: { shape: "sphere", size: sz || 10 }, zone: Object.assign({ any: 1 }, o) });
+  const go = (a, b, o, n) => { const P = Engine.prepare(Object.assign({ map: FLAT(20, 11), sides: [a, b], maxRounds: 6 }, o)); return Array.from({ length: n || 1 }, (_, i) => Engine.fight(P, i + 1, { log: 1 })); };
+  const txt = f => f.flatMap(x => x.log.events.map(e => e.txt || "")).join("\n"), lay = z => beast({ name: "Caster", hp: 500, speed: 0, abilities: [z, { id: "a", name: "Tap", attack: 0, melee: true, range: 5, weapon: true, dmg: [["1", "bludgeoning"]] }] });
+  const spots = [[[2, 5]], [[10, 5]]], one = (z, o, s) => go([lay(z)], [sack(Object.assign({ hp: 1000 }, s))], Object.assign({ spots }, o))[0];
+  const zones = f => f.log.events.filter(e => e.z).map(e => e.z);
+  // drawing
+  const fire = one(Z({ left: 3, save: { stat: "dex", dc: 30 }, dmg: [["4", "fire"]], look: "fire" }));
+  ok("a lasting area is recorded for the map, then removed when it ends", zones(fire).some(z => z.length === 1 && z[0].c.length > 4 && z[0].k === "fire") && zones(fire).at(-1).length === 0, zones(fire).length + " changes");
+  const hurtBy = (f, i) => f.units[0].S.dmg; ok("it burns whoever stands in it, round after round", hurtBy(fire) >= 12 && hurtBy(fire) <= 16, hurtBy(fire));
+  const late = one(Z({ late: 1, left: 1, save: { stat: "dex", dc: 30 }, dmg: [["4", "fire"]] })); ok("an area marked late does not bite when it is cast", hurtBy(late) <= 4, hurtBy(late));
+  // spikes: damage for every step
+  const walker = beast({ name: "Walker", hp: 1000, speed: 60 }), far = { map: FLAT(40, 5), spots: [[[1, 2]], [[20, 2]]], maxRounds: 3 }, thorns = Object.assign(Z({ step: 1, ground: 1, dmg: [["1", "piercing"]] }, 20), { range: 120 }), pricks = w => Math.max(...go([lay(thorns)], [w], far, 6).map(x => x.log.events.filter(e => e.k === "dmg" && /Zone/.test(e.txt || "")).length)), bites = pricks(walker);
+  ok("spikes hurt for every step", bites >= 3, bites + " steps"); ok("flyers ignore spikes", pricks(Object.assign({}, walker, { fly: 60 })) === 0);
+  // fog
+  const bow = o => beast(Object.assign({ name: "Archer", hp: 500, speed: 0, abilities: [{ id: "a", name: "Bow", attack: 5, melee: false, range: 200, weapon: true, dmg: [["2d6", "piercing"]] }] }, o));
+  const fogger = beast({ name: "Fogger", hp: 500, speed: 0, abilities: [{ id: "z", name: "Fog", cost: "action", range: 200, use: { per: 1 }, area: { shape: "sphere", size: 20 }, zone: { any: 1, obscure: 1, left: 50 } }] }), still = beast({ name: "Still", hp: 500, speed: 0 });
+  const shots = o => go([bow(o), bow(o)], [fogger, still, still], { map: FLAT(40, 11), spots: [[[2, 4], [2, 6]], [[30, 5], [30, 4], [30, 6]]], maxRounds: 8 }, 8).map(f => { let on = false, n = 0; for (const e of f.log.events) { if (e.z) on = e.z.length > 0; if (on && e.u < 2 && (e.k === "hit" || e.k === "miss")) n++; } return [f.log.events.some(e => e.z && e.z.length), n]; }).filter(x => x[0]);
+  const plain = shots({}), bats = shots({ blind: 300 }); ok("nobody can shoot into fog", plain.length > 3 && plain.every(x => x[1] === 0), plain.length + " fights with fog"); ok("blindsight sees through it", bats.length > 3 && bats.every(x => x[1] > 0), bats.length + " fights");
+  // silence
+  const mage = beast({ name: "Mage", hp: 500, speed: 0, abilities: makeSpell("fire bolt", { dc: 15, atk: 7, mod: 4, level: 5 }) }), hush = beast({ name: "Hush", hp: 500, speed: 0, innate: [{ name: "Hush", radius: 15, any: 1, noCast: 1 }], abilities: sack().abilities });
+  ok("no spells inside a silence", !/ casts |Fire Bolt/.test(txt(go([mage], [hush], { spots: [[[8, 5]], [[10, 5]]] }))) && /Fire Bolt/.test(txt(go([mage], [hush], { spots: [[[2, 5]], [[12, 5]]] }))));
+  // webs burn
+  const webber = makeSpell("web", { dc: 25, atk: 7, mod: 4, level: 5, per: 1 }), torch = beast({ name: "Torch", team: 0, hp: 500, speed: 0, abilities: makeSpell("fireball", { dc: 15, atk: 7, mod: 4, level: 5, per: 3 }) });
+  ok("fire burns webs away", /Web burns away/.test(txt(go([lay(webber[0]), torch], rep(beast({ hp: 500 }), 3), { spots: [[[1, 3], [1, 7]], [[16, 4], [16, 5], [16, 6]]], map: FLAT(30, 11) }, 6))));
+  // auras for allies
+  const herald = beast({ name: "Herald", speed: 0, hp: 500, innate: [{ name: "Banner", radius: 10, ally: { mods: { ac: 3 } } }], abilities: sack().abilities }), pal = beast({ name: "Pal", speed: 60, hp: 500 }), au = go([herald, pal], [sack({ hp: 1000 })], { spots: [[[2, 5], [3, 5]], [[15, 5]]], maxRounds: 3 })[0], has = au.log.events.filter(e => e.s[1]).map(e => e.s[1][4].includes("Banner"));
+  ok("an aura helps allies inside it and stops when they leave", au.log.first[1][4].includes("Banner") && has.at(-1) === false, has.join());
+  // the spells
+  const caster = (n, slot) => beast({ name: "C", hp: 500, abil: { str: 10, dex: 10, con: 10, int: 18, wis: 10, cha: 10 }, abilities: makeSpell(n, { dc: 15, atk: 7, mod: 4, level: 17, per: 1 }).concat({ id: "a", name: "Tap", attack: 0, melee: true, range: 5, weapon: true, dmg: [["1", "bludgeoning"]] }) }), quiet = [];
+  const LAST = Object.keys(SPELLS).filter(n => SPELLS[n].zone); for (const n of LAST) { const friend = Object.assign(sack({ hp: 100 }), { name: "Friend" }); const f = go([caster(n), friend], [beast({ name: "F1", hp: 200, abilities: bow().abilities.concat(mage.abilities) }), beast({ name: "F2", hp: 200 }), beast({ name: "F3", hp: 200 })], { map: FLAT(40, 24), gap: 40, maxRounds: 5 }, 8); if (!f.some(x => zones(x).some(z => z.length))) quiet.push(n); }
+  ok(LAST.length + " spells leave an area behind, and creatures cast them", quiet.length <= 3, "never cast in this setup: " + (quiet.join(", ") || "none"));
+  const guard = makeSpell("spirit guardians", { dc: 15, atk: 7, mod: 4, level: 9 })[0]; ok("stronger slots make stronger areas", guard.up && guard.up.zone === "1d8");
+  // look-ahead must leave the real map alone
+  const four = ["fighter", "cleric", "druid", "wizard"].map(c => makeCharacter({ name: c, cls: c, level: 7 })), P = Engine.prepare({ map: MAPS[0], sides: [four, rep("ogre", 4)], plan: ["ahead", "clever"], maxRounds: 3 }), a = Engine.fight(P, 5, { log: 1 }), b = Engine.fight(P, 5, {});
+  ok("thinking ahead leaves lasting areas consistent", JSON.stringify(a.units.map(u => u.hp)) === JSON.stringify(b.units.map(u => u.hp)));
+};
+
+/* Magic items, gear and kits. */
+T.parts.items = () => {
+  const pc = (cls, level, o) => makeCharacter(Object.assign({ name: cls, cls, level }, o)), by = new Map(MONSTERS.map(m => [m.id, m])), on = (s, ...ids) => Extras.dress(s, ids.map(i => i.includes(":") ? i : "item:" + i)), w = s => s.abilities.find(a => a.id === "w");
+  const go = (a, b, o, n) => { const sides = [a, b], P = Engine.prepare(Object.assign({ map: MAPS[0], sides, book: Extras.book(sides, i => by.get(i)), maxRounds: 25 }, o)); return Array.from({ length: n || 1 }, (_, i) => Engine.fight(P, i + 1, { log: 1 })); };
+  const F = pc("fighter", 1), avg = a => a.dmg.reduce((q, d) => q + Engine.dice(d[0]).avg, 0);
+  ok("every item has a rarity, a text and a unique id", Items.LIST.every(i => i.rarity && i.text && i.name) && new Set(Items.LIST.map(i => i.id)).size === Items.LIST.length, Items.LIST.length + " items");
+  let bad = []; for (const it of Items.LIST) { let fits = 0; for (const c of Object.keys(CLASSES)) { const d = on(pc(c, 7), it.id); if (d.unused.length) continue; fits++; const p = Engine.checkSheet(d.sheet); if (p.length) bad.push(it.id + ": " + p[0]); } if (!fits) bad.push(it.id + " fits nobody"); }
+  ok("every item suits at least one class and leaves a valid sheet", !bad.length, bad.slice(0, 5).join(" | "));
+  let odd = []; for (const k of Items.KITS) { for (const [i] of k.items) if (!Items.get(i)) odd.push(k.id + ":" + i); try { go([on(pc("cleric", 5), "kit:" + k.id).sheet, on(pc("ranger", 5), "kit:" + k.id).sheet], rep("ogre", 2), {}, 2); } catch (e) { odd.push(k.id + " " + e.message); } } ok("every ready-made kit works in a fight", !odd.length, odd.join(" | "));
+  const p1 = on(F, "weapon-1").sheet, p3 = on(F, "weapon-3").sheet; ok("+1 and +3 weapons add to hit and damage", w(p1).attack === w(F).attack + 1 && avg(w(p1)) === avg(w(F)) + 1 && w(p3).attack === w(F).attack + 3 && w(p1).magical);
+  ok("the original sheet is not changed", !F.worn && w(F).plus === 0);
+  const G = pc("fighter", 11), gp = w(G).plus; ok("a magic weapon replaces the built-in one instead of adding to it", gp > 0 && w(on(G, "weapon-" + gp).sheet).attack === w(G).attack, "built in +" + gp);
+  ok("+2 armour is 2 more AC", on(F, "armour-2").sheet.ac === F.ac + 2); ok("two weapons do not stack", on(F, "weapon-1", "flame-tongue").unused.length === 1);
+  const at = on(F, "cloak-protection", "ring-protection", "luckstone", "displacement", "ring-evasion"); ok("three attuned items at most", at.sheet.worn.att === 3 && at.unused.length === 2, at.unused.map(x => x.join(": ")).join(" | "));
+  ok("only one of the same item", on(on(F, "cloak-protection").sheet, "cloak-protection").unused.length === 1);
+  const W = pc("wizard", 5), wand = on(W, "wand-war-1").sheet, bolt = s => s.abilities.find(a => a.spell === 0 && a.attack != null).attack; ok("a war mage's wand helps spells, and only casters", bolt(wand) === bolt(W) + 1 && on(F, "wand-war-1").unused.length === 1);
+  const belt = on(F, "belt-storm").sheet; ok("a giant belt raises Strength attacks by the difference", w(belt).attack === w(F).attack + 9 - Engine.mod(F.abil.str), w(F).attack + " to " + w(belt).attack);
+  const am = on(W, "amulet-health").sheet, dc = 4 - Engine.mod(W.abil.con); ok("an Amulet of Health raises hit points by level", am.hp === W.hp + dc * 5 && am.abil.con === 19);
+  const pot = on(F, "item:healing:3").sheet.abilities.find(a => a.id === "potion"); ok("potions of healing join the ones already carried", pot.use.per === F.abilities.find(a => a.id === "potion").use.per + 3);
+  // in a fight
+  const sum = (s, foe, n) => go([s], [foe], { map: FLAT(6, 3), maxRounds: 1 }, n || 400).reduce((q, f) => q + f.units[0].S.dmg, 0), dummy = sack({ ac: 5, type: "beast" }), drag = sack({ ac: 5, type: "dragon" });
+  const slay = on(F, "dragon-slayer").sheet; ok("a Dragon Slayer hits dragons harder", sum(slay, drag) > sum(slay, dummy) * 1.7, sum(slay, dummy) + " vs " + sum(slay, drag));
+  const critty = beast({ hp: 5000, abilities: [{ id: "a", name: "Hit", attack: 5, melee: true, range: 5, weapon: true, dmg: [["1", "slashing"]] }] }), crits = s => go([critty], [s], { maxRounds: 10, map: FLAT(6, 3) }, 60).reduce((q, f) => q + f.units[0].S.crits, 0); ok("adamantine stops critical hits", crits(on(Object.assign({}, F, { hp: 900 }), "adamantine").sheet) === 0 && crits(Object.assign({}, F, { hp: 900 })) > 5);
+  const uses = (s, k, foes) => go([s, pc("fighter", 5)], foes || rep("ogre", 4), {}, 6).some(f => Object.keys(f.units[0].S.by).some(n => k.test(n)));
+  ok("wands are used", uses(on(pc("fighter", 5), "wand-fireballs").sheet, /Fireball/)); ok("bombs are thrown", uses(on(pc("fighter", 1), "item:oil-barrel:2").sheet, /Burning Oil/, rep("goblin", 8))); ok("figurines come alive", go([on(F, "golden-lions").sheet], rep("ogre", 2), {}, 4).some(f => f.log.events.some(e => e.k === "spawn")));
+  const nm = Extras.dress(F, ["item:flame-tongue:1", "item:alchemist-fire:2"], { noMagic: 1 }); ok("No magic leaves ordinary gear and takes the rest", nm.unused.length === 1 && nm.sheet.worn.list.length === 1);
+  const own = pc("fighter", 5, { items: [["flame-tongue", 1], ["healing", 2]] }); ok("a character keeps gear from the creator", w(own).dmg.some(d => d[1] === "fire") && own.worn.att === 1); ok("and loses the magic part when magic is off", !w(Extras.dress(own, [], { noMagic: 1 }).sheet).dmg.some(d => d[1] === "fire"));
+  const war = (s) => wins([s, s], rep("ogre", 3), 150), pl = pc("fighter", 3), kit = on(pl, "kit:plus-2").sheet; const a = war(pl), b = war(kit); ok("+2 gear wins more fights", b > a + 0.05, Math.round(a * 100) + "% to " + Math.round(b * 100) + "%");
+  const mons = on(mon("hobgoblin"), "weapon-1", "bow-1").sheet; ok("monsters can carry items too", mons.abilities.filter(x => x.plus === 1).length === 2); ok("claws are not swapped for a sword", on(mon("owlbear"), "weapon-1").unused.length === 1);
+};
+
+/* Original creatures and variants. */
+T.parts.originals = () => {
+  const own = MONSTERS.filter(m => m.src === "own"), by = new Map(MONSTERS.map(m => [m.id, m])), bad = []; ok("original creatures have valid sheets, XP and unique ids", own.length === 54 && own.every(m => !Engine.checkSheet(m).length && m.xp > 0) && by.size === MONSTERS.length, own.length);
+  const show = id => { const m = by.get(id), k = m.cr < 2 ? 3 : 2, s = [["ranger", "fighter"].map(c => makeCharacter({ name: c, cls: c, level: Math.max(1, Math.min(20, Math.ceil(m.cr))) })), Array(k).fill(m)], P = Engine.prepare({ map: MAPS[0], sides: s, book: Extras.book(s, i => by.get(i)), maxRounds: 12 }); return Array.from({ length: 6 }, (_, i) => Engine.fight(P, i + 1, { log: 1 })); };
+  for (const m of own) try { const f = show(m.id); const z = f.some(x => x.log.events.some(e => e.z && e.z.length)); if (((m.innate || []).length || m.abilities.some(a => a.zone && a.cost !== "legendary")) && !z) bad.push(m.name); } catch (e) { bad.push(m.name + " " + e.message); }
+  ok("they fight, and those with areas or auras show them", bad.length <= 1, "no area seen: " + (bad.join(", ") || "none"));
+  const V = BUFFS.filter(b => b.group === "Variants"), g = by.get("goblin"), v = id => Extras.dress(g, ["v-" + id]).sheet; ok(V.length + " variants", V.length === 11 && v("elite").hp === g.hp * 2 && v("elite").cr === 1 && v("elite").xp === 200 && v("minion").cr === 0 && g.cr === 0.25);
+  ok("an elite goblin beats a goblin", wins([v("elite")], [g], 200) > 0.8); ok("a variant never changes the original", !(g.imm || []).includes("fire") && v("fiery").imm.includes("fire"));
+};
+
+T.parts.maps = () => {
+  ok("at least two maps are 100 by 100", MAPS.filter(m => m.rows.length === 100 && m.rows[0].length === 100).length >= 2, MAPS.length + " maps"); ok("every map is a clean rectangle", MAPS.every(m => m.rows.every(r => r.length === m.rows[0].length && /^[.#~o^x+]+$/.test(r))));
+  const party4 = party(5), foes = rep("orc", 8), stuck = [], slow = [];
+  for (const m of MAPS) for (const gap of m.rows[0].length > 40 ? [0, 300] : [0]) { const P = Engine.prepare({ map: m, sides: [party4, foes], gap, maxRounds: 50 }), t = performance.now(); for (let i = 0; i < 3; i++) if (Engine.fight(P, i).winner < 0) stuck.push(m.id + gap); const ms = (performance.now() - t) / 3; if (ms > 600) slow.push(m.id + " " + Math.round(ms) + "ms"); }
+  ok("both sides find each other on every map", !stuck.length, stuck.join(" ")); ok("no map is slow", !slow.length, slow.join(" "));
+  let odd = []; for (const s of Object.keys(MapMaker.STYLES)) for (const [w, h] of [[20, 16], [30, 24], [100, 40]]) for (let seed = 1; seed <= 6; seed++) try { const rows = MapMaker.make(s, w, h, seed), P = Engine.prepare({ map: { rows }, sides: [party4, rep("ogre", 3)], maxRounds: 50 }); if (rows.length !== h || rows.some(r => r.length !== w)) odd.push(s + " size"); if (Engine.fight(P, 1).winner < 0) odd.push(s + w + "x" + h + "#" + seed + " stuck"); } catch (e) { odd.push(s + w + "x" + h + "#" + seed + " " + e.message); }
+  ok("108 random maps are playable", !odd.length, odd.slice(0, 8).join(" | "));
+};
+
+/* ---- doors, shapes, goals, bosses, days, reasons, playing, files, builder ---- */
+const HOUSE = { name: "h", light: "bright", rows: ["####################", "#........#.........#", "#........#.........#", "#........+.........#", "#........#.........#", "#........#.........#", "####################"] };
+const fightLog = (o, n, f) => { const P = Engine.prepare(Object.assign({ maxRounds: 25 }, o)); for (let i = 1; i <= n; i++) f(Engine.fight(P, i, { log: 1, why: 1 }), i); };
+const saw = (o, n, re) => { let k = 0; fightLog(o, n, f => { if (f.log.events.some(e => re.test(e.txt))) k++; }); return k; };
+T.parts.doors = () => {
+  ok("people open doors", saw({ map: HOUSE, sides: [party(3), rep("goblin", 5)] }, 20, /opens a door/) >= 15);
+  const w = { map: HOUSE, sides: [rep("brown-bear", 2), rep("wolf", 4)] }; ok("beasts never open one", saw(w, 20, /opens a door/) === 0); ok("beasts break them down", saw(w, 20, /breaks through the door/) >= 10);
+  let through = 0; fightLog(w, 20, f => { let broken = false; for (const e of f.log.events) { if (/breaks through/.test(e.txt)) broken = true; if (!broken && e.k === "hit" && /Bite|Claw/.test(e.a || "")) through++; } }); ok("nobody bites through a shut door", through === 0, through);
+  const wiz = n => { const s = Object.assign({}, makeCharacter({ name: "wiz", cls: "wizard", level: 11 })); s.abilities = makeSpell(n, { dc: 17, atk: 9, mod: 5, level: 11 }); return s; };
+  let hurt = 0, cast = 0; fightLog({ map: MAPS[0], sides: [party(9).concat(wiz("wall of force")), rep("fire-giant", 3)] }, 20, f => { let inside = -1; for (const e of f.log.events) { if (/casts Wall of Force/.test(e.txt)) { cast++; inside = e.tg; } else if (/Wall of Force ends|lets it go|loses concentration|fades/i.test(e.txt)) inside = -1; } });
+  ok("Wall of Force gets cast", cast > 3, cast); ok("wizards and druids know the wall spells", CLASSES.wizard && makeCharacter({ name: "w", cls: "wizard", level: 9 }).avail.includes("wall of force") && makeCharacter({ name: "d", cls: "druid", level: 9 }).avail.includes("wall of stone"));
+  const D = MAPS.filter(m => m.rows.some(r => r.includes("+"))); ok("three maps have doors", D.length === 3, D.length); for (const m of D) { let r = 0; fightLog({ map: m, sides: [party(3), rep("goblin", 5)] }, 10, f => { if (f.winner >= 0) r++; }); ok(m.name + " fights finish", r >= 9, r); }
+};
+T.parts.shapes = () => {
+  const d = (sub, l) => makeCharacter({ name: "Dru", cls: "druid", sub, level: l }); let same = 0, big = 0, over = 0, n = 0;
+  ok("druids can change shape from level 2", !d("land", 1).abilities.some(a => a.shape) && d("land", 2).abilities.some(a => a.shape));
+  const book = s => Extras.book(s, id => MONSTERS.find(m => m.id === id)), sides = [[d("fangs", 6)], rep("ogre", 2)];
+  fightLog({ map: MAPS[0], sides, book: book(sides) }, 30, f => { const e = f.log.events.filter(e => e.form); if (!e.length) return; n++; if (e[0].form[2] && e[0].form[0] > 0) same++; if (e.length > 1) over++; for (const x of e) if (x.form[1] > 1) big++; });
+  ok("a Circle of Fangs druid does it in most fights", n > 24, n); ok("the beast brings its own hit points", same === n); ok("it can be a large beast", big > 0); ok("it turns back when the beast drops", over > 3, over);
+};
+T.parts.goals = () => {
+  const four = party(3), base = { map: MAPS[2], sides: [four, rep("ghoul", 6)], start: [[], []] }, run = (k, n, f, o) => fightLog(Goals.apply(Object.assign({}, base, o), k, n), 25, f);
+  let a = 0, b = 0; run("survive", 4, f => { if (f.rounds > 4) a++; if (f.winner === 0 && f.log.events.some(e => /Help arrives/.test(e.txt))) b++; }); ok("hold out ends on time", a === 0 && b > 5, b);
+  a = b = 0; run("protect", 0, f => { const v = f.units.find(u => u.name === "Villager"); if (v.dead || v.hp <= 0) { a++; if (f.winner === 0) b++; } }); ok("losing the villager loses the fight", a > 0 && b === 0, a + " lost");
+  a = b = 0; run("ritual", 3, f => { const done = f.log.events.some(e => /ritual is complete/.test(e.txt)); if (done) { a++; if (f.winner !== 1) b++; } }, { sides: [party(1), rep("hobgoblin", 8)] }); ok("a finished ritual is a loss", a > 0 && b === 0, a);
+  a = b = 0; run("escape", 0, f => { const g = f.log.events.filter(e => /gets out/.test(e.txt)).length; if (g) a++; if (g >= 2 && f.winner !== 0) b++; }); ok("people get away", a > 10 && b === 0, a + " " + b);
+  const plain = Goals.apply(base, "", 5); ok("no goal changes nothing", plain === base); ok("the round limit follows the goal", Goals.apply(Object.assign({ maxRounds: 10 }, base), "survive", 20).maxRounds === 20);
+};
+T.parts.phases = () => {
+  const find = id => MONSTERS.find(m => m.id === id), boss = mon("young-red-dragon");
+  for (const p of BUFFS.filter(b => /^ph-/.test(b.id))) { const s = Extras.dress(boss, [p.id]).sheet, sides = [party(7), [s]]; let n = 0, twice = 0; fightLog({ map: MAPS[0], sides, book: Extras.book(sides, find) }, 15, f => { const c = f.log.events.filter(e => e.k === "phase").length; if (c) n++; if (c > 1) twice++; }); ok(p.name + " happens once", n >= 10 && !twice, n + "/15"); }
+  for (const p of BUFFS.filter(b => /^lr-/.test(b.id))) { const s = Extras.dress(boss, [p.id]).sheet, names = s.abilities.filter(a => a.cost === "lair").map(a => a.name); let n = 0, row = 0, many = 0; fightLog({ map: MAPS[0], sides: [party(7), [s]] }, 15, f => { let last = "", r = 0; for (const e of f.log.events) { const h = names.find(x => e.txt.includes("uses " + x)); if (!h) continue; n++; if (h === last) row++; if (e.r === r) many++; last = h; r = e.r; } }); ok(p.name + " acts once a round, never twice the same", n > 15 && !row && !many, [n, row, many]); }
+};
+T.parts.day = () => {
+  const P = party(4), mk = l => ({ map: MAPS[0], sides: [P, l], start: [P.map(() => []), []], policy: ["thrifty", "all"], maxRounds: 25 }), days = rests => { const D = Engine.prepareDay({ fights: [rep("orc", 4), rep("ogre", 2), rep("ghoul", 5)].map(mk), rests }), o = []; for (let i = 1; i <= 120; i++) o.push(Engine.day(D, i)); return o; };
+  const none = days(["none", "none"]), long = days(["long", "long"]), short = days(["short", "short"]), avg = (d, k, f) => { const g = d.filter(x => x.length > k); return g.reduce((a, x) => a + f(x[k]), 0) / g.length; }, m = l => l.reduce((a, b) => a + b, 0) / l.length;
+  ok("the day starts fresh", none.every(d => d[0].before.every(x => x === 1))); ok("wounds carry over", avg(none, 1, x => m(x.before)) < 0.97, avg(none, 1, x => m(x.before)).toFixed(2)); ok("a long rest heals the living", long.filter(d => d.length > 1).every(d => d[1].before.every((x, i) => d[0].out[i] ? x === 0 : x === 1)));
+  ok("a short rest helps, less than a long one", avg(short, 2, x => m(x.before)) > avg(none, 2, x => m(x.before)) && avg(short, 2, x => m(x.before)) < avg(long, 2, x => m(x.before)) + 1e-9, [none, short, long].map(d => avg(d, 2, x => m(x.before)).toFixed(2)));
+  const sl = x => m(x.slots.filter(s => s !== null)); ok("spell slots run down", none.every(d => d.every((x, k) => !k || sl(x) <= sl(d[k - 1]) + 1e-9))); ok("the dead stay dead", none.every(d => d.every((x, k) => !k || d[k - 1].out.every((o, i) => !o || x.out[i]))));
+  const D = Engine.prepareDay({ fights: [mk(rep("orc", 4)), mk(rep("ogre", 2))], rests: ["none"] }); ok("the same seed gives the same day", JSON.stringify(Engine.day(D, 9)) === JSON.stringify(Engine.day(D, 9)));
+  const fin = p => { const E = Engine.prepareDay({ fights: [rep("orc", 6), rep("ghoul", 5), rep("ogre", 4)].map((l, i) => Object.assign(mk(l), { policy: [i < 2 ? p : "all", "all"] })), rests: ["none", "none"] }); let w = 0; for (let i = 1; i <= 120; i++) { const o = Engine.day(E, i); if (o.length === 3 && o[2].winner !== 1) w++; } return w / 120; }, c = fin("careful"), a = fin("all"); ok("holding back gets a party further", c > a + 0.1, a.toFixed(2) + " to " + c.toFixed(2));
+  const flask = P.map((s, i) => i ? { sheet: s, start: [] } : Extras.dress(s, ["item:healing:1"])), F = { fights: [rep("orc", 6), rep("orc", 6), rep("orc", 6)].map(l => ({ map: MAPS[0], sides: [flask.map(x => x.sheet), l], start: [flask.map(x => x.start), []], maxRounds: 25 })), rests: ["none", "none"] }, G = Engine.prepareDay(F); let most = 0; for (let i = 1; i < 40; i++) { let used = 0; for (let k = 0; k < 3; k++) { const o = Engine.day(G, i, { log: k })[k]; if (o) used += o.full.log.events.filter(e => e.k === "heal" && /from Potion of Healing/.test(e.txt)).length; } most = Math.max(most, used); } ok("one potion is drunk at most once a day", most <= 1, most);
+  let bad = 0, kinds = new Set(); for (let l = 1; l <= 20; l++) for (let s = 1; s <= 10; s++) { const Q = party(l).map(x => ({ sheet: x, buffs: [] })), g = Treasure.roll(Q, l, s % 2, s); if (!g.length) bad++; for (const x of g) { kinds.add(x.id); if (Extras.dress(Q[x.who].sheet, [`item:${x.id}:${x.n}`]).unused.length) bad++; } } ok("loot is always usable by who gets it", bad === 0, kinds.size + " different items"); 
+  const lv = r => ["Common", "Uncommon", "Rare", "Very rare", "Legendary"].indexOf(r), top = l => Math.max(...Array.from({ length: 60 }, (_, s) => Treasure.roll(party(l).map(x => ({ sheet: x, buffs: [] })), l, 1, s + 1)).flat().map(x => lv(Items.get(x.id).rarity))); ok("low levels find no rare items, high levels do", top(2) <= 1 && top(18) >= 3, top(2) + " " + top(18));
+};
+T.parts.why = () => {
+  let n = 0, mine = 0, sorted = 0, same = 0; const o = { map: MAPS[0], sides: [party(5), rep("ogre", 3)], maxRounds: 25 }, P = Engine.prepare(o);
+  for (let s = 1; s <= 15; s++) { const f = Engine.fight(P, s, { log: 1, why: 1 }), g = Engine.fight(P, s, { log: 1 }); if (JSON.stringify(f.log.events.map(e => e.txt)) === JSON.stringify(g.log.events.map(e => e.txt)) && f.winner === g.winner) same++; for (const e of f.log.events) if (e.w) { n++; if (e.w.l.filter(q => q.me).length === 1) mine++; if (e.w.ahead || e.w.l.every((q, i) => !i || q.s <= e.w.l[i - 1].s)) sorted++; } }
+  ok("choices are recorded", n > 100, n); ok("exactly one is marked as taken", mine === n, mine); ok("best first", sorted === n, sorted); ok("recording changes nothing", same === 15, same);
+};
+T.parts.play = () => {
+  const P = Engine.prepare({ map: HOUSE, sides: [party(5), rep("ogre", 3)], maxRounds: 25 }); let slips = 0, done = 0, steps = 0, all = 0; const kinds = new Set();
+  for (let s = 1; s <= 10; s++) {
+    let q = s; const r = () => (q = (q * 16807) % 2147483647) / 2147483647; let script = [], prev = "", f;
+    for (let k = 0; k < 400; k++) {
+      f = Engine.fight(P, s, { log: 1, play: { team: 0, script } }); const t = f.log.events.map(e => e.txt).join("\n"); if (!t.startsWith(prev)) slips++; prev = t; if (!f.ask) break; steps++;
+      const a = f.ask, any = v => v[Math.floor(r() * v.length)]; let c = [any(["end", "dodge", "auto", "end"])]; if (a.reach.some(x => x[0] < 0 || x[0] >= 140 || x[1] > a.move)) slips += 100;
+      if (r() < 0.3 && a.reach.length > 1) c = ["move", any(a.reach)[0]]; else if (r() < 0.8 && a.list.length) { const l = any(a.list), m = l.aim; kinds.add(m.k); c = ["use", l.id, l.slots[0] || 0, m.ids ? any(m.ids) : m.cells ? any(m.cells) : m.forms ? any(m.forms)[0] : m.k === "go" ? 0 : [Math.floor(r() * 140), 0]]; } script = script.concat([c]);
+    }
+    if (!f.ask) done++;
+  }
+  ok("random play always reaches an end", done === 10, steps + " decisions"); ok("what has happened never changes", slips === 0, slips); ok("every kind of target was tried", kinds.size >= 4, [...kinds]);
+  let ends = 0; for (let s = 1; s <= 10; s++) { let script = [], f; for (let k = 0; k < 200; k++) { f = Engine.fight(P, s, { log: 1, play: { team: 0, script } }); if (!f.ask) break; script = script.concat([["auto"]]); all++; } if (!f.ask && f.winner === 0) ends++; } ok("leaving it to the computer wins like the computer", ends >= 7, ends + "/10");
+  const bad = Engine.fight(P, 1, { log: 1, play: { team: 0, script: [["use", "nonsense", 0, 0], ["move", 99999], ["fly"]] } }); ok("nonsense commands are harmless", !!bad.log);
+};
+T.parts.files = async () => {
+  const esc = s => s.replace(/[\\()]/g, "\\$&"), F = { CharacterName: "Bruenor (test)", ClassLevel: "Fighter 5", "Race ": "Dwarf", STR: "18", DEX: "12", CON: "16", INT: "8", WIS: "10", CHA: "10", AC: "19", HPMax: "52", Speed: "25 ft", "Wpn Name": "Longsword", "Wpn1 AtkBonus": "+8", "Wpn1 Damage": "1d8+5 slashing" };
+  const file = (s, n) => new File([Uint8Array.from(s, c => c.charCodeAt(0))], n), pdf = "%PDF-1.4\n" + Object.entries(F).map(([k, v], i) => `${i + 3} 0 obj\n<< /FT /Tx /T (${esc(k)}) /V (${esc(v)}) >>\nendobj\n`).join("") + "trailer << /Root 1 0 R >>\n%%EOF";
+  const good = (n, r) => { const s = r.sheet, w = s && s.abilities.find(a => a.id === "w"); ok(n + ": numbers come from the file", s && s.name === "Bruenor (test)" && s.level === 5 && s.ac === 19 && s.hp === 52 && s.speed === 25 && s.abil.str === 18 && w && w.attack === 8 && w.dmg[0][0] === "1d8+5", s && [s.name, s.level, s.ac, s.hp, s.speed, w && w.attack, w && w.dmg[0][0]]); ok(n + ": it can fight", s && !Engine.checkSheet(s).length && !!Engine.fight(Engine.prepare({ map: MAPS[0], sides: [[s], [mon("goblin")]], maxRounds: 25 }), 1)); };
+  good("plain PDF", await SheetFiles.read(file(pdf, "a.pdf")));
+  // The same fields inside a compressed object stream, as most programs save them.
+  const parts = Object.entries(F).map(([k, v]) => `<</FT/Tx/T(${esc(k)})/V<FEFF${[...v].map(c => c.charCodeAt(0).toString(16).padStart(4, "0")).join("")}>>>`); let at = 0; const head = parts.map((p, i) => { const h = `${i + 3} ${at}`; at += p.length + 1; return h; }).join(" ") + " ", body = head + parts.join(" "), cs = new CompressionStream("deflate"), w = cs.writable.getWriter(); w.write(Uint8Array.from(body, c => c.charCodeAt(0))); w.close();
+  const z = new Uint8Array(await new Response(cs.readable).arrayBuffer()), bin = String.fromCharCode(...z); good("compressed PDF", await SheetFiles.read(file(`%PDF-1.5\n50 0 obj\n<</Type/ObjStm/N ${parts.length}/First ${head.length}/Filter/FlateDecode/Length ${z.length}>>\nstream\r\n${bin}\r\nendstream\nendobj\n%%EOF`, "b.pdf")));
+  const J = { name: "Bruenor (test)", type: "character", system: { abilities: { str: { value: 18 }, dex: { value: 12 }, con: { value: 16 }, int: { value: 8 }, wis: { value: 10 }, cha: { value: 10 } }, attributes: { ac: { flat: 19 }, hp: { max: 52 }, movement: { walk: 25 } } }, items: [{ type: "class", name: "Fighter", system: { levels: 5 } }, { type: "weapon", name: "Longsword", system: {} }, { type: "race", name: "Dwarf", system: {} }] }, j = await SheetFiles.read(file(JSON.stringify(J), "c.json")); ok("Foundry file", j.sheet && j.sheet.level === 5 && j.sheet.ac === 19 && j.sheet.hp === 52, j.problems);
+  const fails = async (n, f) => { let m = ""; try { const r = await SheetFiles.read(f); m = r.sheet === null ? r.problems[0] : ""; } catch (e) { m = e.message; } ok(n, !!m, m); }; await fails("a scan is refused with advice", file("%PDF-1.4\n1 0 obj\n<< /Type /Page >>\nendobj", "d.pdf")); await fails("a locked PDF is refused", file("%PDF-1.4\ntrailer << /Encrypt 5 0 R >>", "e.pdf")); await fails("a class it does not know is refused", file(JSON.stringify({ type: "character", name: "A", system: {}, items: [{ type: "class", name: "Bakerman", system: { levels: 3 } }] }), "f.json"));
+};
+T.parts.build = async () => {
+  Runner.run = async (raw, n, seed) => { const P = Engine.prepare(raw), o = []; for (let i = 0; i < n; i++) o.push(Engine.fight(P, seed + i)); return o; };
+  const P = party(3), base = { sides: [P], start: [P.map(() => [])], policy: ["all", "all"], plan: ["clever", "clever"], maxRounds: 25, rules: {} }, F = Builder.search, A0 = Builder.page;
+  for (const [aim, shape] of [["easy", "any"], ["hard", "many"]]) { const r = await F(base, { theme: "goblins", aim, shape, map: "cave", book: "2014" }, () => { }), want = Builder.AIM[aim][1]; ok(`a ${aim} goblin fight lands near ${want}`, r.list.length && Math.abs(r.list[0].s.danger - want) < 11, r.list.map(x => Math.round(x.s.danger) + ": " + x.c.map(([m, n]) => n + " " + m.id).join("+"))); ok("it keeps to the size asked for", r.list.every(x => { const n = x.c.reduce((a, y) => a + y[1], 0); return n >= Builder.SHAPE[shape][1] && n <= Builder.SHAPE[shape][2]; })); }
+};
+T.parts.luck = () => {
+  const a = { win: 0.6, danger: 50, swing: 20, n: 300 }; ok("a big gap is called real", Compare.judge(a, { win: 0.8, danger: 35, swing: 20, n: 300 }).sure); ok("a small one is called luck", !Compare.judge(a, { win: 0.61, danger: 49, swing: 20, n: 300 }).sure);
+  let wrong = 0; const Q = Engine.prepare({ map: MAPS[0], sides: [party(2), rep("goblin", 8)], maxRounds: 25 }), S = k => Score.summarise(Array.from({ length: 60 }, (_, i) => Engine.fight(Q, k * 1000 + i))); for (let k = 0; k < 20; k++) if (Compare.judge(S(2 * k + 1), S(2 * k + 2)).sure) wrong++; ok("identical fights are rarely called different", wrong <= 5, wrong + "/20");
+};

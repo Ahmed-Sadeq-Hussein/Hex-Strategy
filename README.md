@@ -1,0 +1,95 @@
+# Encounter Lab
+
+Set up a D&D fight, play it hundreds of times on a real grid, and see how dangerous it is and why.
+
+**Try it:** https://ahmed-sadeq-hussein.github.io/Hex-Strategy/
+
+**To open it on your own computer:** double-click `index.html`. There is nothing to install.
+
+## What it does
+
+- **Fight:** pick a party, enemies and a map. You get a danger score, win rate, grades for each creature, a fight you can watch move by move, and the same fight again without area attacks, buffs, control, healing or limited-use abilities.
+- **Sandbox:** any creatures or characters against any others. Drag buffs, curses and items onto them, move them on the map, switch house rules on, then watch one fight or run hundreds. Setups can be saved or shared as a link.
+- **Adventuring day:** up to eight fights in a row. Hit points, slots, potions and deaths carry over, with rests and loot in between.
+- **Encounter builder:** ask for a kind of enemy and a danger level, and it tests combinations against your party.
+- **Play it yourself:** run either side by hand against the computer, with undo.
+- **Compare:** keep one result, change something, and see whether the difference is more than luck.
+- **Why?** Every choice in a replay can show the options the creature weighed up.
+- **Goals:** hold out, protect someone, stop a ritual or escape.
+- **Boss phases and lairs:** five of each, to add to any creature.
+- **DM sheet:** a printable summary with tactics, hit point boxes and tested ways to make the fight easier or harder.
+- **House rules:** flanking, no magic, no summons, no healing, no legendary powers, no opportunity attacks, morale, brutal criticals, quick potions, sudden death.
+- **Battle plans:** choose how each side thinks, from Basic to Think ahead, or test which plan works best for a fight.
+- **Maps:** 23, from a tavern to four of 100 by 100 squares, three of them with doors, plus random ones and your own drawings.
+- **Examples:** 33 ready-made fights, from cellar rats to a tarrasque.
+- **Creatures:** 1,072 stat blocks: 1,018 from three free rule sets (330 from SRD 5.1, 328 from SRD 5.2.1, 360 from Black Flag) and 54 originals, with a "Campaign classics" list. Many creatures appear in more than one set, with different numbers. Beholders and mind flayers are not in the free rules, so paste those in yourself. Copy and edit them, add abilities with a form, paste a sheet as text, or open a fillable PDF or a Foundry actor file.
+- **Lasting areas and auras:** webs, fog, spikes, walls of fire, drifting clouds and auras stay on the map and are drawn in the replay.
+- **Items and kits:** 154 items, 12 ready-made kits and a kit builder. Attunement and item slots are enforced.
+- **Variants:** 11 ways to change any creature, such as Elite, Minion or Fiery.
+- **Create a character:** 9 races, 12 classes with 5 subclasses each, 10 backgrounds, levels 1 to 20.
+
+Everything stays in your browser. Nothing is uploaded.
+
+## The danger score
+
+The average over all fights of: 45 for a loss, 20 if anyone in the party falls, 10 more if anyone dies, and up to 25 for damage taken compared with the party's hit points. The weights are this project's choice, not an official rule.
+
+## How abilities are written
+
+Plain data, so new ones need no new code:
+
+```json
+{ "id": "frost-breath", "name": "Frost Breath", "cost": "action", "use": { "recharge": 5 },
+  "save": { "stat": "con", "dc": 13, "half": true }, "area": { "shape": "cone", "size": 15, "self": 1 },
+  "dmg": [["4d6", "cold"]] }
+```
+
+A `summon` lists the creatures it can call in, as `{ "pick": [["wolf", 8], ["dire-wolf", 2]] }`. A `zone` leaves an area behind (`left` rounds, `dmg`, `status`, `difficult`, `obscure`, `noCast`, `step`), or an aura with `follow` and `radius`. A `status` adds conditions or bonuses, `side: "ally"` makes it help friends, and `conc` makes it need concentration.
+
+## How creatures think
+
+Each creature scores every move it could make this turn and takes the best. A battle plan (`PLANS` in `js/engine.js`) adjusts those scores: who to gang up on, how far to stay back, when to fall back. Creatures with Intelligence 4 or lower ignore plans.
+
+**Think ahead** takes the best few moves, saves the whole fight, plays each move out for a full round with the same dice, and restores the fight. It changes its mind only when another move wins by more than luck explains. Fights stay repeatable: the same seed gives the same fight.
+
+## Files
+
+| File | Job |
+|---|---|
+| `js/engine.js` | Rules, grid, and how creatures choose what to do |
+| `js/score.js` | Runs fights in background workers and scores them |
+| `js/spells.js`, `js/classes.js`, `js/maps.js` | Spells, characters and maps |
+| `js/monsters.js`, `js/monsters-more.js` | Creatures, written by `tools/fetch_srd.py` and `tools/fetch_more.py` |
+| `js/subclasses.js`, `js/extras.js` | Extra subclasses; starting buffs, items and summoned creatures |
+| `js/monsters-own.js`, `js/items.js`, `js/kits.js` | Original creatures; items and ready-made kits; the gear popup and Kits page |
+| `js/mapmaker.js`, `js/sandbox.js` | Random and large maps; the picker, and the starting-position board |
+| `js/importer.js`, `js/sheet-files.js`, `js/specials.js` | Reads sheets, PDFs and Foundry files; hand fixes for odd creatures |
+| `js/day.js`, `js/treasure.js`, `js/builder.js` | Adventuring days, loot, and the encounter builder |
+| `js/play.js`, `js/goals.js`, `js/compare.js`, `js/dm-sheet.js` | Playing by hand, fight goals, comparing setups, the DM sheet |
+| `js/app.js`, `js/results.js`, `js/replay.js` | The screens |
+
+[ENGINEERING.md](ENGINEERING.md) explains the seeded fights, the look-ahead AI and how the engine got faster.
+
+Run the tests with `python -X utf8 tests/run.py` (needs Python and Microsoft Edge).
+
+## What is simplified
+
+- Legendary actions follow the turn order, costs and once-a-round limits. A few unusual ones, such as Elemental Roar, Psychic Drain and Command, are left out. Legendary resistance is saved for serious effects.
+- Druids change shape, but shape-changing monsters and Polymorph are left out. Nobody surrenders or readies an action. Flyers can be reached in melee.
+- Swallowed creatures escape by struggling, not by cutting their way out.
+- Regenerating creatures die at 0 hit points. Subclasses start at level 1.
+- Each creature's sheet lists its own abilities that are not simulated.
+- The free rules include one subclass per class. The other four, and six of the ten backgrounds, are originals written for this project. So are 54 creatures and a few items, all marked.
+- Walls of fire and blades do not block movement or sight. Wall of Stone, Wall of Force and doors do. Moonbeam stays where it was cast.
+- Loot odds, boss phases and lairs were written for this project.
+- Characters read from a file keep their numbers, but use this app's version of their class.
+
+## Publishing
+
+`.github/workflows/pages.yml` puts the app on GitHub Pages. It runs only when started by hand from the Actions tab, after Settings > Pages > Source is set to GitHub Actions.
+
+Use the scores to compare fights, not as a promise about your table.
+
+## Credits
+
+This work includes material from the System Reference Document 5.1 ("SRD 5.1") and the System Reference Document 5.2.1 ("SRD 5.2.1") by Wizards of the Coast LLC, both licensed under the Creative Commons Attribution 4.0 International License: https://creativecommons.org/licenses/by/4.0/legalcode. The material was adapted for simulation. It also includes material from the Black Flag Reference Document by Open Design LLC, doing business as Kobold Press, under the same license. Creature data was collected through https://www.dnd5eapi.co and https://open5e.com. This is an unofficial fan project.

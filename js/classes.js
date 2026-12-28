@@ -1,0 +1,323 @@
+/* Character creator: race + class + subclass + background + level -> a sheet the engine can fight with.
+   Class, race and the first subclass of each class follow the free rules (SRD 5.1 and 5.2, CC-BY-4.0).
+   Subclasses and backgrounds marked `own` are original to this project.
+   As in the 2024 rules, ability bonuses come from the background and traits from the race. */
+const RACES = {
+  human: { name: "Human", size: "medium", speed: 30, text: "Alert: quicker to act.", traits: { initProf: 1 } },
+  elf: { name: "Elf", size: "medium", speed: 30, dark: 60, text: "Sees in the dark and is hard to charm.", saveAdv: ["charmed"] },
+  dwarf: { name: "Dwarf", size: "medium", speed: 30, dark: 120, hpPer: 1, res: ["poison"], saveAdv: ["poisoned"], text: "Tough: +1 hit point a level, resists poison." },
+  halfling: { name: "Halfling", size: "small", speed: 30, traits: { lucky: 1 }, saveAdv: ["frightened"], text: "Lucky: rerolls every natural 1. Brave." },
+  gnome: { name: "Gnome", size: "small", speed: 30, dark: 60, traits: { saveStatAdv: ["int", "wis", "cha"] }, text: "Advantage on Intelligence, Wisdom and Charisma saves." },
+  goliath: { name: "Goliath", size: "medium", speed: 35, text: "Shrugs off part of a heavy hit a few times a day.", stone: 1 },
+  orc: { name: "Orc", size: "medium", speed: 30, dark: 120, traits: { relentless: 1, aggressive: 1 }, text: "Fights on at 1 hit point once, and charges in fast." },
+  dragonborn: { name: "Dragonborn", size: "medium", speed: 30, dark: 60, breath: 1, res: ["fire"], text: "Fire breath in a 15-foot cone, and resists fire." },
+  tiefling: { name: "Tiefling", size: "medium", speed: 30, dark: 60, res: ["fire"], cantrip: "fire bolt", text: "Resists fire and can throw a fire bolt." }
+};
+/* bonus = [+2, +1] */
+const BACKGROUNDS = {
+  acolyte: { name: "Acolyte", bonus: ["wis", "cha"], cantrip: "sacred flame", text: "+2 Wis, +1 Cha. Knows Sacred Flame." },
+  criminal: { name: "Criminal", bonus: ["dex", "con"], traits: { initProf: 1 }, text: "+2 Dex, +1 Con. Adds proficiency to initiative." },
+  sage: { name: "Sage", bonus: ["int", "con"], cantrip: "ray of frost", text: "+2 Int, +1 Con. Knows Ray of Frost." },
+  soldier: { name: "Soldier", bonus: ["str", "con"], dmg: 1, text: "+2 Str, +1 Con. +1 weapon damage." },
+  performer: { name: "Travelling Player", own: 1, bonus: ["cha", "dex"], traits: { saveAdvAdd: ["frightened"] }, text: "+2 Cha, +1 Dex. Hard to frighten." },
+  miner: { name: "Deep Miner", own: 1, bonus: ["con", "str"], hpPer: 1, text: "+2 Con, +1 Str. +1 hit point a level." },
+  poacher: { name: "Poacher", own: 1, bonus: ["dex", "wis"], ranged: 1, text: "+2 Dex, +1 Wis. +1 to hit with ranged weapons." },
+  fieldmedic: { name: "Field Medic", own: 1, bonus: ["wis", "con"], potions: 2, text: "+2 Wis, +1 Con. Carries two extra healing potions." },
+  noble: { name: "Fallen Heir", own: 1, bonus: ["cha", "int"], ac: 1, text: "+2 Cha, +1 Int. Inherited gear: +1 AC." },
+  brawler: { name: "Pit Fighter", own: 1, bonus: ["str", "dex"], hpFlat: 5, text: "+2 Str, +1 Dex. +5 hit points." }
+};
+const WEAPONS = {
+  greatsword: { name: "Greatsword", d: "2d6", t: "slashing", st: "str" }, greataxe: { name: "Greataxe", d: "1d12", t: "slashing", st: "str" },
+  longsword: { name: "Longsword and shield", w: "Longsword", d: "1d8", t: "slashing", st: "str", shield: 1 }, warhammer: { name: "Warhammer and shield", w: "Warhammer", d: "1d8", t: "bludgeoning", st: "str", shield: 1 },
+  glaive: { name: "Glaive (10 ft. reach)", w: "Glaive", d: "1d10", t: "slashing", st: "str", reach: 10 }, mace: { name: "Mace and shield", w: "Mace", d: "1d6", t: "bludgeoning", st: "str", shield: 1 },
+  rapier: { name: "Rapier", d: "1d8", t: "piercing", st: "dex", fin: 1 }, rapiershield: { name: "Rapier and shield", w: "Rapier", d: "1d8", t: "piercing", st: "dex", fin: 1, shield: 1 },
+  shortswords: { name: "Two shortswords", w: "Shortsword", d: "1d6", t: "piercing", st: "dex", fin: 1, two: 1 },
+  longbow: { name: "Longbow", d: "1d8", t: "piercing", st: "dex", range: 150, fin: 1 }, shortbow: { name: "Shortbow", d: "1d6", t: "piercing", st: "dex", range: 80, fin: 1 },
+  quarterstaff: { name: "Quarterstaff", d: "1d8", t: "bludgeoning", st: "str" }, dagger: { name: "Dagger", d: "1d4", t: "piercing", st: "dex", fin: 1 }, unarmed: { name: "Unarmed strikes", w: "Unarmed strike", d: "1d4", t: "bludgeoning", st: "dex" }
+};
+const FULL = [[2], [3], [4, 2], [4, 3], [4, 3, 2], [4, 3, 3], [4, 3, 3, 1], [4, 3, 3, 2], [4, 3, 3, 3, 1], [4, 3, 3, 3, 2], [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1, 1], [4, 3, 3, 3, 3, 1, 1, 1, 1], [4, 3, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 3, 2, 2, 1, 1]];
+
+const self = (name, status, more) => Object.assign({ id: Importer.slug(name), name, cost: "bonus", side: "self", status: Object.assign({ name }, status) }, more);
+/* Each class: hit die, save proficiencies, ability order, armour, weapon choices, casting, features(b) and subclasses.
+   `b` is the builder: b.L level, b.m(stat) modifier, b.pb proficiency, b.t traits, b.add(ability), b.pool(name, n), b.say(text). */
+const CLASSES = {
+  barbarian: {
+    name: "Barbarian", hd: 12, saves: ["str", "con"], order: ["str", "con", "dex", "wis", "cha", "int"], armour: "barb", weapons: ["greataxe", "greatsword", "longsword"], extra: 5,
+    text: "Rages for damage and toughness, and attacks without a thought for defence.",
+    f(b) {
+      const dmg = b.L >= 16 ? 4 : b.L >= 9 ? 3 : 2;
+      b.pool("rage", b.L >= 17 ? 6 : b.L >= 12 ? 5 : b.L >= 6 ? 4 : b.L >= 3 ? 3 : 2);
+      b.rage = self("Rage", { mods: { dmg: String(dmg), meleeOnly: 1, resist: ["bludgeoning", "piercing", "slashing"], saveAdv: ["str"] }, rounds: 10 }, { use: { res: "rage" } });
+      b.add(b.rage); b.say("Rage: +" + dmg + " melee damage, halves weapon damage taken.");
+      if (b.L >= 2) { b.t.reckless = 1; b.t.dangerSense = 1; b.say("Reckless Attack and Danger Sense."); }
+      if (b.L >= 5) b.speed += 10;
+      if (b.L >= 7) { b.t.initAdv = 1; b.say("Fast Movement and Feral Instinct: quicker on the ground and to act."); }
+      if (b.L >= 9) { b.t.brutal = b.L >= 17 ? 3 : b.L >= 13 ? 2 : 1; b.say("Brutal Critical: " + b.t.brutal + " extra weapon dice on a critical hit."); }
+      if (b.L >= 11) { b.t.relentless = 1; b.say("Relentless Rage."); }
+      if (b.L >= 20) { b.abil.str += 4; b.abil.con += 4; b.say("Primal Champion: +4 Strength and Constitution."); }
+    },
+    subs: {
+      berserker: { name: "Berserker", text: "One more attack each turn while raging. From level 14, hits back when hurt up close.", f(b) { if (b.L >= 14) b.t.retaliation = 1; b.add({ id: "frenzy", name: "Frenzy", cost: "bonus", follow: 1, needs: "Rage", copy: "w" }); } },
+      stonehide: { name: "Path of the Stone Hide", own: 1, text: "Rage halves all damage except psychic.", f(b) { b.rage.status.mods.resist = "acid bludgeoning cold fire force lightning necrotic piercing poison radiant slashing thunder".split(" "); } },
+      stormheart: { name: "Path of the Storm Heart", own: 1, text: "Lightning strikes back at anyone who hits you up close.", f(b) { b.t.retaliate = ["1d6+" + Math.floor(b.L / 2), "lightning"]; b.res.push("lightning"); } }
+    }
+  },
+  bard: {
+    name: "Bard", hd: 8, saves: ["dex", "cha"], order: ["cha", "dex", "con", "wis", "int", "str"], armour: "light", weapons: ["rapier", "shortbow"], cast: "full", stat: "cha",
+    cantrips: ["vicious mockery"], spells: ["healing word", "faerie fire", "sleep", "thunderwave", "heroism", "cure wounds", "bane", "hold person", "shatter", "blindness", "hypnotic pattern", "fear", "stinking cloud", "greater invisibility", "silence", "hold monster", "animate objects", "mass cure wounds", "power word stun"],
+    text: "Inspires allies and disrupts enemies.",
+    f(b) {
+      const die = b.L >= 15 ? "1d12" : b.L >= 10 ? "1d10" : b.L >= 5 ? "1d8" : "1d6";
+      b.pool("insp", Math.max(1, b.m("cha"))); b.die = die;
+      b.add({ id: "inspiration", name: "Bardic Inspiration", cost: "bonus", side: "ally", range: 60, use: { res: "insp" }, status: { name: "Inspired", mods: { atkDice: die }, once: 1 }, notSelf: 1 });
+      b.say("Bardic Inspiration (" + die + ") turns one near miss into a hit.");
+    },
+    subs: {
+      lore: { name: "College of Lore", text: "Cutting Words: subtracts a die from an enemy's attack.", f(b) { b.add({ id: "cutting", name: "Cutting Words", cost: "reaction", special: "cut", die: b.die, use: { res: "insp" } }); } },
+      wardrums: { name: "College of War Drums", own: 1, text: "A drumbeat gives the whole party extra hit points.", f(b) { b.add({ id: "war-beat", name: "War Beat", cost: "bonus", side: "ally", range: 30, targets: 4, use: { per: 2 }, status: { name: "War Beat", temp: "1d6+" + b.L } }); } },
+      nightmares: { name: "College of Nightmares", own: 1, text: "A dreadful chord damages and frightens a group.", f(b) { b.add({ id: "dread-chord", name: "Dread Chord", cost: "action", range: 60, magical: 1, use: { per: 2 }, save: { stat: "wis", dc: b.dc, half: true }, dmg: [[(1 + Math.ceil(b.L / 2)) + "d6", "psychic"]], area: { shape: "sphere", size: 10, selective: 1 }, status: { name: "Frightened", conds: ["frightened"], saveEnds: 1 } }); } }
+    }
+  },
+  cleric: {
+    name: "Cleric", hd: 8, saves: ["wis", "cha"], order: ["wis", "con", "str", "cha", "dex", "int"], armour: "medium", weapons: ["mace", "warhammer"], cast: "full", stat: "wis",
+    cantrips: ["sacred flame"], spells: ["bless", "healing word", "guiding bolt", "cure wounds", "shield of faith", "bane", "inflict wounds", "spiritual weapon", "hold person", "blindness", "spirit guardians", "mass healing word", "guardian of faith", "flame strike", "insect plague", "silence", "mass cure wounds", "blade barrier", "heal", "fire storm", "holy aura"],
+    text: "Heals, blesses and stands in the front with holy spirits.",
+    f(b) {
+      if (b.L >= 2) { b.pool("channel", b.L >= 18 ? 3 : b.L >= 6 ? 2 : 1); b.add({ id: "turn-undead", name: "Turn Undead", cost: "action", range: 0, magical: 1, use: { res: "channel" }, save: { stat: "wis", dc: b.dc }, area: { shape: "aura", size: 30, self: 1, selective: 1 }, status: { name: "Turned", conds: ["frightened", "fleeing"], only: ["undead"], endOnDmg: 1 }, ...(b.L >= 5 ? { destroy: b.L >= 17 ? 4 : b.L >= 14 ? 3 : b.L >= 11 ? 2 : b.L >= 8 ? 1 : 0.5 } : {}) }); b.say(b.L >= 5 ? "Turn Undead, which destroys weaker undead outright." : "Turn Undead."); }
+    },
+    subs: {
+      life: { name: "Life Domain", text: "Stronger healing and heavy armour.", f(b) { b.armour = "heavy"; b.healBonus = 2; if (b.L >= 8) b.t.divineStrike = [b.L >= 14 ? "2d8" : "1d8", "radiant"]; if (b.L >= 2) b.add({ id: "preserve-life", name: "Preserve Life", cost: "action", side: "ally", range: 30, targets: 3, use: { res: "channel" }, heal: String(Math.floor(b.L * 5 / 3)) }); } },
+      flame: { name: "Flame Domain", own: 1, text: "Fire spells, and weapons that burn.", f(b) { b.spells.unshift("burning hands", "scorching ray", "fireball"); b.riderDmg.push(["1d4", "fire"]); b.res.push("fire"); } },
+      bulwark: { name: "Bulwark Domain", own: 1, text: "Heavy armour, and a ward that shields nearby allies.", f(b) { b.armour = "heavy"; b.add({ id: "bulwark", name: "Bulwark Prayer", cost: "bonus", side: "ally", range: 30, targets: 4, use: { per: 1 }, status: { name: "Bulwark", mods: { ac: 1 }, temp: String(4 + b.L) } }); } }
+    }
+  },
+  druid: {
+    name: "Druid", hd: 8, saves: ["int", "wis"], order: ["wis", "con", "dex", "int", "cha", "str"], armour: "medium", weapons: ["quarterstaff"], cast: "full", stat: "wis",
+    cantrips: ["produce flame"], spells: ["entangle", "healing word", "faerie fire", "thunderwave", "cure wounds", "moonbeam", "spike growth", "flaming sphere", "fog cloud", "hold person", "sleet storm", "call lightning", "conjure animals", "conjure woodland beings", "wall of fire", "blight", "ice storm", "stoneskin", "insect plague", "wall of stone", "mass cure wounds", "wall of thorns", "heal", "fire storm", "sunburst"],
+    text: "Commands storms, vines and moonlight, or fights as a beast.", f(b) { if (b.L >= 2) { b.wild = b.wild || b.L >= 8 ? "brown-bear giant-spider dire-wolf" : b.L >= 4 ? "black-bear ape crocodile" : "wolf boar panther"; b.say("Wild Shape: " + (b.L >= 8 ? "beasts up to challenge 1" : b.L >= 4 ? "beasts up to challenge 1/2" : "beasts up to challenge 1/4") + ", with their own hit points."); } },
+    subs: {
+      land: { name: "Circle of the Land", text: "Extra spells from the wild.", f(b) { b.spells.push("web", "lightning bolt", "stinking cloud", "cone of cold"); if (b.L >= 10) { b.imm.push("poison"); b.ci.push("poisoned"); } } },
+      fangs: { name: "Circle of Fangs", own: 1, text: "Changes shape as a bonus action, into stronger beasts.", f(b) {
+        const L = b.L; b.moon = 1; b.wild = L >= 18 ? "mammoth triceratops" : L >= 15 ? "triceratops giant-crocodile" : L >= 12 ? "elephant giant-scorpion" : L >= 9 ? "giant-scorpion saber-toothed-tiger" : L >= 6 ? "saber-toothed-tiger polar-bear giant-constrictor-snake" : "brown-bear dire-wolf giant-spider";
+        b.say("Combat Wild Shape: a bonus action, and beasts up to challenge " + Math.max(1, Math.floor(L / 3)) + "." + (L >= 6 ? " Their attacks count as magical." : "")); } },
+      thorns: { name: "Circle of Thorns", own: 1, text: "Skin of thorns hurts attackers.", f(b) { b.t.retaliate = ["1d4+" + Math.ceil(b.L / 2), "piercing"]; b.acBonus += 1; } }
+    }
+  },
+  fighter: {
+    name: "Fighter", hd: 10, saves: ["str", "con"], order: ["str", "con", "dex", "wis", "cha", "int"], armour: "heavy", weapons: ["greatsword", "longsword", "glaive", "longbow"], extra: 5,
+    text: "Reliable weapon master with a burst of extra action.",
+    f(b) {
+      b.add({ id: "second-wind", name: "Second Wind", cost: "bonus", side: "self", use: { per: 1 }, heal: "1d10+" + b.L }); b.say("Second Wind.");
+      if (b.L >= 2) { b.t.surge = b.L >= 17 ? 2 : 1; b.say("Action Surge."); }
+      if (b.L >= 5) b.say("Extra Attack: " + (b.L >= 20 ? 4 : b.L >= 11 ? 3 : 2) + " attacks.");
+      if (b.L >= 11) b.extra = 3; if (b.L >= 20) b.extra = 4;
+      if (b.L >= 9) { b.t.indomitable = b.L >= 17 ? 3 : b.L >= 13 ? 2 : 1; b.say("Indomitable: rerolls " + b.t.indomitable + " important failed saves."); }
+      b.style = 1; b.say("Fighting Style: +1 AC with a shield, +2 to hit with bows, +1 damage otherwise.");
+    },
+    subs: {
+      champion: { name: "Champion", text: "Critical hits on a 19 or 20.", f(b) { b.t.critRange = b.L >= 15 ? 18 : 19; if (b.L >= 18) b.t.survivor = 5 + b.m("con"); } },
+      vanguard: { name: "Vanguard", own: 1, text: "Parries blows and starts fights with extra hit points.", f(b) { b.temp += 3 + b.L; b.add({ id: "parry", name: "Parry", cost: "reaction", special: "parry", bonus: b.pb }); } },
+      spellblade: { name: "Spellblade", own: 1, text: "A little fire and force magic between sword strokes.", f(b) { b.cast = "third"; b.stat = "int"; b.spells = ["shield", "burning hands", "magic missile", "blur", "scorching ray", "fireball", "haste"]; b.atWillInt = 1; } }
+    }
+  },
+  monk: {
+    name: "Monk", hd: 8, saves: ["str", "dex"], order: ["dex", "wis", "con", "str", "int", "cha"], armour: "monk", weapons: ["unarmed", "quarterstaff"], extra: 5,
+    text: "Fast flurries and stunning blows.",
+    f(b) {
+      const die = b.L >= 17 ? "1d10" : b.L >= 11 ? "1d8" : b.L >= 5 ? "1d6" : "1d4";
+      b.monkDie = die; b.speed += b.L >= 18 ? 30 : b.L >= 14 ? 25 : b.L >= 10 ? 20 : b.L >= 6 ? 15 : b.L >= 2 ? 10 : 0;
+      b.fist = { id: "fist", name: "Unarmed strike", cost: "action", attack: b.pb + b.m("dex") + b.gear, melee: true, range: 5, weapon: true, magical: b.L >= 6 || b.gear > 0, plus: b.gear, dmg: [[die + "+" + (b.m("dex") + b.gear), "bludgeoning"]] };
+      b.abilities.push(b.fist, Object.assign({}, b.fist, { id: "martial-arts", name: "Martial Arts", cost: "bonus", follow: 1 }));
+      if (b.L >= 2) { b.pool("ki", b.L); b.abilities.push({ id: "flurry", name: "Flurry of Blows", cost: "bonus", follow: 1, use: { res: "ki" }, multi: ["fist", "fist"] }); b.say("Flurry of Blows (ki)."); b.add(self("Patient Defense", { mods: { disAgainst: 1, saveAdv: ["dex"] }, rounds: 1 }, { follow: 1, use: { res: "ki" } })); b.say("Patient Defense (ki)."); b.t.cunning = 1; }
+      if (b.L >= 3) { b.t.deflect = "1d10+" + (b.m("dex") + b.L); b.say("Deflect Missiles."); }
+      if (b.L >= 5) { b.t.stunStrike = b.dc; b.say("Stunning Strike (ki)."); }
+      if (b.L >= 7) { b.t.evasion = 1; b.say("Evasion."); }
+      if (b.L >= 10) { b.imm.push("poison"); b.ci.push("poisoned"); b.say("Purity of Body."); }
+      if (b.L >= 14) { b.saves = ["str", "dex", "con", "int", "wis", "cha"]; b.say("Diamond Soul: proficient in every save."); }
+      if (b.L >= 18) { b.add(self("Empty Body", { conds: ["invisible"], mods: { resist: "acid bludgeoning cold fire lightning necrotic piercing poison psychic radiant slashing thunder".split(" ") }, rounds: 10 }, { use: { res: "ki", n: 4 } })); b.say("Empty Body (ki)."); }
+    },
+    subs: {
+      openhand: { name: "Way of the Open Hand", text: "Flurry blows knock enemies down.", f(b) { const k = JSON.parse(JSON.stringify(b.fist)); Object.assign(k, { id: "open-hand", name: "Open Hand strike", passive: 1, rider: { save: { stat: "dex", dc: b.dc }, status: { name: "Prone", conds: ["prone"], until: "stand", rounds: 99 } } }); b.abilities.push(k); const fl = b.abilities.find(a => a.id === "flurry"); if (fl) fl.multi = ["open-hand", "open-hand"]; } },
+      ember: { name: "Way of the Ember", own: 1, text: "Fists burn, and ki becomes a cone of fire.", f(b) { b.fist.dmg.push(["1d4", "fire"]); b.abilities.push({ id: "ember-breath", name: "Ember Breath", cost: "action", range: 0, magical: 1, use: { res: "ki", n: 2 }, save: { stat: "dex", dc: b.dc, half: true }, dmg: [[(2 + Math.floor(b.L / 3)) + "d6", "fire"]], area: { shape: "cone", size: 15, self: 1 } }); } },
+      quietstep: { name: "Way of the Quiet Step", own: 1, text: "Slips past blows: halves one hit a round and is hard to pin down.", f(b) { b.t.uncanny = 1; b.t.nimble = 1; } }
+    }
+  },
+  paladin: {
+    name: "Paladin", hd: 10, saves: ["wis", "cha"], order: ["str", "cha", "con", "wis", "dex", "int"], armour: "heavy", weapons: ["longsword", "greatsword", "glaive"], extra: 5, cast: "half", stat: "cha",
+    spells: ["bless", "shield of faith", "cure wounds", "heroism"], text: "Smites with holy power and protects those nearby.",
+    f(b) {
+      const n = Math.max(1, Math.floor(b.L * 5 / 2));
+      b.add({ id: "lay-on-hands", name: "Lay on Hands", cost: "action", side: "ally", range: 5, use: { per: 2 }, heal: String(n) }); b.say("Lay on Hands (" + b.L * 5 + " hit points, in two uses).");
+      if (b.L >= 2) { b.t.smite = 1; b.style = 1; b.say("Divine Smite."); }
+      if (b.L >= 6) { b.t.saveAura = Math.max(1, b.m("cha")); b.say("Aura of Protection: +" + b.t.saveAura + " to nearby allies' saves."); }
+      if (b.L >= 10) { b.t.courage = 1; b.say("Aura of Courage: nearby allies cannot be frightened."); }
+      if (b.L >= 11) { b.t.improvedSmite = "1d8"; b.say("Improved Divine Smite."); }
+    },
+    subs: {
+      devotion: { name: "Oath of Devotion", text: "Sacred Weapon: adds Charisma to hit.", f(b) { b.add(self("Sacred Weapon", { mods: { atk: Math.max(1, b.m("cha")) } }, { use: { per: 1 } })); } },
+      ashes: { name: "Oath of Ashes", own: 1, text: "Swears to destroy: advantage on attacks for a few rounds.", f(b) { b.add(self("Oath of Ashes", { mods: { advAtk: 1 }, rounds: 3 }, { use: { per: 1 } })); } },
+      shelter: { name: "Oath of Shelter", own: 1, text: "Halves one blow a round against yourself and shields allies.", f(b) { b.t.uncanny = 1; b.add({ id: "shelter", name: "Sheltering Light", cost: "bonus", side: "ally", range: 30, targets: 4, use: { per: 1 }, status: { name: "Sheltered", temp: String(b.L + b.m("cha")) } }); } }
+    }
+  },
+  ranger: {
+    name: "Ranger", hd: 10, saves: ["str", "dex"], order: ["dex", "wis", "con", "str", "int", "cha"], armour: "medium", weapons: ["longbow", "shortswords", "rapiershield"], extra: 5, cast: "half", stat: "wis",
+    spells: ["hunter's mark", "cure wounds", "spike growth", "fog cloud", "silence", "conjure animals"], text: "Marks a target and wears it down from afar.", f(b) { if (b.L >= 2) { b.style = 1; b.say("Fighting Style: +2 to hit with bows."); } },
+    subs: {
+      hunter: { name: "Hunter", text: "Colossus Slayer: +1d8 damage once a turn. Later, hard to hit twice.", f(b) { b.t.hitDie = "1d8"; if (b.L >= 7) b.t.multiDefense = 1; if (b.L >= 15) b.t.uncanny = 1; } },
+      snare: { name: "Snare Keeper", own: 1, text: "Throws nets and traps that hold a group in place.", f(b) { b.add({ id: "snare", name: "Snare Field", cost: "bonus", range: 60, use: { per: 2 }, save: { stat: "str", dc: b.dc }, area: { shape: "cube", size: 15, selective: 1 }, status: { name: "Snared", conds: ["restrained"], escape: b.dc } }); } },
+      nightstalker: { name: "Night Stalker", own: 1, text: "Strikes first, unseen, and sees in the dark.", f(b) { b.dark = 120; b.t.init = (b.t.init || 0) + b.m("wis"); b.add(self("First Shadow", { conds: ["invisible"], rounds: 1 }, { use: { per: 1 } })); } }
+    }
+  },
+  rogue: {
+    name: "Rogue", hd: 8, saves: ["dex", "int"], order: ["dex", "con", "wis", "cha", "int", "str"], armour: "light", weapons: ["shortswords", "rapier", "shortbow"],
+    text: "One precise, deadly hit a turn.",
+    f(b) { b.t.sneak = Math.ceil(b.L / 2) + "d6"; b.say("Sneak Attack " + b.t.sneak + "."); if (b.L >= 2) { b.t.nimble = 1; b.t.cunning = 1; b.say("Cunning Action."); } if (b.L >= 5) { b.t.uncanny = 1; b.say("Uncanny Dodge."); } if (b.L >= 7) { b.t.evasion = 1; b.say("Evasion."); } if (b.L >= 15) { b.saves.push("wis"); b.say("Slippery Mind."); } if (b.L >= 18) { b.t.elusive = 1; b.say("Elusive: no attack has advantage against you."); } if (b.L >= 20) { b.t.strokeOfLuck = 1; b.say("Stroke of Luck."); } },
+    subs: {
+      thief: { name: "Thief", text: "Fast Hands: drinks or gives a potion as a bonus action.", f(b) { b.quickPotion = 1; b.potions += 1; } },
+      venom: { name: "Venomist", own: 1, text: "Coated blades poison the target.", f(b) { b.riderDmg.push(["1d4", "poison"]); b.rider = { save: { stat: "con", dc: 8 + b.pb + b.m("dex") }, status: { name: "Poisoned", conds: ["poisoned"], saveEnds: 1 } }; } },
+      duellist: { name: "Duellist", own: 1, text: "Better guard and quick reflexes.", f(b) { b.acBonus += 1; b.t.init = (b.t.init || 0) + b.pb; b.riderDmg.push(["1d4", "piercing"]); } }
+    }
+  },
+  sorcerer: {
+    name: "Sorcerer", hd: 6, saves: ["con", "cha"], order: ["cha", "con", "dex", "wis", "int", "str"], armour: "mage", weapons: ["dagger"], cast: "full", stat: "cha",
+    cantrips: ["fire bolt"], spells: ["shield", "burning hands", "magic missile", "sleep", "scorching ray", "web", "misty step", "hold person", "fireball", "haste", "counterspell", "slow", "sleet storm", "stinking cloud", "fog cloud", "darkness", "wall of fire", "ice storm", "greater invisibility", "cone of cold", "insect plague", "cloudkill", "wall of stone", "chain lightning", "disintegrate", "fire storm", "incendiary cloud", "sunburst", "meteor swarm"],
+    text: "Born with magic; few spells, thrown hard.", f(b) { b.t.warCaster = 1; if (b.L >= 3) { b.t.quicken = 1; b.pool("sorcery", b.L); b.say("Quickened Spell: a spell and a cantrip in one turn, for 2 of " + b.L + " sorcery points."); } },
+    subs: {
+      draconic: { name: "Draconic Bloodline", text: "Scaly skin, more hit points, hotter fire.", f(b) { b.hpPer += 1; if (b.L >= 6) b.element = ["fire", b.m("cha")]; if (b.L >= 14) b.fly = b.speed; } },
+      tempest: { name: "Tempest Blood", own: 1, text: "Thunder and lightning.", f(b) { b.spells.unshift("thunderwave", "shatter", "lightning bolt"); b.res.push("lightning"); if (b.L >= 6) b.element = ["lightning", b.m("cha")]; } },
+      void: { name: "Voidborn", own: 1, text: "Drains life to heal itself.", f(b) { b.res.push("necrotic"); b.add({ id: "void-drain", name: "Void Drain", cost: "bonus", range: 60, magical: 1, use: { per: 2 }, save: { stat: "con", dc: b.dc, half: true }, dmg: [[(1 + Math.ceil(b.L / 2)) + "d6", "necrotic"]], lifesteal: 0.5 }); } }
+    }
+  },
+  warlock: {
+    name: "Warlock", hd: 8, saves: ["wis", "cha"], order: ["cha", "con", "dex", "wis", "int", "str"], armour: "light", weapons: ["dagger"], cast: "pact", stat: "cha",
+    cantrips: ["eldritch blast"], spells: ["burning hands", "bane", "hold person", "misty step", "shatter", "scorching ray", "fear", "hypnotic pattern", "counterspell", "darkness", "blight", "hold monster"],
+    text: "Steady force blasts and a few strong spells.", f(b) { if (b.L >= 2) { b.blast = b.m("cha"); b.say("Agonizing Blast: adds Charisma to every beam."); } b.arcanum = [[11, "circle of death"], [13, "finger of death"], [15, "power word stun"]].filter(q => b.L >= q[0]).map(q => q[1]); if (b.arcanum.length) b.say("Mystic Arcanum: " + b.arcanum.map(titleCase).join(", ") + ", once each."); },
+    subs: {
+      fiend: { name: "The Fiend", text: "Kills grant extra hit points. Adds Fireball.", f(b) { b.t.killTemp = b.L + b.m("cha"); b.spells.unshift("fireball"); if (b.L >= 10) b.res.push("fire"); if (b.L >= 14) b.add({ id: "hurl", name: "Hurl Through Hell", cost: "bonus", follow: 1, attack: 99, melee: false, range: 60, magical: 1, use: { per: 1 }, dmg: [["10d10", "psychic"]] }); } },
+      drowned: { name: "The Drowned One", own: 1, text: "Cold tentacles hold an enemy still.", f(b) { b.res.push("cold"); b.add({ id: "drowned-grasp", name: "Drowned Grasp", cost: "bonus", range: 60, magical: 1, use: { per: 2 }, save: { stat: "str", dc: b.dc }, dmg: [[(1 + Math.floor(b.L / 5)) + "d8", "cold"]], status: { name: "Grasped", conds: ["restrained"], escape: b.dc } }); } },
+      palelady: { name: "The Pale Lady", own: 1, text: "Healing whispers, and invisibility at the start.", f(b) { b.add({ id: "pale-whisper", name: "Pale Whisper", cost: "bonus", side: "ally", range: 60, use: { per: 2 }, heal: (1 + Math.floor(b.L / 3)) + "d6+" + b.m("cha") }); b.add(self("Pale Veil", { conds: ["invisible"], rounds: 1 }, { use: { per: 1 } })); } }
+    }
+  },
+  wizard: {
+    name: "Wizard", hd: 6, saves: ["int", "wis"], order: ["int", "con", "dex", "wis", "cha", "str"], armour: "mage", weapons: ["dagger"], cast: "full", stat: "int",
+    cantrips: ["fire bolt"], spells: ["shield", "magic missile", "sleep", "burning hands", "thunderwave", "web", "misty step", "shatter", "scorching ray", "blur", "fireball", "hypnotic pattern", "counterspell", "slow", "haste", "lightning bolt", "grease", "fog cloud", "flaming sphere", "stinking cloud", "sleet storm", "darkness", "wall of fire", "black tentacles", "ice storm", "greater invisibility", "cone of cold", "conjure minor elementals", "hold monster", "cloudkill", "animate objects", "wall of force", "wall of stone", "summon dragon", "chain lightning", "disintegrate", "finger of death", "sunburst", "power word stun", "meteor swarm"],
+    text: "The widest choice of area and control spells.", f(b) { },
+    subs: {
+      evocation: { name: "School of Evocation", text: "Area spells spare allies.", f(b) { b.sculpt = 1; if (b.L >= 10) b.empower = b.m("int"); } },
+      warding: { name: "School of Warding", own: 1, text: "A ward soaks damage first.", f(b) { b.temp += 2 * b.L + b.m("int"); b.acBonus += 1; } },
+      hours: { name: "School of Hours", own: 1, text: "Bends time: acts early and lends allies speed.", f(b) { b.t.init = (b.t.init || 0) + b.m("int"); b.add({ id: "borrowed-moment", name: "Borrowed Moment", cost: "bonus", side: "ally", range: 60, use: { per: 2 }, status: { name: "Borrowed Moment", mods: { hasteAct: 1 }, rounds: 1 }, notSelf: 1 }); } }
+    }
+  }
+};
+const ARRAY = [15, 14, 13, 12, 10, 8];
+
+/* Standard array in the class's favourite order, background bonuses, then level-up increases. */
+function autoScores(cls, level, bg) {
+  const c = CLASSES[cls], s = {};
+  c.order.forEach((k, i) => s[k] = ARRAY[i]);
+  if (BACKGROUNDS[bg]) { s[BACKGROUNDS[bg].bonus[0]] += 2; s[BACKGROUNDS[bg].bonus[1]] += 1; }
+  return raiseScores(s, c, level);
+}
+function raiseScores(s, c, level) {
+  s = Object.assign({}, s);
+  let pts = [4, 8, 12, 16, 19].filter(l => level >= l).length * 2;
+  for (const k of c.order) while (pts > 0 && s[k] < 20) { s[k]++; pts--; }
+  return s;
+}
+
+/* o = {name, race, cls, sub, bg, level, weapon, gear (0 to 3, or left out to suit the level), scores (optional, final), spells (optional list)} */
+function makeCharacter(o) {
+  const c = CLASSES[o.cls], race = RACES[o.race] || RACES.human, bg = BACKGROUNDS[o.bg] || { bonus: [] }, L = Math.max(1, Math.min(20, o.level | 0 || 1));
+  if (!c) throw new Error("Unknown class: " + o.cls);
+  const abil = o.scores ? Object.assign({}, o.scores) : autoScores(o.cls, L, o.bg);
+  const m = k => Engine.mod(abil[k]), pb = 2 + Math.floor((L - 1) / 4), gear = o.gear == null || o.gear === "" ? (L >= 17 ? 3 : L >= 11 ? 2 : L >= 5 ? 1 : 0) : o.gear | 0;
+  const b = {
+    L, m, pb, gear, abil, t: {}, abilities: [], pools: {}, features: [], res: (race.res || []).slice(), speed: race.speed, dark: race.dark || 0, armour: c.armour, cast: c.cast, stat: c.stat, spells: (c.spells || []).slice(),
+    extra: c.extra && L >= c.extra ? 2 : 1, saves: c.saves.slice(), imm: [], ci: [], fly: 0, hpPer: (race.hpPer || 0) + (bg.hpPer || 0), acBonus: bg.ac || 0, temp: 0, riderDmg: [], potions: 1 + (bg.potions || 0), dc: 8 + pb + (c.stat ? m(c.stat) : m(o.cls === "monk" ? "wis" : "dex")),
+    add: a => b.abilities.push(a), pool: (k, n) => b.pools[k] = n, say: t => b.features.push(t)
+  };
+  Object.assign(b.t, race.traits, bg.traits);
+  const adv = [...(race.saveAdv || []), ...(b.t.saveAdvAdd || [])]; delete b.t.saveAdvAdd;
+  if (adv.length) b.t.saveAdv = adv;
+  if (b.t.initProf) { b.t.init = (b.t.init || 0) + pb; delete b.t.initProf; }
+  if (race.stone) b.t.stoneEndurance = ["1d12+" + Math.max(0, m("con")), pb];
+  b.features.push(race.name + ": " + race.text);
+  if (bg.name) b.features.push(bg.name + ": " + bg.text);
+  c.f(b);
+  const subLevel = 1, sub = c.subs[o.sub] || Object.values(c.subs)[0];
+  if (L >= subLevel) { sub.f(b); b.features.push(sub.name + ": " + sub.text); }
+
+  if (b.wild) b.abilities.push({ id: "wild-shape", name: "Wild Shape", cost: b.moon ? "bonus" : "action", side: "self", use: { per: 2, short: 1 }, shape: { pick: b.wild.split(" "), ...(b.moon && L >= 6 ? { magic: 1 } : {}) } });
+
+  // Weapon
+  const wk = c.weapons.includes(o.weapon) ? o.weapon : c.weapons[0], w = WEAPONS[wk], style = b.style ? 1 : 0;
+  const wst = o.cls === "monk" ? "dex" : w.fin ? "dex" : w.st, bow = !!w.range;
+  const flat = m(wst) + gear + (bg.dmg || 0) + (style && !bow && !w.shield ? 1 : 0);
+  if (!(o.cls === "monk" && wk === "unarmed")) {
+    const atk = { id: "w", name: w.w || w.name, cost: "action", attack: pb + m(wst) + gear + (style && bow ? 2 : 0) + (bow && bg.ranged ? 1 : 0), melee: !bow, range: bow ? w.range : w.reach || 5, ...(bow ? { long: w.range * 4 } : {}), weapon: true, magical: gear > 0, plus: gear, dmg: [[w.d + (flat >= 0 ? "+" : "") + flat, w.t], ...b.riderDmg] };
+    if (w.fin) atk.finesse = 1;
+    if (b.rider) atk.rider = b.rider;
+    b.abilities.unshift(atk);
+    if (b.extra > 1) b.abilities.push({ id: "attack-action", name: "Attack x" + b.extra, cost: "action", alt: bow ? "blade" : "javelin", multi: Array(b.extra).fill("w") });
+    if (w.two) b.abilities.push(Object.assign({}, atk, { id: "off-hand", name: "Off-hand strike", cost: "bonus", follow: 1, dmg: [[w.d + (gear ? "+" + gear : ""), w.t], ...b.riderDmg] }));
+  } else if (b.extra > 1) b.abilities.push({ id: "attack-action", name: "Attack x2", cost: "action", alt: "sidearm", multi: ["fist", "fist"] });
+  if (!bow && ["fighter", "barbarian", "paladin", "ranger", "cleric"].includes(o.cls) && !w.range) {
+    const js = Math.max(m("str"), m("dex")), j = { id: "javelin", name: "Javelin", cost: "action", attack: pb + js, melee: false, range: 30, long: 120, weapon: true, dmg: [["1d6" + (js >= 0 ? "+" : "") + js, "piercing"]] };
+    b.abilities.push(j);
+  }
+  if (!bow && ["rogue", "bard", "monk"].includes(o.cls)) {      // something to do before closing in
+    const d = m("dex"), far = o.cls === "monk" ? ["Dart", "1d4", 20] : ["Shortbow", "1d6", 80];
+    b.abilities.push({ id: "sidearm", name: far[0], cost: "action", attack: pb + d, melee: false, range: far[2], long: far[2] === 20 ? 60 : 320, weapon: true, finesse: 1, dmg: [[far[1] + (d >= 0 ? "+" : "") + d, "piercing"]] });
+  }
+  if (bow) {                                                   // a blade for when enemies close in, and for opportunity attacks
+    const d = m("dex");
+    b.abilities.push({ id: "blade", name: "Shortsword", cost: "action", attack: pb + d, melee: true, range: 5, weapon: true, finesse: 1, dmg: [["1d6" + (d >= 0 ? "+" : "") + d, "piercing"]] });
+  }
+  for (const id of ["javelin", "sidearm", "blade"]) {          // Extra Attack works with every weapon
+    const a = b.abilities.find(x => x.id === id);
+    if (a && b.extra > 1) b.abilities.push({ id: id + "-x", name: a.name + " x" + (o.cls === "monk" ? 2 : b.extra), cost: "action", multi: Array(o.cls === "monk" ? 2 : b.extra).fill(id) });
+  }
+  for (const a of b.abilities) if (a.attack == null && a.alt && !b.abilities.some(x => x.id === a.alt)) delete a.alt;
+  for (const a of b.abilities) if (a.copy) { const src = b.abilities.find(x => x.id === a.copy); delete a.copy; const keep = { id: a.id, name: a.name, cost: a.cost, needs: a.needs, follow: 1 }; Object.assign(a, JSON.parse(JSON.stringify(src)), keep); }
+
+  // Magic
+  if (b.cast) {
+    const eff = b.cast === "full" ? L : b.cast === "half" ? (L >= 2 ? Math.ceil(L / 2) : 0) : b.cast === "third" ? (L >= 3 ? Math.ceil(L / 3) : 0) : 0;
+    let top = 0;
+    if (b.cast === "pact") { top = Math.min(5, Math.ceil(L / 2)); b.pools["slot" + top] = L >= 17 ? 4 : L >= 11 ? 3 : L >= 2 ? 2 : 1; }
+    else if (eff) { FULL[eff - 1].forEach((n, i) => { b.pools["slot" + (i + 1)] = n; top = i + 1; }); }
+    b.dc = 8 + pb + m(b.stat);
+    const ctx = { dc: b.dc, atk: pb + m(b.stat), mod: m(b.stat), level: L, healBonus: b.healBonus, sculpt: b.sculpt };
+    const avail = [...new Set(b.spells)].filter(n => SPELLS[n] && SPELLS[n].l <= top);
+    const limit = b.cast === "full" ? L + Math.max(1, m(b.stat)) : b.cast === "pact" ? L + 1 : Math.max(1, Math.floor(L / 2) + Math.max(1, m(b.stat)));
+    let known = o.spells ? avail.filter(n => o.spells.includes(n)) : [];
+    if (!o.spells) for (let i = 0; known.length < Math.min(limit, avail.length); i++) for (let l = top; l >= 1 && known.length < limit; l--) { const pick = avail.filter(n => SPELLS[n].l === l)[i]; if (pick) known.push(pick); }
+    b.known = known; b.avail = avail; b.limit = limit;
+    for (const n of [...(c.cantrips || []), ...known]) for (const a of makeSpell(n, ctx)) {
+      if (n === "eldritch blast" && b.blast) a.dmg = [["1d10+" + b.blast, "force"]];
+      if (b.empower && a.dmg && !a.count && /^(fire bolt|ray of frost|burning hands|fireball|lightning bolt|ice storm|cone of cold|chain lightning|sunburst|meteor swarm|shatter|thunderwave)$/.test(n)) a.dmg = a.dmg.map((d, i) => i ? d : [d[0] + "+" + b.empower, d[1]]);
+      if (b.element && a.dmg && a.dmg.some(d => d[1] === b.element[0]) && a.cost === "action") a.dmg = a.dmg.map((d, i) => i ? d : [d[0] + "+" + b.element[1], d[1]]);
+      b.abilities.push(a);
+    }
+  }
+  for (const n of b.arcanum || []) b.abilities.push(...makeSpell(n, { dc: b.dc, atk: pb + m(b.stat), mod: m(b.stat), level: L, per: 1 }));
+  for (const n of [race.cantrip, bg.cantrip]) if (n && !b.abilities.some(a => a.id === "sp-" + n.replace(/ /g, "-"))) { const st = b.stat || (n === "sacred flame" ? "wis" : "cha"), best = Math.max(m(st), m("int"), m("wis"), m("cha")); b.abilities.push(...makeSpell(n, { dc: 8 + pb + best, atk: pb + best, mod: best, level: L })); }
+  if (race.breath) b.abilities.push({ id: "breath", name: "Dragon Breath", cost: "action", range: 0, magical: 1, use: { per: pb }, save: { stat: "dex", dc: 8 + pb + m("con"), half: true }, dmg: [[(L >= 17 ? 4 : L >= 11 ? 3 : L >= 5 ? 2 : 1) + "d10", "fire"]], area: { shape: "cone", size: 15, self: 1 } });
+  if (b.potions) b.abilities.push({ id: "potion", name: "Healing Potion", cost: b.quickPotion ? "bonus" : "action", side: "ally", range: 5, use: { per: b.potions }, heal: "2d4+2" });
+
+  // Armour and hit points
+  const dx = m("dex"), sh = w.shield ? 2 + (o.cls === "fighter" && style ? 1 : 0) : 0;
+  const ac = { heavy: L >= 5 ? 18 : 16, medium: (L >= 5 ? 15 : 14) + Math.min(2, dx), light: (L >= 5 ? 12 : 11) + dx, mage: 13 + dx, barb: 10 + dx + m("con"), monk: 10 + dx + m("wis") }[b.armour] + sh + b.acBonus + (gear > 1 ? gear - 1 : 0);
+  const hp = c.hd + m("con") + (L - 1) * (c.hd / 2 + 1 + m("con")) + L * b.hpPer + (bg.hpFlat || 0);
+  const saves = {}; [...new Set(b.saves)].forEach(k => saves[k] = m(k) + pb);
+  const sheet = {
+    id: "pc-" + Importer.slug(o.name || c.name), name: o.name || c.name, kind: "pc", size: race.size, type: "humanoid", level: L, hd: c.hd, cls: c.name, sub: sub.name, race: race.name, bg: bg.name || "", prof: pb,
+    ac, hp: Math.max(1, hp), speed: b.speed, ...(b.fly ? { fly: b.fly } : {}), abil, saves, res: [...new Set(b.res)], imm: b.imm, vuln: [], ci: b.ci, dark: b.dark, blind: 0, metal: b.armour === "heavy" || b.armour === "medium", traits: b.t, pools: b.pools, abilities: b.abilities, features: b.features, notes: [], built: JSON.parse(JSON.stringify(o))
+  };
+  if (b.temp) sheet.temp = b.temp;
+  if (gear > 1) sheet.plusArmour = gear - 1;
+  if (b.known) { sheet.known = b.known; sheet.avail = b.avail; sheet.limit = b.limit; }
+  const out = JSON.parse(JSON.stringify(sheet));
+  if (o.items && o.items.length) { const no = Items.equip(out, o.items); out.features.push("Items: " + (Items.words(out.worn.list) || "none in use")); if (no.length) out.unused = no; }
+  return out;
+}

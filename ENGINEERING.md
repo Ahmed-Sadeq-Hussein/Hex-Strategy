@@ -1,0 +1,76 @@
+# How Encounter Lab works inside
+
+Encounter Lab answers one question: how dangerous is this fight? It plays the fight hundreds of times and counts what happens. This page explains the three parts that took the most thought. It is plain JavaScript with no framework, no build step and no server.
+
+## 1. The same seed always gives the same fight
+
+Every fight gets its own random number generator, started from a seed. Nothing in the engine calls `Math.random()`. Fight 217 of a setup is therefore the same fight every time, and several features follow from that:
+
+- **Replays cost nothing to store.** The results keep a seed. When you press Watch, the engine runs that one fight again with logging on.
+- **Fights can be split across workers.** Each worker gets a range of seeds, so the split does not change the answer.
+- **Rewrites can be checked.** While tuning the engine, 660 fights were compared event by event before and after. Any difference meant a bug.
+- **Playing by hand needs no save files.** See below.
+
+### Playing by hand
+
+The engine is ordinary code that runs a fight from start to finish. It has no pause. Rather than rewrite it as a state machine, playing by hand works by running the fight again:
+
+1. The page keeps a list of the player's decisions, such as "move here" or "cast this there".
+2. The engine runs from the seed and follows the list.
+3. When the list runs out on the player's turn, it throws a special object that describes the legal choices. The fight function catches it and returns it.
+4. The page shows the choices, adds the next decision to the list, and runs the fight again.
+
+A fight takes milliseconds, so this is not noticeable. Undo removes the last decision from the list. The tests play random games and check that what has already happened never changes.
+
+## 2. Thinking ahead
+
+Most creatures score each move they could make and take the best. The score is roughly "hit points gained for my side": expected damage, turns denied, healing, protection, minus risks and resources. It is quick, but blind to consequences.
+
+**Think ahead** adds a search on top:
+
+1. Take the few best-scoring moves. Moves that score far below the best are dropped.
+2. Save the whole fight: every creature, every lasting area, doors and the random number generator.
+3. For each move, play it out with everyone using the quick tactics, for about a round.
+4. Judge the position by comparing both sides' remaining strength and toughness.
+5. Restore the fight and repeat with different dice.
+
+Two details matter more than the search depth:
+
+- **Every move is tried with the same dice.** Otherwise a good roll looks like a good move. The random numbers in each trial depend on the trial, not on the move, so luck mostly cancels out.
+- **The quick choice wins ties.** Another move must beat it by more than its own variation explains, after extra trials. Without that rule the search would keep chasing noise.
+
+With identical teams on both sides, Think ahead won about 61% of fights against the normal tactics. It costs roughly half a second a fight, so the normal tactics stay the default.
+
+## 3. Making it faster
+
+I planned to move the engine to Rust. Measuring first changed that. Movement and line of sight, the obvious parts to rewrite, took only 15 to 25% of the time, so making them free would have sped fights up by about 1.3 times at most. The larger cost was choosing where to stand, because creatures scored the same squares again and again. Together with movement and sight, that was half to nearly three quarters of the time, depending on the fight.
+
+So the fix was to stop repeating work, in JavaScript:
+
+- What can be seen from a square is worked out once and kept.
+- The risk of standing on a square is kept for the length of one decision, and worked out only for squares that matter.
+- Targets that cannot be reached even at a run are skipped before any scoring.
+
+With the same rules, fights became 1.4 to 1.9 times faster, and the 660-fight comparison showed no change in any result.
+
+## 4. Searching for a fight
+
+The encounter builder looks for enemies that reach a danger you choose. Danger is noisy and slow to measure, so it spends its fights unevenly: 16 fights for each rough candidate, then 100 for the few that come closest. Between rounds it adds creatures to fights that were too easy and removes them from fights that were too hard.
+
+The comparison tool faces the same noise. It shows the difference between two setups with a margin of error, and says "no clear difference" when luck could explain it. In the tests, two runs of the same fight are compared 20 times to check that this rarely raises a false alarm.
+
+## 5. Something the tests did not catch
+
+Adventuring days carry wounds and spell slots from fight to fight. All the tests passed, but the numbers looked odd: a party told to save its spells still arrived at the last fight with almost none. The rule put a small fixed price on each slot, which a decent target always outweighed.
+
+The new rule makes slots expensive while the party is healthy and cheap once it is hurt. In four sample days, the share of days finished went from 25% to 53% at level 3, and from 42% to 86% at level 5.
+
+## Tests
+
+`python -X utf8 tests/run.py` runs the parts in headless Edge, three at a time. They check dice odds against the exact probabilities, creature numbers, class features, every map, house rules, goals, doors, days, imports and random hand-played games.
+
+## Limits
+
+- The danger score's weights are my choice. It compares fights and does not predict a real table.
+- The AI sees everyone's hit points, which real players cannot.
+- PDF import was tested with files made for the tests, not with exports from other programs.
