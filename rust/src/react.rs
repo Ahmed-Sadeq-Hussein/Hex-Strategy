@@ -55,20 +55,20 @@ impl<'a> Fight<'a> {
         if adv && b.elusive && self.can_act(t) { adv = false; }
         adv as i32 - dis as i32
     }
-    /// Whose doing it is that an attack has advantage or disadvantage (`edge` says which). The last effect that gives it counts.
-    fn edge_from(&self, u: usize, t: usize, ab: &Ability, d: i32, edge: i32) -> usize {
-        let (near, mut who) = (d <= 5, NONE);
+    /// Whose doing it is that an attack has advantage or disadvantage (`edge` says which). The last effect that gives it counts. Comes with that effect's number.
+    fn edge_from(&self, u: usize, t: usize, ab: &Ability, d: i32, edge: i32) -> (usize, i32) {
+        let (near, mut who) = (d <= 5, (NONE, 0));
         let (us, ts) = (&self.u[u].st, &self.u[t].st);
         if edge > 0 {
-            for s in us { if s.def.conds & cond::INVISIBLE != 0 { who = s.src; } }
-            for s in ts { if s.def.conds & cond::EASY_TO_HIT != 0 || (near && s.def.conds & cond::PRONE != 0) { who = s.src; } }
-            for s in us { if s.def.m.adv_atk == 2 || (s.def.m.adv_atk == 1 && ab.melee) { who = s.src; } }
-            for s in ts { if s.def.m.adv_against { who = s.src; } }
+            for s in us { if s.def.conds & cond::INVISIBLE != 0 { who = (s.src, s.id); } }
+            for s in ts { if s.def.conds & cond::EASY_TO_HIT != 0 || (near && s.def.conds & cond::PRONE != 0) { who = (s.src, s.id); } }
+            for s in us { if s.def.m.adv_atk == 2 || (s.def.m.adv_atk == 1 && ab.melee) { who = (s.src, s.id); } }
+            for s in ts { if s.def.m.adv_against { who = (s.src, s.id); } }
         } else if edge < 0 {
-            for s in us { if s.def.conds & cond::ATTACKS_BADLY != 0 { who = s.src; } }
-            for s in ts { if s.def.conds & cond::INVISIBLE != 0 || (!near && s.def.conds & cond::PRONE != 0) { who = s.src; } }
-            for s in us { if s.def.m.dis_atk { who = s.src; } }
-            for s in ts { if s.def.m.dis_against { who = s.src; } }
+            for s in us { if s.def.conds & cond::ATTACKS_BADLY != 0 { who = (s.src, s.id); } }
+            for s in ts { if s.def.conds & cond::INVISIBLE != 0 || (!near && s.def.conds & cond::PRONE != 0) { who = (s.src, s.id); } }
+            for s in us { if s.def.m.dis_atk { who = (s.src, s.id); } }
+            for s in ts { if s.def.m.dis_against { who = (s.src, s.id); } }
         }
         who
     }
@@ -333,8 +333,8 @@ impl<'a> Fight<'a> {
         let (d, cov) = (self.ud(u, t), self.sees(u, t));
         let mut e = self.edge(u, t, ab, d);
         // Who gets the credit if the advantage or disadvantage makes the difference.
-        let (mut lift, mut drag) = if self.trial || e == 0 { (NONE, NONE) } else { let w = self.edge_from(u, t, ab, d, e); if e > 0 { (w, NONE) } else { (NONE, w) } };
-        if let Some(v) = self.warded(u, t, ab, e) { e -= 1; lift = NONE; drag = if e < 0 { v } else { NONE }; }
+        let (mut lift, mut drag) = if self.trial || e == 0 { ((NONE, 0), NONE) } else { let w = self.edge_from(u, t, ab, d, e); if e > 0 { (w, NONE) } else { ((NONE, 0), w.0) } };
+        if let Some(v) = self.warded(u, t, ab, e) { e -= 1; lift = (NONE, 0); drag = if e < 0 { v } else { NONE }; }
         let hidden = self.m.common.hidden.key;
         if let Some(i) = self.u[u].st.iter().position(|s| s.def.key == hidden) { self.u[u].st.remove(i); } // attacking gives it away
         let (r1, r2) = (self.d20(u), self.d20(u));
@@ -406,6 +406,8 @@ impl<'a> Fight<'a> {
                 if !self.save(t, STR, dc, SaveBy::default()) { self.add_status(u, t, &self.m.common.prone, 0, None, 0); }
             }
         }
+        // Knocking somebody down again makes it the attacker's doing.
+        let lift = self.u[t].st.iter().chain(&self.u[u].st).find(|s| s.id == lift.1).map_or(lift.0, |s| s.src);
         if ts.plate > 0 && ab.weapon && !ab.magical { if let Some(p) = parts.iter_mut().find(|p| 1u32 << p.1 & PIERCING_SLASHING_BLUDGEONING != 0) { p.0 = 0.max(p.0 - ts.plate); } }
         self.soak(u, t, ab, &mut parts);
         let dealt = self.hurt(u, t, &parts, Blow { magical: ab.magic(), weapon: ab.weapon || ab.spell.is_none(), crit, raw: false, name: ab.key as u32 });
