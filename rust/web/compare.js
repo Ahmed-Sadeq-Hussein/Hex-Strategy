@@ -44,7 +44,7 @@ const Compare = (() => {
     }
     return out.join("\n");
   }
-  const RARE = ["burns away", "counters", "loses concentration", "stands", "Blink", "answers with", "Second", "falls asleep", "drifts", "breaks free"];
+  const RARE = ["burns away", "to counter", "loses concentration", "stands", "Blink", "answers with", "Second", "falls asleep", "drifts", "breaks free"];
   function check(rust, n, seeds, from) {
     const P = pool(), Q = maps(), bad = [], met = new Set(), heroes = new Set(), rare = {}; let fights = 0, events = 0, full = 0;
     for (let k = from || 0, end = k + n; k < end; k++) {
