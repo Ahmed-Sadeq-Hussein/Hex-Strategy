@@ -613,3 +613,14 @@ T.parts.minds = () => {
   ok("the computer readies attacks and strikes with them", waits > 0 && struck > 0, waits + " readied, " + struck + " struck");
   const c = mon("vampire-spawn-bf"); f = sim([c], rep("knight", 2), { map: FLAT(6, 3), maxRounds: 8 }); let k = 0; for (let i = 0; i < 30; i++) k += f(i).units[0].S.did["multiattack+"] ? 1 : 0; ok("two claws on the same target grab it", k > 3, k);
 };
+
+/* The app's own workers, once with the Rust engine and once without: every number on the results page has to agree. */
+T.parts.engines = async () => {
+  const by = id => MONSTERS.find(m => m.id === id), x = (id, n) => Array(n).fill(by(id)), map = id => MAPS.find(m => m.id === id), team = (l, ...c) => c.map(k => makeCharacter({ name: k, cls: k, level: l })), four = l => team(l, "fighter", "cleric", "rogue", "wizard");
+  const mk = (m, a, b, o) => Object.assign({ map: map(m), sides: [a, b], start: [a.map(() => []), b.map(() => [])], book: Object.fromEntries(MONSTERS.map(q => [q.id, q])), surprise: 0, policy: ["all", "all"], plan: ["clever", "clever"], maxRounds: 25, rules: {}, gap: 0, spots: null }, o);
+  const list = [["goblins", mk("forest", four(1), x("goblin", 6)), 1], ["trolls", mk("bridge", four(7), x("troll", 3)), 1], ["a dragon", mk("field", four(12), x("adult-red-dragon", 1)), 1], ["summoners and beast shapes", mk("forest", team(8, "druid", "druid", "ranger", "paladin"), x("troll", 3)), 1], ["creatures thinking ahead", mk("forest", x("orc", 2), x("goblin", 3), { plan: ["ahead", "ahead"] }), 1],
+    ["a house rule", mk("forest", four(1), x("goblin", 6), { rules: { flanking: 1 } }), 0], ["a switched-off ability", mk("forest", four(3), x("ghoul", 4), { ablate: [{ noAoe: 1 }, {}] }), 0]];
+  const play = async k => { Runner.use(k); const o = []; for (const [, raw] of list) o.push(await Runner.run(raw, 24, 1)); return o; }, a = await play(""), b = await play("js");
+  list.forEach(([name, , rust], i) => { ok("the same results page with " + name, JSON.stringify(Score.summarise(a[i])) === JSON.stringify(Score.summarise(b[i]))); ok(name + (rust ? " run in Rust" : " stay in JavaScript"), a[i].rust === (rust ? 24 : 0) && b[i].rust === 0, a[i].rust + " of 24"); });
+  Runner.use("");
+};

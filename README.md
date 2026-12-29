@@ -64,7 +64,9 @@ Each creature scores every move it could make this turn and takes the best. A ba
 | File | Job |
 |---|---|
 | `js/engine.js` | Rules, grid, and how creatures choose what to do |
-| `js/score.js` | Runs fights in background workers and scores them |
+| `rust/` | The same engine in Rust, and the check that both play identical fights |
+| `js/rust-bridge.js`, `js/rust-engine.js` | Hands a fight to the Rust engine and reads the result; the compiled engine, built on GitHub |
+| `js/score.js` | Runs fights in background workers, in Rust where it can, and scores them |
 | `js/swim.js` | Swimming speeds, from the same free rules |
 | `js/spells.js`, `js/classes.js`, `js/maps.js` | Spells, characters and maps |
 | `js/monsters.js`, `js/monsters-more.js` | Creatures, written by `tools/fetch_srd.py` and `tools/fetch_more.py` |

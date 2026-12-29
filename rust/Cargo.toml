@@ -1,0 +1,17 @@
+[package]
+name = "hex-strategy-engine"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Stage 2 of the Hex Strategy fight engine in Rust: creatures and playable characters, with summoning, beast shapes, legendary powers and thinking ahead, matched move for move against the JavaScript engine."
+
+[lib]
+name = "hex_engine"
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

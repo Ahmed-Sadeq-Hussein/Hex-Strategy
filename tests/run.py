@@ -8,7 +8,7 @@ HERE = Path(__file__).resolve().parent
 BROWSERS = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Google\Chrome\Application\chrome.exe", "google-chrome", "chromium"]
 FLAGS = ["--no-sandbox"] if os.environ.get("CI") else []          # test machines often forbid the browser's sandbox; only our own files are opened
 EXE = next(b for b in BROWSERS if os.path.exists(b) or not b.startswith("C:"))
-PARTS = sys.argv[1:] or ["start", "tips", "challenge", "water", "usage0", "usage1", "usage2", "minds", "passiveFeats", "passiveItems", "reactions", "feats", "build", "files", "luck", "day", "balance", "attacks", "features", "bosses", "pages", "resources", "rules", "damage", "saves", "effects", "space", "creatures0", "creatures1", "creatures2", "creatures3", "characters", "sheets", "sandbox", "areas", "items", "originals", "maps", "tactics", "ahead", "legendary", "doors", "shapes", "goals", "phases", "why", "play"]
+PARTS = sys.argv[1:] or ["start", "engines", "tips", "challenge", "water", "usage0", "usage1", "usage2", "minds", "passiveFeats", "passiveItems", "reactions", "feats", "build", "files", "luck", "day", "balance", "attacks", "features", "bosses", "pages", "resources", "rules", "damage", "saves", "effects", "space", "creatures0", "creatures1", "creatures2", "creatures3", "characters", "sheets", "sandbox", "areas", "items", "originals", "maps", "tactics", "ahead", "legendary", "doors", "shapes", "goals", "phases", "why", "play"]
 
 
 def start():
@@ -48,7 +48,7 @@ def run(part):
     if part == "start":
         return part, start()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-        cmd = [EXE, "--headless=new", *FLAGS, "--disable-gpu", "--allow-file-access-from-files", f"--user-data-dir={tmp}", "--dump-dom", f"{(HERE / 'index.html').as_uri()}?part={part}" + (f"&hold={server.server_port}" if part == "files" else "")]
+        cmd = [EXE, "--headless=new", *FLAGS, "--disable-gpu", "--allow-file-access-from-files", f"--user-data-dir={tmp}", "--dump-dom", f"{(HERE / 'index.html').as_uri()}?part={part}" + (f"&hold={server.server_port}" if part in ("files", "engines") else "")]
         try:
             dom = subprocess.run(cmd, capture_output=True, timeout=240).stdout.decode("utf-8", "replace")
         except subprocess.TimeoutExpired:

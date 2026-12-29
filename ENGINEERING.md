@@ -1,6 +1,6 @@
 # How Hex Strategy works inside
 
-Hex Strategy answers one question: how dangerous is this fight? It plays the fight hundreds of times and counts what happens. This page explains the three parts that took the most thought. It is plain JavaScript with no framework, no build step and no server.
+Hex Strategy answers one question: how dangerous is this fight? It plays the fight hundreds of times and counts what happens. This page explains the three parts that took the most thought. It is plain JavaScript with no framework and no server. A Rust version of the engine, compiled to WebAssembly, plays most fights.
 
 ## 1. The same seed always gives the same fight
 
@@ -43,15 +43,19 @@ With identical teams on both sides, Think ahead won about 61% of fights against 
 
 ## 3. Making it faster
 
-I planned to move the engine to Rust. Measuring first changed that. Movement and line of sight, the obvious parts to rewrite, took only 15 to 25% of the time, so making them free would have sped fights up by about 1.3 times at most. The larger cost was choosing where to stand, because creatures scored the same squares again and again. Together with movement and sight, that was half to nearly three quarters of the time, depending on the fight.
+I planned to move only movement and line of sight to Rust. Measuring first changed that. They looked like the obvious parts to rewrite, but took only 15 to 25% of the time, so making them free would have sped fights up by about 1.3 times at most. The larger cost was choosing where to stand, because creatures scored the same squares again and again. Together with movement and sight, that was half to nearly three quarters of the time, depending on the fight.
 
-So the fix was to stop repeating work, in JavaScript:
+So the first fix was to stop repeating work, in JavaScript:
 
 - What can be seen from a square is worked out once and kept.
 - The risk of standing on a square is kept for the length of one decision, and worked out only for squares that matter.
 - Targets that cannot be reached even at a run are skipped before any scoring.
 
 With the same rules, fights became 1.4 to 1.9 times faster, and the 660-fight comparison showed no change in any result.
+
+Later the whole engine was ported to Rust, one group of rules at a time. The JavaScript engine stayed as the reference: on every change to the port, GitHub plays 16,200 random fights in both and compares every event and every number on the results page. That caught faults no ordinary test would, such as credit for a knock-down going to the wrong creature in 8 fights.
+
+Whole runs in the app became 5 to 8 times faster on my laptop. The Rust engine refuses anything it does not cover yet, such as doors and deep water, and JavaScript plays those fights instead. It also takes over if WebAssembly cannot start.
 
 ## 4. Searching for a fight
 
