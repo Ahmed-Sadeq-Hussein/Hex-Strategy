@@ -226,7 +226,7 @@
     try {
       Engine.fight(Engine.prepare(setup), 1, {});                          // fails early if somebody does not fit on the map
       const fights = await Runner.run(setup, n, 1, p => { if (pr.isConnected) pr.innerHTML = `<div class="bar"><i style="width:${Math.round(p * 100)}%"></i></div>`; });
-      const res = results[where] = { s: Score.summarise(fights), setup, from, sheets, sand: isSand, book: isSand || Object.values(setup.rules).some(Boolean) ? null : Score.book(setup.sides[0].filter(x => x.role !== "vip"), setup.sides[1]), abl: null, sweep: null, me };
+      const res = results[where] = { s: Score.summarise(fights), setup, from, sheets, sand: isSand, book: isSand || Object.values(setup.rules).some(Boolean) ? null : Score.book(setup.sides[0].filter(x => x.role !== "vip"), setup.sides[1]), abl: null, sweep: null, me, rust: fights.rust === fights.length };
       if (page === where) { result = res; showResults(); $("#results").scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); }
       busy = false; if (btn.isConnected) { btn.disabled = false; btn.textContent = "Run the fights"; pr.innerHTML = ""; }
       // Then the "without it" versions, with fewer fights each.

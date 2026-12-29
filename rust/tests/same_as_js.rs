@@ -28,5 +28,5 @@ fn recorded_fights_play_out_the_same() {
 fn nonsense_is_refused() {
     assert!(Engine::new(&[]).is_none());
     assert!(Engine::new(&[1.0, 5.0, 5.0]).is_none());
-    assert!(Engine::new(&[4.0; 500]).is_none());
+    assert!(Engine::new(&[5.0; 500]).is_none());
 }

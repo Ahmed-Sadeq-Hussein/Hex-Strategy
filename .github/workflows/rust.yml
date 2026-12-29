@@ -4,7 +4,7 @@ name: Rust engine
 on:
   push:
     branches: [rust-engine]
-    paths: ["rust/**", ".github/workflows/rust.yml"]
+    paths: ["rust/**", "js/rust-bridge.js", ".github/workflows/rust.yml"]
 permissions:
   contents: write
 concurrency:
@@ -23,7 +23,7 @@ jobs:
           rustc --version
           rustup target add wasm32-unknown-unknown
           cd rust && cargo build --release --target wasm32-unknown-unknown 2>&1 | tee /tmp/wasm.txt || { python3 report.py error "wasm build" /tmp/wasm.txt; exit 1; }
-          cp target/wasm32-unknown-unknown/release/hex_engine.wasm web/hex_engine.wasm
+          python3 pack.py
       - name: Compare with the JavaScript engine, event by event
         shell: bash
         run: |
@@ -56,5 +56,5 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f rust/web/hex_engine.wasm
-          git diff --cached --quiet || { git commit -m "Build hex_engine.wasm"; git push; }
+          git add js/rust-engine.js
+          git diff --cached --quiet || { git commit -m "Build the Rust engine"; git push; }

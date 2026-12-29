@@ -5,12 +5,12 @@
   python rust/compare.py ahead [n] [seeds] [from]   the same, with creatures that think ahead
   python rust/compare.py speed [goes]        time both
 """
-import base64, html, os, re, shutil, subprocess, sys, tempfile
+import html, os, re, shutil, subprocess, sys, tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 JS = HERE.parent / "js"
-WASM = HERE / "web" / "hex_engine.wasm"
+PACKED = JS / "rust-engine.js"                                                # written by pack.py
 APP = "engine spells importer specials monsters monsters-more monsters-own swim reactions classes subclasses feats items tip extras maps mapmaker".split()
 
 
@@ -23,8 +23,8 @@ def browser():
 
 
 def run(code, wasm=True, timeout=600):
-    data = base64.b64encode(WASM.read_bytes()).decode() if wasm else ""
-    srcs = [JS / (f + ".js") for f in APP] + [HERE / "web" / "bridge.js", HERE / "web" / "compare.js"]
+    data = re.search(r'"([A-Za-z0-9+/=]+)"', PACKED.read_text("utf-8"))[1] if wasm else ""
+    srcs = [JS / (f + ".js") for f in APP] + [JS / "rust-bridge.js", HERE / "web" / "compare.js"]
     page = '<!doctype html><meta charset="utf-8"><pre id="out">nothing ran</pre>' + "".join(f'<script src="{s.as_uri()}"></script>' for s in srcs) + f"""<script>
 let text; try {{ const rust = {'RustBridge.start(Uint8Array.from(atob("' + data + '"), c => c.charCodeAt(0)))' if wasm else 'null'}; const L = []; const say = s => L.push(s); {code}; text = L.join("\\n"); }} catch (e) {{ text = "CRASH " + e.stack; }}
 document.getElementById("out").textContent = text;</script>"""

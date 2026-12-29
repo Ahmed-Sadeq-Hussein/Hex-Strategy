@@ -92,7 +92,7 @@ impl<'a> Fight<'a> {
                 if let (0, Some((e, k))) = (i, up) { n += self.r.rolls(e, k); }
                 ((n as f64 * if ok { 0.5 } else { 1.0 }).floor() as i32, ty)
             }).collect();
-            let lost = self.hurt(src, u, &parts, MAGIC);
+            let lost = self.hurt(src, u, &parts, magic(d.key));
             if self.z[z].pool != 0 { self.z[z].pool -= lost; if self.z[z].pool <= 0 { if let Some(k) = self.zones.iter().position(|&q| q == z) { self.drop_zone(k); } } }
         }
         if ok && d.immune_on_save && !self.z[z].memo.contains(&u) { self.z[z].memo.push(u); }
@@ -197,7 +197,7 @@ impl<'a> Fight<'a> {
         self.say(Ev::Cast, u);
         if self.counter(u, ab, if slot > 0 { slot } else { ab.spell.unwrap_or(0) }) { return true; }
         if let Some((radius, dmg)) = &ab.leave {
-            for t in 0..self.u.len() { if t != u && self.on(t) && self.ud(u, t) <= *radius { let parts: Vec<(i32, u8)> = dmg.iter().map(|&(q, ty)| (self.r.roll(q, false), ty)).collect(); self.hurt(u, t, &parts, MAGIC); } }
+            for t in 0..self.u.len() { if t != u && self.on(t) && self.ud(u, t) <= *radius { let parts: Vec<(i32, u8)> = dmg.iter().map(|&(q, ty)| (self.r.roll(q, false), ty)).collect(); self.hurt(u, t, &parts, magic(ab.key)); } }
         }
         self.u[u].x = x; self.u[u].y = y;
         self.slip_free(u);
@@ -334,6 +334,7 @@ impl<'a> Fight<'a> {
         self.spend(u, ab, o.slot);
         if ab.cost == Cost::Action && (ab.multi || ab.weapon) { self.u[u].struck = true; }
         if ab.slot > 0 { self.u[u].cast = true; }
+        if !ab.multi && ab.attack.is_none() { self.s[u].used(ab.key); }
         if ab.multi { self.volley(u, sh, ab, o.t); return; }
         let up = if o.slot > ab.slot { o.slot - ab.slot } else { 0 };
         let aura = ab.area.filter(|a| a.shape == Shape::Aura && o.cells.is_none()).map(|a| a.size);
@@ -379,6 +380,8 @@ impl<'a> Fight<'a> {
         if let Some(a) = &ab.area {
             if ab.dmg.iter().any(|q| q.1 == FIRE) && self.zones.iter().any(|&z| self.z[z].def.burns) { let c = o.cells.clone().unwrap_or_else(|| Rc::new(self.aura_cells(u, a.size))); self.scorch(&c); }
             let hits = self.targets_in(u, ab, o.cells.as_deref(), o.slot);
+            let n = hits.iter().filter(|&&t| self.u[t].team != self.u[u].team).count() as i32;
+            { let s = &mut self.s[u]; s.aoe_casts += 1; s.aoe_hits += n; }
             let rolled = self.roll_cast(ab, up);
             for t in hits { self.resolve_save(u, t, ab, &rolled, conc); }
         } else if ab.attack.is_some() {
@@ -429,7 +432,7 @@ impl<'a> Fight<'a> {
                 let hit = self.strike(u, t, p, 0, false);
                 let (true, Some(c)) = (hit, &ab.combo) else { continue };
                 tally[t] += 1;
-                if tally[t] == 2 && self.on(t) && self.on(u) && c.not >> self.sh(t).kind & 1 == 0 { self.ride(u, t, c); } // two hits on the same target
+                if tally[t] == 2 && self.on(t) && self.on(u) && c.not >> self.sh(t).kind & 1 == 0 { self.ride(u, t, c, ab.key); } // two hits on the same target
             } else {
                 self.say_to(Ev::Cast, u, t);
                 let rolled = self.roll_all(p, 0);

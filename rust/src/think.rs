@@ -538,6 +538,8 @@ impl<'a> Fight<'a> {
         let s = self.save_all();
         let mut got: Vec<Vec<f64>> = vec![vec![]; pick.len()];
         self.trial = true;
+        let kept = std::mem::take(&mut self.s);                                // what happens in its head is not counted
+        self.s = vec![Stats::default(); self.u.len()];
         // The first move is what quick thinking would do. Another has to beat it by more than luck explains.
         let lead = |got: &[Vec<f64>], i: usize| {
             let n = got[i].len() as f64;
@@ -556,6 +558,7 @@ impl<'a> Fight<'a> {
         }
         self.load_all(&s);
         self.trial = false;
+        self.s = kept;
         self.look(u);
         self.aim(u);
         pick.swap_remove(top)

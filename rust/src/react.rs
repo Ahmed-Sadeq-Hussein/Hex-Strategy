@@ -4,11 +4,11 @@ use crate::fight::*;
 use crate::setup::*;
 
 fn sum(parts: &[(i32, u8)]) -> i32 { parts.iter().map(|p| p.0).sum() }
-/// Takes up to `k` off the damage.
-fn trim(parts: &mut [(i32, u8)], mut k: i32) { for p in parts { let q = p.0.min(k); p.0 -= q; k -= q; } }
-fn halve(parts: &mut [(i32, u8)]) { for p in parts { p.0 = p.0.div_euclid(2); } }
-/// Damage dice, the kind of damage, and whether they come only once a turn.
-type Extra = (Dice, u8, bool);
+/// Takes up to `k` off the damage. Both say how much came off.
+fn trim(parts: &mut [(i32, u8)], mut k: i32) -> i32 { let mut c = 0; for p in parts { let q = p.0.min(k); p.0 -= q; k -= q; c += q; } c }
+fn halve(parts: &mut [(i32, u8)]) -> i32 { let mut c = 0; for p in parts { let h = p.0.div_euclid(2); c += p.0 - h; p.0 = h; } c }
+/// Damage dice, the kind of damage, whether they come only once a turn, and who gets the credit when it is somebody else's doing.
+type Extra = (Dice, u8, bool, usize);
 
 impl<'a> Fight<'a> {
     /* --- resources --- */
@@ -55,6 +55,23 @@ impl<'a> Fight<'a> {
         if adv && b.elusive && self.can_act(t) { adv = false; }
         adv as i32 - dis as i32
     }
+    /// Whose doing it is that an attack has advantage or disadvantage (`edge` says which). The last effect that gives it counts.
+    fn edge_from(&self, u: usize, t: usize, ab: &Ability, d: i32, edge: i32) -> usize {
+        let (near, mut who) = (d <= 5, NONE);
+        let (us, ts) = (&self.u[u].st, &self.u[t].st);
+        if edge > 0 {
+            for s in us { if s.def.conds & cond::INVISIBLE != 0 { who = s.src; } }
+            for s in ts { if s.def.conds & cond::EASY_TO_HIT != 0 || (near && s.def.conds & cond::PRONE != 0) { who = s.src; } }
+            for s in us { if s.def.m.adv_atk == 2 || (s.def.m.adv_atk == 1 && ab.melee) { who = s.src; } }
+            for s in ts { if s.def.m.adv_against { who = s.src; } }
+        } else if edge < 0 {
+            for s in us { if s.def.conds & cond::ATTACKS_BADLY != 0 { who = s.src; } }
+            for s in ts { if s.def.conds & cond::INVISIBLE != 0 || (!near && s.def.conds & cond::PRONE != 0) { who = s.src; } }
+            for s in us { if s.def.m.dis_atk { who = s.src; } }
+            for s in ts { if s.def.m.dis_against { who = s.src; } }
+        }
+        who
+    }
     pub(crate) fn hit_chance(&self, u: usize, t: usize, ab: &Ability, d: i32, cov: u8) -> f64 {
         let mut b = self.mod_sum(u, |m| m.atk) as f64;
         for s in &self.u[u].st { if !s.def.once { if let Some(q) = s.def.m.atk_dice { b += q.avg(); } } }
@@ -66,14 +83,14 @@ impl<'a> Fight<'a> {
         let mut x = vec![];
         if !ab.weapon { return x; }
         let (s, base, fresh) = (self.sh(u), ab.dmg.first().map_or(BLUDGEONING, |d| d.1), self.u[u].once_tag != self.tick);
-        if edge > 0 { if let Some((q, ty)) = ab.adv_dmg { x.push((q, ty, false)); } }
-        if let Some(q) = s.sneak { if ab.finesse && fresh && edge >= 0 && (edge > 0 || self.flank_mate(u, t)) { x.push((q, base, true)); } }
-        if let Some(q) = s.martial { if fresh && self.flank_mate(u, t) { x.push((q, base, true)); } }
-        if let Some((q, ty)) = s.divine_strike { if fresh { x.push((q, ty, true)); } }
-        if let Some(q) = s.improved_smite { if ab.melee { x.push((q, RADIANT, false)); } }
-        if let Some(q) = s.hit_die { if fresh { x.push((q, base, true)); } }
-        for s in &self.u[u].st { if let Some(q) = s.def.m.dmg { if !s.def.m.melee_only || ab.melee { x.push((q, if s.def.m.dmg_type == 99 { base } else { s.def.m.dmg_type }, false)); } } }
-        for s in &self.u[t].st { if let Some(q) = s.def.m.mark { if s.src == u { x.push((q, base, false)); } } }
+        if edge > 0 { if let Some((q, ty)) = ab.adv_dmg { x.push((q, ty, false, NONE)); } }
+        if let Some(q) = s.sneak { if ab.finesse && fresh && edge >= 0 && (edge > 0 || self.flank_mate(u, t)) { x.push((q, base, true, NONE)); } }
+        if let Some(q) = s.martial { if fresh && self.flank_mate(u, t) { x.push((q, base, true, NONE)); } }
+        if let Some((q, ty)) = s.divine_strike { if fresh { x.push((q, ty, true, NONE)); } }
+        if let Some(q) = s.improved_smite { if ab.melee { x.push((q, RADIANT, false, NONE)); } }
+        if let Some(q) = s.hit_die { if fresh { x.push((q, base, true, NONE)); } }
+        for s in &self.u[u].st { if let Some(q) = s.def.m.dmg { if !s.def.m.melee_only || ab.melee { x.push((q, if s.def.m.dmg_type == 99 { base } else { s.def.m.dmg_type }, false, s.src)); } } }
+        for s in &self.u[t].st { if let Some(q) = s.def.m.mark { if s.src == u { x.push((q, base, false, NONE)); } } }
         x
     }
 
@@ -129,9 +146,9 @@ impl<'a> Fight<'a> {
         self.say(Ev::Blink, t);
         v
     }
-    /// A shield held in front of a friend, or a trick that startles the attacker: the attack has disadvantage.
-    fn warded(&mut self, u: usize, t: usize, ab: &Ability, edge: i32) -> bool {
-        if edge < 0 { return false; }
+    /// A shield held in front of a friend, or a trick that startles the attacker: the attack has disadvantage. Returns who did it.
+    fn warded(&mut self, u: usize, t: usize, ab: &Ability, edge: i32) -> Option<usize> {
+        if edge < 0 { return None; }
         for v in self.reactors(self.u[t].team, When::Ward, NONE) {
             let Some(k) = self.ready(v, When::Ward) else { continue };
             let a = self.ab(v, k);
@@ -139,9 +156,9 @@ impl<'a> Fight<'a> {
             if (a.far_only && ab.melee) || self.sees(v, u) == 1 || ab.avg < 3.0 { continue; }
             self.took(v, k, 0, t);
             if let Some(s) = a.save { if self.save(u, s.stat, s.dc, SaveBy::default()) { self.say(Ev::Save, u); continue; } }
-            return true;
+            return Some(v);
         }
-        false
+        None
     }
     /// Making a hit hurt less: the target's own tricks, then an ally stepping in.
     fn soak(&mut self, u: usize, t: usize, ab: &Ability, parts: &mut Vec<(i32, u8)>) {
@@ -165,18 +182,20 @@ impl<'a> Fight<'a> {
             }
             let Some(how) = how else { break };
             self.u[t].react -= 1;
-            match how {
-                How::Deflect(q) => { deflect = true; let n = self.r.roll(q, false); trim(parts, n); self.say(Ev::Cast, t); }
-                How::Uncanny => { uncanny = true; halve(parts); }
-                How::Stone(q) => { stone = true; self.u[t].once.stone += 1; let n = self.r.roll(q, false); trim(parts, n); }
+            let c = match how {
+                How::Deflect(q) => { deflect = true; let n = self.r.roll(q, false); let c = trim(parts, n); self.say(Ev::Cast, t); c }
+                How::Uncanny => { uncanny = true; halve(parts) }
+                How::Stone(q) => { stone = true; self.u[t].once.stone += 1; let n = self.r.roll(q, false); trim(parts, n) }
                 How::Trick(k) => {
                     tricks.push(k);
                     let a = self.ab(t, k);
                     self.spend(t, a, 0);
-                    if a.halves { halve(parts); } else if let Some(q) = a.die { let n = self.r.roll(q, false); trim(parts, n); }
+                    let c = if a.halves { halve(parts) } else if let Some(q) = a.die { let n = self.r.roll(q, false); trim(parts, n) } else { 0 };
                     self.say(Ev::Cast, t);
+                    c
                 }
-            }
+            };
+            self.s[t].prevented += c.min(self.u[t].hp) as f64;
         }
         for v in self.reactors(self.u[t].team, When::Guard, t) {
             let Some(k) = self.ready(v, When::Guard) else { continue };
@@ -184,14 +203,16 @@ impl<'a> Fight<'a> {
             if all <= 0 || self.ud(v, t) > a.range || self.u[t].down || (a.dire && all < hp) { continue; }
             if !if a.dire { self.sh(v).threat <= sh.threat } else { all as f64 >= 8f64.min(4f64.max(hp as f64 * 0.3)) && !(a.take && self.u[v].hp < all) } { continue; }
             if a.take {
-                let mut share = vec![];
-                for p in parts.iter_mut() { let h = if a.dire { 0 } else { p.0.div_euclid(2) }; share.push((p.0 - h, p.1)); p.0 = h; }
+                let (mut share, mut c) = (vec![], 0);
+                for p in parts.iter_mut() { let h = if a.dire { 0 } else { p.0.div_euclid(2) }; share.push((p.0 - h, p.1)); c += p.0 - h; p.0 = h; }
                 self.took(v, k, 0, t);
-                self.hurt(u, v, &share, MAGIC);
+                self.s[v].prevented += c.min(hp) as f64;
+                self.hurt(u, v, &share, magic(ab.key));
             } else {
                 let n = if a.halves { (all + 1).div_euclid(2) } else { a.die.map_or(0, |q| self.r.roll(q, false)) };
-                trim(parts, n);
+                let c = trim(parts, n);
                 self.took(v, k, 0, t);
+                self.s[v].prevented += c.min(hp) as f64;
             }
         }
     }
@@ -202,6 +223,7 @@ impl<'a> Fight<'a> {
         let x: f64 = parts.iter().filter(|p| types >> p.1 & 1 == 1).fold(0.0, |s, p| s + p.0 as f64 * self.factor(t, p.1, true, true));
         if x < 1.0 || self.u[t].down || !(x >= 8.0 || x >= self.u[t].hp as f64) { return None; }
         self.took(t, k, 0, NONE);
+        self.s[t].prevented += self.u[t].hp.min((x / 2.0).ceil() as i32) as f64;
         Some(parts.iter().map(|&(n, ty)| (if types >> ty & 1 == 1 { n.div_euclid(2) } else { n }, ty)).collect())
     }
     /// Hitting back once hurt, getting away, or an ally making the attacker pay.
@@ -298,7 +320,7 @@ impl<'a> Fight<'a> {
             self.spend(e, self.ab(e, k), sl);
             let ok = sl >= slot || self.r.die(20) + self.ab(e, k).modifier >= 10 + slot;
             self.say(Ev::Cast, e);
-            if ok { return true; }
+            if ok { self.s[e].prevented += ab.avg.max(6.0); return true; }
         }
         false
     }
@@ -310,7 +332,9 @@ impl<'a> Fight<'a> {
         let (s, ts, tick) = (self.sh(u), self.sh(t), self.tick);
         let (d, cov) = (self.ud(u, t), self.sees(u, t));
         let mut e = self.edge(u, t, ab, d);
-        if self.warded(u, t, ab, e) { e -= 1; }
+        // Who gets the credit if the advantage or disadvantage makes the difference.
+        let (mut lift, mut drag) = if self.trial || e == 0 { (NONE, NONE) } else { let w = self.edge_from(u, t, ab, d, e); if e > 0 { (w, NONE) } else { (NONE, w) } };
+        if let Some(v) = self.warded(u, t, ab, e) { e -= 1; lift = NONE; drag = if e < 0 { v } else { NONE }; }
         let hidden = self.m.common.hidden.key;
         if let Some(i) = self.u[u].st.iter().position(|s| s.def.key == hidden) { self.u[u].st.remove(i); } // attacking gives it away
         let (r1, r2) = (self.d20(u), self.d20(u));
@@ -319,7 +343,8 @@ impl<'a> Fight<'a> {
         self.u[u].st.retain(|s| !(s.def.once && s.def.m.dis_atk));
         let mut b = ab.attack.unwrap_or(0) + self.mod_sum(u, |m| m.atk);
         let ac = self.ac(t) + if cov == 3 { 2 } else { 0 } + if ts.multi_defense && self.u[t].hit_by == (u, tick) { 4 } else { 0 };
-        for i in 0..self.u[u].st.len() { let d = self.u[u].st[i].def; if let (Some(q), false) = (d.m.atk_dice, d.once) { b += self.r.roll(q, false); } }
+        let mut helper = NONE;
+        for i in 0..self.u[u].st.len() { let d = self.u[u].st[i].def; if let (Some(q), false) = (d.m.atk_dice, d.once) { let x = self.r.roll(q, false); if x > 0 && die + b < ac && die + b + x >= ac { helper = self.u[u].st[i].src; } b += x; } }
         let mut heavy = 0; // trading accuracy for weight, when the numbers favour it
         if ab.weapon && if ab.melee { s.heavy_swing && !ab.finesse } else { s.long_shot } {
             let p = clamp((21 + b - ac) as f64 / 20.0, 0.05, 0.95);
@@ -330,21 +355,24 @@ impl<'a> Fight<'a> {
         let mut total = die + b;
         let mut crit = die >= from;
         let mut hit = crit || (die != 1 && total >= ac);
-        let insp = if !hit && die != 1 { self.u[u].st.iter().find(|s| s.def.once && s.def.m.atk_dice.map_or(false, |q| !q.negative() && total as f64 + q.avg() * 2.0 - 1.0 >= ac as f64)).map(|s| (s.id, s.def.m.atk_dice.unwrap())) } else { None };
+        let insp = if !hit && die != 1 { self.u[u].st.iter().find(|s| s.def.once && s.def.m.atk_dice.map_or(false, |q| !q.negative() && total as f64 + q.avg() * 2.0 - 1.0 >= ac as f64)).map(|s| (s.id, s.def.m.atk_dice.unwrap(), s.src)) } else { None };
         if !hit && s.stroke_of_luck && !self.u[u].once.luck { self.u[u].once.luck = true; hit = true; self.say(Ev::Buff, u); }
         if !hit && s.prowess && ab.weapon && self.u[u].prowess != tick { self.u[u].prowess = tick; hit = true; self.say(Ev::Buff, u); }
         if !hit && insp.is_none() && ab.avg >= 4.0 && self.second(u) { let x = self.d20(u); self.say(Ev::Buff, u); crit = x >= from; total = x + b; hit = crit || (x != 1 && total >= ac); }
-        if let Some((id, q)) = insp { total += self.r.roll(q, false); self.remove(u, id); if total >= ac { hit = true; } }
-        if hit && !crit && ab.attack.is_some() { let n = self.react_shield(t, total, ab, u); if n != 0 && total < ac + n { hit = false; } }
+        if let Some((id, q, src)) = insp { total += self.r.roll(q, false); self.remove(u, id); if total >= ac { hit = true; helper = src; } }
+        if hit && !crit && ab.attack.is_some() { let n = self.react_shield(t, total, ab, u); if n != 0 && total < ac + n { hit = false; self.s[t].prevented += ab.avg; } }
         if hit && !crit && d <= 5 && (self.has(t, cond::MELEE_CRIT) || self.u[t].down) { crit = true; }
+        self.s[u].used(ab.key);
         if !hit {
+            let wall = self.u[t].st.iter().find(|s| s.def.m.ac > 0).map(|s| (s.src, s.def.m.ac));
+            match wall { Some((v, n)) if total >= ac - n && die != 1 => self.s[v].prevented += ab.avg, _ => if drag != NONE && drag != u && r1.max(r2) + b >= ac { self.s[drag].prevented += ab.avg; } }
             self.say_to(Ev::Miss, u, t);
             if self.u[t].counter { self.u[t].counter = false; if let Some(w) = ts.oa() { if self.on(u) && d <= ts.reach { self.strike(t, u, self.ab(t, w), 0, true); } } }
             if !self.sh(t).rx(When::Missed).is_empty() && ab.melee { self.riposte(u, t, d); }
             return false;
         }
         if ts.no_crit { crit = false; }
-        if crit { self.u[u].s.crits += 1; }
+        if crit { self.s[u].crits += 1; }
         self.u[t].hit_by = (u, tick);
         self.say_to(Ev::Hit, u, t);
         let extras = self.extra_dice(u, t, ab, e);
@@ -361,7 +389,7 @@ impl<'a> Fight<'a> {
             if crit && ab.melee && s.brutal > 0 { parts[0].0 += self.r.roll(Dice { n: s.brutal, faces: if q.n == 0 { 4 } else { q.faces }, flat: 0 }, false); }
         }
         if ab.half_at && self.u[u].hp * 2 <= self.u[u].max { if let Some(p) = parts.first_mut() { p.0 = p.0.div_euclid(2); } }
-        for (q, ty, once) in extras { parts.push((self.r.roll(q, crit), ty)); if once { self.u[u].once_tag = tick; } }
+        for (q, ty, once, src) in extras { let n = self.r.roll(q, crit); parts.push((n, ty)); if src != NONE && src != u { self.s[src].assist += n as f64; } if once { self.u[u].once_tag = tick; } }
         if let (Some((q, ty)), true) = (ab.crit_dmg, crit && !ts.undead && !ts.construct) { parts.push((self.r.roll(q, crit), ty)); }
         if s.smite && ab.weapon && ab.melee && self.u[t].hp > 8 {
             if let Some(l) = (1..=5).rev().find(|&l| self.u[u].pools[l] > 0) {
@@ -380,13 +408,15 @@ impl<'a> Fight<'a> {
         }
         if ts.plate > 0 && ab.weapon && !ab.magical { if let Some(p) = parts.iter_mut().find(|p| 1u32 << p.1 & PIERCING_SLASHING_BLUDGEONING != 0) { p.0 = 0.max(p.0 - ts.plate); } }
         self.soak(u, t, ab, &mut parts);
-        let dealt = self.hurt(u, t, &parts, Blow { magical: ab.magic(), weapon: ab.weapon || ab.spell.is_none(), crit, raw: false });
+        let dealt = self.hurt(u, t, &parts, Blow { magical: ab.magic(), weapon: ab.weapon || ab.spell.is_none(), crit, raw: false, name: ab.key as u32 });
+        if helper != NONE && helper != u { self.s[helper].assist += dealt as f64; }
+        else if lift != NONE && lift != u && self.u[lift].team == self.u[u].team && r1.min(r2) != 20 && r1 + b < ac { self.s[lift].assist += dealt as f64; }
         let ts = self.sh(t);                                                // it may have been beaten out of its shape
         if ab.lifesteal > 0.0 && dealt != 0 { self.heal(u, u, (dealt as f64 * ab.lifesteal).floor() as i32); }
-        if let Some((q, ty)) = ts.retaliate { if d <= 5 && ab.melee && self.on(u) { let n = self.r.roll(q, false); self.hurt(t, u, &[(n, ty)], MAGIC); } }
+        if let Some((q, ty)) = ts.retaliate { if d <= 5 && ab.melee && self.on(u) { let n = self.r.roll(q, false); self.hurt(t, u, &[(n, ty)], Blow { name: TOUCHING, ..MAGIC }); } }
         if ab.corrode && ts.metal && self.ac(t) > 10 && !self.u[t].dead { self.u[t].ac_loss += 1; self.say(Ev::Cond, t); }
         if !self.u[t].dead {
-            if let Some(r) = &ab.rider { self.ride(u, t, r); }
+            if let Some(r) = &ab.rider { self.ride(u, t, r, ab.key); }
             else if let Some(st) = &ab.status { if !self.u[t].down { let c = if ab.conc { self.u[u].conc.map_or(0, |c| c.0) } else { 0 }; self.add_status(u, t, st, c, None, 0); } }
         }
         self.answer(u, t, ab.melee || d <= 5);
@@ -404,13 +434,13 @@ impl<'a> Fight<'a> {
         true
     }
     /// What an attack does on top of its damage.
-    pub(crate) fn ride(&mut self, u: usize, t: usize, r: &'a Rider) {
+    pub(crate) fn ride(&mut self, u: usize, t: usize, r: &'a Rider, key: u16) {
         let conds = r.status.as_ref().map_or(0, |s| s.conds);
         if let Some(st) = &r.status { if self.u[t].down || (!r.has_dmg && self.immune(t, st, Some(u))) { return; } }
         let ok = match r.save { Some(s) => self.save(t, s.stat, s.dc, SaveBy { severe: conds & cond::NO_ACT != 0, conds, ..SaveBy::default() }), None => false };
         if r.has_dmg && (!ok || r.half) {
             let parts: Vec<(i32, u8)> = r.dmg.iter().map(|&(q, ty)| ((self.r.roll(q, false) as f64 * if ok { 0.5 } else { 1.0 }).floor() as i32, ty)).collect();
-            self.hurt(u, t, &parts, MAGIC);
+            self.hurt(u, t, &parts, magic(key));
         }
         if let Some(st) = &r.status { if !ok && self.on(t) && self.add_status(u, t, st, 0, r.save.map(|s| s.stat), r.save.map_or(0, |s| s.dc)) { self.say(Ev::Cond, t); } }
     }
@@ -422,18 +452,18 @@ impl<'a> Fight<'a> {
         if let Some(s) = ab.save {
             let v = &self.u[t];
             let severe = conds & cond::NO_ACT != 0 || ab.status.as_ref().map_or(false, |s| s.m.one_attack) || base as f64 > v.max as f64 * 0.25 || (base > 0 && base >= v.hp + v.temp);
-            ok = !v.down && self.save(t, s.stat, s.dc, SaveBy { magic: ab.magic(), conds, severe, ..SaveBy::default() });
+            ok = !v.down && self.save(t, s.stat, s.dc, SaveBy { magic: ab.magic(), conds, severe, worth: base as f64 / 2.0, ..SaveBy::default() });
             self.say(Ev::Save, t);
             if let (true, Some(st)) = (ok, &ab.status) { if st.shrug { self.u[t].proof.push((u, st.key)); } }
         }
         let ts = self.sh(t);
-        if !ok && ab.destroy >= 0.0 && ts.cr >= 0.0 && ts.cr <= ab.destroy && ts.undead { let n = self.u[t].hp + self.u[t].temp; self.hurt(u, t, &[(n, RADIANT)], MAGIC); return; }
+        if !ok && ab.destroy >= 0.0 && ts.cr >= 0.0 && ts.cr <= ab.destroy && ts.undead { let n = self.u[t].hp + self.u[t].temp; self.hurt(u, t, &[(n, RADIANT)], magic(ab.key)); return; }
         if !rolled.is_empty() {
             let mut k = if !ok { 1.0 } else if ab.save.map_or(false, |s| s.half) { 0.5 } else { 0.0 };
             if ts.evasion && ab.save.map_or(false, |s| s.half && s.stat == DEX) { k = if ok { 0.0 } else { 0.5 }; }
             if k > 0.0 {
                 let parts: Vec<(i32, u8)> = rolled.iter().map(|&(v, ty)| ((v as f64 * k).floor() as i32, ty)).collect();
-                self.hurt(u, t, &parts, MAGIC);
+                self.hurt(u, t, &parts, magic(ab.key));
                 let ts = self.sh(t);
                 if self.u[u].team != self.u[t].team && base > 0 && !(ts.rx(When::Rebuke).is_empty() && ts.rx(When::Slip).is_empty()) { self.answer(u, t, false); }
             }

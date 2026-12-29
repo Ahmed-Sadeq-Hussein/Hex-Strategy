@@ -1,4 +1,4 @@
-//! Reading a prepared fight from the flat list of numbers that `web/bridge.js` writes.
+//! Reading a prepared fight from the flat list of numbers that `js/rust-bridge.js` writes.
 
 #[derive(Clone, Copy, Debug)]
 pub struct Dice { pub n: i32, pub faces: i32, pub flat: i32 }
@@ -35,7 +35,7 @@ impl StatusDef {
             temp: None, temp_turn: 0, worsen: None, cap: 0, max_rank: 9, max_hp: 0, only: None, not: 0, charm: false, aura: false }
     }
 }
-/// Effects the rules themselves hand out. Their numbers are fixed in `web/bridge.js`.
+/// Effects the rules themselves hand out. Their numbers are fixed in `js/rust-bridge.js`.
 pub struct Common { pub prone: StatusDef, pub reckless: StatusDef, pub dodging: StatusDef, pub hidden: StatusDef, pub shield: StatusDef, pub stunned: StatusDef }
 
 #[derive(Clone, Copy, Debug)]
@@ -196,7 +196,7 @@ impl Reader<'_> {
             extra_react: self.int(), extra_act: self.int(), init: self.int(), init_adv: self.int(), surge: self.int(), crit_range: self.int(), brutal: self.int(), indomitable: self.int(), second: self.int(), save_aura: self.int(), survivor: self.int(), stun_strike: self.int(), kill_temp: self.int(), plate: self.int(), legendary: self.int(), leg_res: self.int(),
             save_adv: self.bits(), save_stat_adv: self.bits(), regen: self.int(), regen_stop: self.bits(), sneak: self.maybe(|r| r.dice()), martial: self.maybe(|r| r.dice()), improved_smite: self.maybe(|r| r.dice()), hit_die: self.maybe(|r| r.dice()), deflect: self.maybe(|r| r.dice()),
             divine_strike: self.maybe(|r| r.dmg()), retaliate: self.maybe(|r| r.dmg()), stone: self.maybe(|r| (r.dice(), r.int())),
-            burst: self.maybe(|r| { let radius = r.int(); let mut a = blank(); a.dmg = r.dmgs(); a.has_dmg = true; a.magical = true; a.save = Some(r.save()); a.status = r.maybe(|r| r.status()); (radius, a) }),
+            burst: self.maybe(|r| { let radius = r.int(); let mut a = blank(); a.key = r.num() as u16; a.dmg = r.dmgs(); a.has_dmg = true; a.magical = true; a.save = Some(r.save()); a.status = r.maybe(|r| r.status()); (radius, a) }),
             pools: self.list(|r| (r.len(), r.int())), abilities: self.list(|r| r.ability()), used: self.len(), oas: self.list(|r| r.len()), rx: (0..13).map(|_| self.list(|r| r.len())).collect(), always: self.list(|r| r.status()), innate: self.list(|r| r.zone()),
         }
     }
@@ -225,7 +225,7 @@ pub fn slot(n: i32, fly: bool) -> usize { (n as usize - 1) * 2 + fly as usize }
 impl Setup {
     pub fn read(v: &[f64]) -> Option<Setup> {
         let mut r = Reader { v, i: 0, bad: false };
-        if r.int() != 4 { return None; }
+        if r.int() != 5 { return None; }
         let (w, h, light) = (r.int(), r.int(), r.int());
         if !(1..=180).contains(&w) || !(1..=180).contains(&h) { return None; }
         let hazard = r.dmg();

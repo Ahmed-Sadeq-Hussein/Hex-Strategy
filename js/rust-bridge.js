@@ -1,8 +1,9 @@
 /* Between the JavaScript app and the Rust engine.
    encode() turns a prepared setup into a flat list of numbers, or says why the Rust engine cannot run it yet.
    Nothing is ever dropped silently: a sheet with a field this file does not know is refused.
-   The order of the numbers is the order rust/src/setup.rs reads them in. */
-const RustBridge = (() => {
+   The order of the numbers is the order rust/src/setup.rs reads them in.
+   A factory, like the engine, so that the Web Workers can have their own. */
+function RustBridgeFactory(Engine) {
   "use strict";
   const TYPES = ["bludgeoning", "piercing", "slashing", "acid", "cold", "fire", "force", "lightning", "necrotic", "poison", "psychic", "radiant", "thunder", "nonmagical", "all"];
   const CONDS = ["blinded", "charmed", "grappled", "incapacitated", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious", "frightened", "invisible", "fleeing", "stuck"];
@@ -32,7 +33,7 @@ const RustBridge = (() => {
 
   /* One setup being written down. Names become numbers as they turn up. */
   function Writer() {
-    const out = [4], extra = new Map(), queue = [], keys = new Map(["Prone", "Reckless", "Dodging", "Hidden", "Shield", "Stunned"].map((k, i) => [k, i])), pools = new Map([["ki", 10], ["sorcery", 11]]), kinds = new Map();
+    const out = [5], extra = new Map(), queue = [], keys = new Map(["Prone", "Reckless", "Dodging", "Hidden", "Shield", "Stunned"].map((k, i) => [k, i])), pools = new Map([["ki", 10], ["sorcery", 11]]), kinds = new Map();
     const id = (map, k, base) => { if (!map.has(k)) map.set(k, base + map.size); return map.get(k); };
     const key = n => id(keys, n, 0), pool = p => /^slot\d$/.test(p) ? +p[4] : id(pools, p, 10), kind = t => { const i = id(kinds, t, 0); if (i > 29) no("too many kinds of creature"); return i; };
     let own = 0;                                                              // how many sheets are fighting from the start; the others come after them
@@ -103,7 +104,7 @@ const RustBridge = (() => {
       put(yes(T.cunning || T.aggressive), ...FLAGS.map(k => yes(T[k])), ...COUNTS.map(k => T[k] === true ? 1 : T[k] || 0), condMask(T.saveAdv || []), statMask(T.saveStatAdv || []), T.regen ? T.regen.n : 0, T.regen ? typeMask(T.regen.stop) : 0);
       for (const k of ["sneak", "martialAdv", "improvedSmite", "hitDie", "deflect"]) maybe(T[k], dice);
       maybe(T.divineStrike, dmg); maybe(T.retaliate, dmg); maybe(T.stoneEndurance, g => { dice(g[0]); put(g[1]); });
-      maybe(T.deathBurst, b => { put(b.radius); list(b.dmg, dmg); saving(Object.assign({}, b.save, { half: b.half })); maybe(b.status, x => status(x, s.name)); });
+      maybe(T.deathBurst, b => { put(b.radius, key("Death Burst")); list(b.dmg, dmg); saving(Object.assign({}, b.save, { half: b.half })); maybe(b.status, x => status(x, s.name)); });
       list(Object.keys(s.pools), k => put(pool(k), s.pools[k]));
       list(s.abilities, a => ability(s, a, used)); put(used.size); list(s.oas, a => put(s.abilities.indexOf(a)));
       for (const k in s.rx) if (!WHEN.includes(k)) no(s.name + " reacts to " + k);
@@ -112,7 +113,9 @@ const RustBridge = (() => {
     }
     /* Everyone who fights from the start, then every sheet they can bring in: 1 before each, 0 at the end. */
     function sides(l) { own = l[0].length + l[1].length; for (const side of l) { put(side.length); for (const s of side) sheet(s); } for (let i = 0; i < queue.length; i++) { put(1); sheet(...queue[i]); } put(0); }
-    return { out, put, dice, sides };
+    /* The words behind the numbers, for reading results back: abilities, areas and effects by key, and sheets by number. */
+    const names = l => ({ keys: [...keys.keys()], sheets: l.flat().concat([...extra.keys()]).map(s => s.name) });
+    return { out, put, dice, sides, names };
   }
   function encode(P) {
     try {
@@ -129,7 +132,7 @@ const RustBridge = (() => {
       }
       w.sides(P.sides);
       const bad = w.out.findIndex(v => typeof v !== "number" || !isFinite(v)); if (bad >= 0) no("a value that is not a number (" + w.out[bad] + " at " + bad + ")");
-      return { data: Float64Array.from(w.out) };
+      return { data: Float64Array.from(w.out), names: w.names(P.sides) };
     } catch (e) { if (e instanceof Refused) return { why: e.message }; throw e; }
   }
 
@@ -148,8 +151,41 @@ const RustBridge = (() => {
   const totals = f => [f.winner, f.rounds, ...f.units.flatMap(u => [u.hp, u.dead ? 1 : 0, u.down ? 1 : 0, u.S.downs, ...["dmg", "taken", "over", "resisted", "kills", "crits", "turns", "lost", "heal"].map(k => u.S[k])])];
   function hash(list, h) { h = h || 2166136261; for (const v of list) h = Math.imul(h ^ v, 16777619); return h >>> 0; }
 
+  /* Turns one fight's numbers back into what Engine.fight returns, starting at `at`. Only `slots`, `did` and `called` are left out: nothing outside the tests reads them. */
+  function decode(v, at, seed, names, who) {
+    const next = () => v[at++], winner = next(), rounds = next(), curve = [];
+    for (let k = next(); k > 0; k--) curve.push([next(), next()]);
+    const units = who.map(w => {
+      const hp = next(), down = !!next(), dead = !!next(), left = next(), S = { dmg: next(), assist: next(), prevented: next(), control: next(), heal: next(), taken: next(), over: next(), resisted: next(), types: {}, kills: next(), downs: next(), aoeCasts: next(), aoeHits: next(), turns: next(), lost: next(), crits: next(), by: {} };
+      for (let k = next(); k > 0; k--) { const t = TYPES[next()]; S.types[t] = next(); }
+      for (let k = next(); k > 0; k--) {
+        const kid = next(), sheet = next(), key = next(), touch = key >= 65536, called = names.sheets[sheet];
+        const a = touch ? "touching " + (kid < 0 ? w.name : called + " (summoned " + (kid - who.length + 1) + ")") : names.keys[key] || "Other", n = kid < 0 ? a : called + ": " + a, b = S.by[n] = S.by[n] || { uses: 0, dmg: 0, hits: 0 };
+        b.uses += next(); b.dmg += next(); b.hits += next();
+      }
+      return { team: w.team, name: w.name, id: w.id, hp, max: w.max, down, dead, fled: false, S, left, had: w.had };
+    });
+    return [{ seed, winner, rounds, curve, ask: null, units, log: null }, at];
+  }
+  let loaded = null;
+  /* A prepared setup the Rust engine can fight, or null when it has to stay in JavaScript.
+     fights(from, n) gives the same list as calling Engine.fight for each seed, or null if somebody has no room. */
+  function plan(rust, P) {
+    const e = encode(P); if (!e.data) return null;
+    const me = {}; let who; try { who = Engine.fight(Object.assign({}, P, { maxRounds: 0 }), 1).units; } catch (err) { return null; }   // no room: JavaScript says so in words
+    const load = () => loaded === me || (loaded = rust.load(e.data) ? me : null) === me;
+    if (!load()) return null;
+    me.fights = (from, n) => {
+      const v = load() && rust.batch(from, n); if (!v) return null;
+      const out = []; for (let i = 0, at = 0, f; i < n; i++) { [f, at] = decode(v, at, from + i, e.names, who); out.push(f); }
+      return out;
+    };
+    return me;
+  }
+
   /* The WebAssembly build. */
   function start(bytes) {
+    loaded = null;
     const x = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports, ints = (p, n) => new Int32Array(x.memory.buffer, p, n);
     return {
       load(data) { const at = x.room(data.length); new Float64Array(x.memory.buffer, at, data.length).set(data);   // room() first: it can move the memory
@@ -157,8 +193,11 @@ const RustBridge = (() => {
       /* Fights with seeds from..from+n-1 and returns the last one's totals. */
       fights(from, n) { const k = x.fights(from, n); return k ? Array.from(ints(x.totals(), k)) : null; },
       wins(t) { return x.wins(t); },
+      /* Everything about n fights, one after another, or null when one cannot be set up. Read it before the next call. */
+      batch(from, n) { const k = x.batch(from, n); return k ? new Float64Array(x.memory.buffer, x.report_at(), k) : null; },
       trace(seed) { const k = x.trace(seed); return k ? { trace: Array.from(ints(x.trace_at(), k)), totals: Array.from(ints(x.totals(), x.totals_len())) } : null; }
     };
   }
-  return { encode, trace, totals, hash, start, EVENTS };
-})();
+  return { encode, trace, totals, hash, start, plan, EVENTS };
+}
+const RustBridge = RustBridgeFactory(Engine);

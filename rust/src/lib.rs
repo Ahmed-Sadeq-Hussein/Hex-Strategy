@@ -1,5 +1,5 @@
 //! Hex Strategy's fight engine in Rust, stage 2: creatures and playable characters, with spells, healing, areas, reactions, summoning, beast shapes, legendary powers and creatures that think ahead.
-//! js/engine.js is the reference. `web/bridge.js` turns a prepared setup into numbers and refuses what this stage does not cover.
+//! js/engine.js is the reference. `js/rust-bridge.js` turns a prepared setup into numbers and refuses what this stage does not cover.
 
 mod act;
 pub mod fight;
@@ -17,13 +17,13 @@ impl Engine {
     pub fn new(data: &[f64]) -> Option<Engine> { let setup = Setup::read(data)?; let sight = Sight::new(&setup); Some(Engine { setup, sight }) }
     pub fn fight(&self, seed: u32, log: bool) -> Option<Outcome> { Fight::new(&self.setup, &self.sight, seed, log).run() }
 }
-/// The same fingerprint as `hash` in `web/bridge.js` (FNV-1a over whole numbers).
+/// The same fingerprint as `hash` in `js/rust-bridge.js` (FNV-1a over whole numbers).
 pub fn hash(list: &[i32], start: u32) -> u32 { list.iter().fold(start, |h, &v| (h ^ v as u32).wrapping_mul(16_777_619)) }
 pub const HASH_START: u32 = 2_166_136_261;
 
 /* ---- what the browser calls ---- */
 #[derive(Default)]
-struct Room { input: Vec<f64>, engine: Option<Engine>, totals: Vec<i32>, trace: Vec<i32>, wins: [i32; 3] }
+struct Room { input: Vec<f64>, engine: Option<Engine>, totals: Vec<i32>, trace: Vec<i32>, wins: [i32; 3], report: Vec<f64> }
 thread_local! { static ROOM: RefCell<Room> = RefCell::new(Room::default()); }
 
 /// Makes room for a setup of `n` numbers and returns where to write them.
@@ -46,6 +46,7 @@ fn play(from: u32, n: u32, log: bool) -> usize {
             let Some(o) = r.engine.as_ref().and_then(|e| e.fight(from.wrapping_add(k), log)) else { return 0 };
             r.wins[(o.winner + 1) as usize] += 1;
             r.totals = o.totals;
+            r.report = o.report;
             r.trace = o.trace;
         }
         if log { r.trace.len() } else { r.totals.len() }
@@ -60,3 +61,18 @@ pub extern "C" fn totals() -> *const i32 { ROOM.with(|r| r.borrow().totals.as_pt
 pub extern "C" fn totals_len() -> usize { ROOM.with(|r| r.borrow().totals.len()) }
 #[no_mangle]
 pub extern "C" fn trace_at() -> *const i32 { ROOM.with(|r| r.borrow().trace.as_ptr()) }
+/// Fights `n` times and keeps everything about each one. Returns how many numbers that is, or 0 if one cannot be set up.
+#[no_mangle]
+pub extern "C" fn batch(from: u32, n: u32) -> usize {
+    ROOM.with(|r| {
+        let r = &mut *r.borrow_mut();
+        r.report.clear();
+        for k in 0..n {
+            let Some(o) = r.engine.as_ref().and_then(|e| e.fight(from.wrapping_add(k), false)) else { return 0 };
+            r.report.extend(o.report);
+        }
+        r.report.len()
+    })
+}
+#[no_mangle]
+pub extern "C" fn report_at() -> *const f64 { ROOM.with(|r| r.borrow().report.as_ptr()) }

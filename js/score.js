@@ -1,28 +1,40 @@
 /* Runs many fights in Web Workers and turns the results into scores.
+   The Rust engine plays the fights it covers, the JavaScript one the rest. The same seed gives the same result in both.
    The danger score is defined in Score.danger, and the page prints the same formula. */
 const Runner = (() => {
-  const src = EngineFactory.toString() + `
-    const E = EngineFactory(); const cache = {};
-    onmessage = e => { const { id, key, raw, from, n } = e.data;
-      try { if (raw) cache[key] = raw.day ? E.prepareDay(raw) : E.prepare(raw); const P = cache[key], out = []; for (let i = 0; i < n; i++) out.push(P.fights ? E.day(P, from + i) : E.fight(P, from + i)); postMessage({ id, out }); }
+  const packed = typeof RUST_ENGINE === "string" && typeof RustBridgeFactory === "function" && typeof WebAssembly === "object" ? RUST_ENGINE : "";
+  const src = EngineFactory.toString() + (packed ? RustBridgeFactory.toString() : "function RustBridgeFactory() {}") + `
+    const E = EngineFactory(), B = RustBridgeFactory(E), cache = {}; let rust = null;
+    /* Anything unexpected in the Rust engine: JavaScript takes over for good. */
+    const attempt = f => { if (!rust) return null; try { return f(); } catch (err) { rust = null; return null; } };
+    onmessage = e => { const { id, key, raw, from, n, wasm } = e.data;
+      if (wasm) { try { rust = B.start(wasm); } catch (err) { rust = null; } return; }
+      try {
+        if (raw) { const P = raw.day ? E.prepareDay(raw) : E.prepare(raw); cache[key] = { P, R: P.fights ? null : attempt(() => B.plan(rust, P)) }; }
+        const { P, R } = cache[key]; let out = R && attempt(() => R.fights(from, n)); const byRust = out ? n : 0;
+        if (!out) { out = []; for (let i = 0; i < n; i++) out.push(P.fights ? E.day(P, from + i) : E.fight(P, from + i)); }
+        postMessage({ id, out, byRust }); }
       catch (err) { postMessage({ id, error: err.message }); } };`;
-  let url, idle = [], all = [], jobs = [], seq = 0, keys = 0, waiting = new Map();
+  let url, wasm, only = "", idle = [], all = [], jobs = [], seq = 0, keys = 0, waiting = new Map();
   const size = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1));
   function spawn() {
     url = url || URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
-    while (all.length < size) { const w = new Worker(url); w.seen = new Set(); w.onmessage = e => { const j = waiting.get(e.data.id); waiting.delete(e.data.id); idle.push(w); if (j) e.data.error ? j.no(new Error(e.data.error)) : j.yes(e.data.out); pump(); }; all.push(w); idle.push(w); }
+    if (packed && !wasm) wasm = Uint8Array.from(atob(packed), c => c.charCodeAt(0));
+    while (all.length < size) { const w = new Worker(url); w.seen = new Set(); if (wasm && only !== "js") w.postMessage({ wasm }); w.onmessage = e => { const j = waiting.get(e.data.id); waiting.delete(e.data.id); idle.push(w); if (j) e.data.error ? j.no(new Error(e.data.error)) : j.yes(e.data.out, e.data.byRust); pump(); }; all.push(w); idle.push(w); }
   }
   function pump() { while (idle.length && jobs.length) { const j = jobs.shift(), w = idle.pop(), first = !w.seen.has(j.key); w.seen.add(j.key); waiting.set(j.id, j); w.postMessage({ id: j.id, key: j.key, raw: first ? j.raw : null, from: j.from, n: j.n }); } }
   function run(raw, n, seed, onProgress) {
     spawn();
     const key = ++keys, chunk = (raw.plan || []).includes("ahead") ? 4 : Math.max(5, Math.min(25, Math.ceil(n / 12))), ps = [];
-    let done = 0;
-    for (let i = 0; i < n; i += chunk) { const c = Math.min(chunk, n - i); ps.push(new Promise((yes, no) => jobs.push({ id: ++seq, key, raw, from: seed + i, n: c, yes: o => { done += c; if (onProgress) onProgress(done / n); yes(o); }, no }))); }
+    let done = 0, rust = 0;
+    for (let i = 0; i < n; i += chunk) { const c = Math.min(chunk, n - i); ps.push(new Promise((yes, no) => jobs.push({ id: ++seq, key, raw, from: seed + i, n: c, yes: (o, r) => { done += c; rust += r; if (onProgress) onProgress(done / n); yes(o); }, no }))); }
     pump();
-    return Promise.all(ps).then(a => a.flat());
+    return Promise.all(ps).then(a => Object.assign(a.flat(), { rust }));                  // how many of them the Rust engine played
   }
   function stop() { all.forEach(w => w.terminate()); all = []; idle = []; jobs = []; waiting.clear(); }
-  return { run, stop };
+  /* "js" keeps everything in JavaScript, to compare the two. */
+  function use(k) { stop(); only = k; }
+  return { run, stop, use };
 })();
 
 const Score = (() => {
