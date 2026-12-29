@@ -170,7 +170,7 @@ impl<'a> Fight<'a> {
             self.pick_slot(u, k).map(|s| (k, s))
         });
         let Some((k, slot)) = pick else { return false };
-        let (ab, keep, blind) = (self.ab(u, k), self.keep, sh.blind);
+        let (ab, keep) = (self.ab(u, k), self.keep);
         let rate = |x: i32, y: i32| {
             let (mut far, mut seen, mut danger) = (999, false, 0.0);
             for &e in &f {
@@ -188,7 +188,7 @@ impl<'a> Fight<'a> {
             let g = ground[(y * self.w + x) as usize];
             if (x, y) == (ux, uy) || (g != 1 && g != 2) || !self.free(u, x, y) { continue; }
             let s = rate(x, y);
-            if s > bs && self.see(x, y, n, (ux, uy, n), blind) != 1 { bs = s; b = Some((x, y)); }
+            if s > bs && self.see_unit(x, y, n, u) != 1 { bs = s; b = Some((x, y)); }
         } }
         let Some((x, y)) = b else { return false };
         self.spend(u, ab, slot);
@@ -323,17 +323,18 @@ impl<'a> Fight<'a> {
         l
     }
     fn use_option(&mut self, u: usize, o: Opt) {
-        let ab = self.ab(u, o.ab);
-        self.carry_out(u, ab, o);
+        let (ab, sh) = (self.ab(u, o.ab), self.sh(u));
+        self.carry_out(u, sh, ab, o);
         if ab.spell.is_some() && self.on(u) { self.punish(u); }
     }
-    fn carry_out(&mut self, u: usize, ab: &'a Ability, o: Opt) {
+    /// `sh`: the sheet the ability is on. A creature beaten out of its shape on the way still finishes what it started.
+    fn carry_out(&mut self, u: usize, sh: &'a Sheet, ab: &'a Ability, o: Opt) {
         if o.p != self.here(u) && !self.walk(u, o.p) { return; }
         if !self.on(u) || self.has(u, cond::NO_ACT) || (o.t != NONE && !self.on(o.t)) { return; }
         self.spend(u, ab, o.slot);
         if ab.cost == Cost::Action && (ab.multi || ab.weapon) { self.u[u].struck = true; }
         if ab.slot > 0 { self.u[u].cast = true; }
-        if ab.multi { self.volley(u, ab, o.t); return; }
+        if ab.multi { self.volley(u, sh, ab, o.t); return; }
         let up = if o.slot > ab.slot { o.slot - ab.slot } else { 0 };
         let aura = ab.area.filter(|a| a.shape == Shape::Aura && o.cells.is_none()).map(|a| a.size);
         if ab.attack.is_none() || ab.spell.is_some() {
@@ -409,9 +410,8 @@ impl<'a> Fight<'a> {
         b
     }
     /// Several attacks in a row; each may pick a new target if the first is down.
-    fn volley(&mut self, u: usize, ab: &'a Ability, mut t: usize) {
+    fn volley(&mut self, u: usize, sh: &'a Sheet, ab: &'a Ability, mut t: usize) {
         let mut tally = vec![0; self.u.len()];
-        let sh = self.sh(u);                                                // whatever it turns into on the way, it finishes what it started
         let n = if self.mod_any(u, |m| m.one_attack) { 1 } else { ab.parts.len() };
         for &i in ab.parts.iter().take(n) {
             let mut p = &sh.abilities[i];

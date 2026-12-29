@@ -47,8 +47,9 @@ const Compare = (() => {
 
   function fixtures() {
     const P = pool(), Q = maps(), out = [];
-    for (let k = 0; k < 90; k++) {
-      const r = matchup(k * 3, P, Q); if (r.map.rows.length * r.map.rows[0].length > 1600 && k > 12) r.map = Q[0];
+    const odd = [2535, 3303, 3339];                                          // beaten out of shape on the way to an attack, and teleporting in fog
+    for (let k = 0; k < 90 + odd.length; k++) {
+      const r = matchup(k < 90 ? k * 3 : odd[k - 90], P, Q); if (r.map.rows.length * r.map.rows[0].length > 1600 && k > 12) r.map = Q[0];
       const p = ready(r), e = RustBridge.encode(p), L = [];
       for (let s = 1; s <= 3; s++) { const f = js(p, s); if (!f) continue; const t = RustBridge.trace(f); L.push("fight " + s + " " + t.length + " " + RustBridge.hash(RustBridge.totals(f), RustBridge.hash(t))); }
       if (L.length) out.push("name " + label(r), "setup " + Array.from(e.data).join(" "), ...L);
