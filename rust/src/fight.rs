@@ -28,6 +28,7 @@ pub(crate) const WIS: usize = 4;
 pub(crate) const BLUDGEONING: u8 = 0;
 pub(crate) const PIERCING_SLASHING_BLUDGEONING: u32 = 0b111;
 pub(crate) const FIRE: u8 = 5;
+pub(crate) const FORCE: u8 = 6;
 pub(crate) const RADIANT: u8 = 11;
 pub(crate) const NONMAGICAL: u32 = 1 << 13;
 pub(crate) const ANY_TYPE: u32 = 1 << 14;
@@ -39,7 +40,7 @@ pub(crate) const THROUGH: i32 = 9999;
 
 /// Event numbers, matching EVENTS in `web/bridge.js`.
 #[derive(Clone, Copy)]
-pub(crate) enum Ev { Round, Turn, Move, Hit, Miss, Dmg, Dead, Cond, Heal, Buff, Lost, Dash, End, Cast, Save, Down, Death, Conc, Zone, Blink }
+pub(crate) enum Ev { Round, Turn, Move, Hit, Miss, Dmg, Dead, Cond, Heal, Buff, Lost, Dash, End, Cast, Save, Down, Death, Conc, Zone, Blink, Form, Spawn, Gone }
 
 pub struct Rng { a: u32 }
 impl Rng {
@@ -75,6 +76,9 @@ pub(crate) fn hypot(a: f64, b: f64) -> f64 {
 /// The chance of an event with probability `p` given two tries (or needing both).
 pub(crate) fn twice(p: f64, edge: i32) -> f64 { if edge > 0 { 1.0 - (1.0 - p) * (1.0 - p) } else if edge < 0 { p * p } else { p } }
 
+/// Where the map keeps the ground for a body like this.
+fn slot_of(s: &Sheet) -> usize { slot(s.n, s.fly > 0) }
+
 /// Lines of sight already worked out for a map. Kept between fights.
 pub struct Sight { small: Vec<Cell<u8>>, big: Vec<Cell<(u32, u8)>> }
 impl Sight {
@@ -107,11 +111,22 @@ pub struct Stats { pub downs: i32, pub dmg: i32, pub taken: i32, pub over: i32, 
 pub(crate) struct Once { pub relentless: bool, pub luck: bool, pub surge: i32, pub stone: i32, pub indomitable: i32, pub second: i32 }
 
 pub(crate) struct Unit<'a> {
-    pub team: usize, pub x: i32, pub y: i32, pub n: i32, pub hp: i32, pub max: i32, pub temp: i32, pub ac_loss: i32, pub st: Vec<Status<'a>>, pub pools: [i32; 32], pub used: Vec<i32>, pub ready: Vec<bool>, pub react: i32, pub proof: Vec<(usize, u16)>,
+    pub team: usize, pub x: i32, pub y: i32, pub n: i32, pub hp: i32, pub max: i32, pub temp: i32, pub ac_loss: i32, pub st: Vec<Status<'a>>, pub pools: [i32; 32], pub used: Vec<i32>, pub react: i32, pub proof: Vec<(usize, u16)>,
     pub down: bool, pub dead: bool, pub ds: i32, pub df: i32, pub stable: bool, pub conc: Option<(i32, u16)>, pub stop_regen: bool, pub mv: i32, pub bon: bool, pub slip: bool, pub safe: bool, pub cast: bool, pub struck: bool, pub gave: bool, pub counter: bool,
-    pub hit_tick: i32, pub plan: Option<Plan>, pub once_tag: i32, pub burn: i32, pub moved: i32, pub readied: usize, pub asked: i32, pub far: bool, pub fought: bool, pub once: Once, pub stun_tag: i32, pub savage: i32, pub prowess: i32, pub hit_by: (usize, i32), pub init: f64, pub s: Stats,
+    pub hit_tick: i32, pub plan: Option<Plan>, pub once_tag: i32, pub burn: i32, pub moved: i32, pub readied: Option<&'a Ability>, pub asked: i32, pub far: bool, pub fought: bool, pub once: Once, pub stun_tag: i32, pub savage: i32, pub prowess: i32, pub hit_by: (usize, i32), pub init: f64, pub s: Stats,
+    /// Its sheet right now, and the body waiting underneath while it wears another shape.
+    pub sh: &'a Sheet, pub base: Option<Body<'a>>,
+    /// Legendary actions left, the ones already used since its last turn, and legendary resistances left.
+    pub leg: i32, pub leg_done: Vec<usize>, pub leg_res: i32,
+    /// For somebody called in during the fight: by whom, with which ability, held by which concentration, until which round.
+    pub summoner: usize, pub by: u16, pub from: i32, pub until: i32,
+    /// The round it has to sit out.
+    pub wait: i32,
+    /// Gone altogether, leaving no body; and a body that has been used already.
+    pub gone: bool, pub raised: bool,
     snap: [i32; 5], snap_keys: Vec<u16>,
 }
+pub(crate) struct Body<'a> { sh: &'a Sheet, hp: i32, max: i32, n: i32 }
 #[derive(Clone, Copy)]
 pub(crate) struct Spot { pub p: usize, pub s: f64, pub cov: u8, pub d: i32 }
 #[derive(Clone, Copy)]
@@ -120,13 +135,17 @@ pub(crate) struct Seen { pub x: i32, pub y: i32, pub n: i32, pub reach: i32, pub
 pub(crate) struct SaveBy { pub magic: bool, pub conds: u32, pub conc: bool, pub severe: bool, pub again: bool }
 /// How damage arrives: magical or not, by weapon or not (which matters for "nonmagical weapons"), and whether it was a critical hit.
 #[derive(Clone, Copy)]
-pub(crate) struct Blow { pub magical: bool, pub weapon: bool, pub crit: bool }
-pub(crate) const MAGIC: Blow = Blow { magical: true, weapon: false, crit: false };
+pub(crate) struct Blow { pub magical: bool, pub weapon: bool, pub crit: bool,
+    /// Already worked out: what a beast shape could not soak up.
+    pub raw: bool }
+pub(crate) const MAGIC: Blow = Blow { magical: true, weapon: false, crit: false, raw: false };
 
 pub struct Outcome { pub winner: i32, pub rounds: i32, pub totals: Vec<i32>, pub trace: Vec<i32> }
 
 pub struct Fight<'a> {
     pub(crate) m: &'a Setup, pub(crate) los: &'a Sight, pub(crate) r: Rng, pub(crate) w: i32, pub(crate) h: i32, pub(crate) u: Vec<Unit<'a>>, pub(crate) round: i32, pub(crate) tick: i32, pub(crate) cur: usize, pub(crate) sid: i32,
+    /// Who goes when, and whose turn it is. Nobody's during legendary actions.
+    pub(crate) order: Vec<usize>, pub(crate) acting: usize,
     /// Every area made so far, and the ones still there.
     pub(crate) z: Vec<Zone<'a>>, pub(crate) zones: Vec<usize>, fog: Option<Vec<bool>>, boons: bool, set_up: bool,
     pub(crate) occ: Vec<u8>, pub(crate) cost: Vec<i16>, pub(crate) prev: Vec<i32>, pub(crate) risk: Vec<f64>, pub(crate) near: Vec<u32>, pub(crate) hit: Vec<u32>, pub(crate) score: Vec<f64>, buckets: Vec<Vec<u16>>,
@@ -137,24 +156,28 @@ pub struct Fight<'a> {
 impl<'a> Fight<'a> {
     pub fn new(m: &'a Setup, los: &'a Sight, seed: u32, log: bool) -> Fight<'a> {
         let c = (m.w * m.h) as usize;
-        let u = m.sheets.iter().zip(&m.teams).map(|(s, &team)| {
-            let mut pools = [0; 32];
-            for &(k, n) in &s.pools { pools[k] = n; }
-            Unit {
-                team, x: -1, y: -1, n: s.n, hp: s.hp, max: s.hp, temp: s.temp, ac_loss: 0, st: vec![], pools, used: vec![0; s.used], ready: vec![true; s.abilities.len()], react: 1, proof: vec![],
-                down: false, dead: false, ds: 0, df: 0, stable: false, conc: None, stop_regen: false, mv: 0, bon: false, slip: false, safe: false, cast: false, struck: false, gave: false, counter: false,
-                hit_tick: -99, plan: if s.int > 4 { m.plans[team] } else { None }, once_tag: -1, burn: -1, moved: 0, readied: NONE, asked: -1, far: false, fought: false, once: Once::default(), stun_tag: -1, savage: -1, prowess: -1, hit_by: (NONE, -1), init: 0.0, s: Stats::default(), snap: [0; 5], snap_keys: vec![],
-            }
-        }).collect();
+        let u = m.sheets.iter().zip(&m.teams).map(|(s, &team)| Self::unit(m, s, team)).collect();
         Fight {
-            m, los, r: Rng::new(seed), w: m.w, h: m.h, u, round: 0, tick: 0, cur: NONE, sid: 0, z: vec![], zones: vec![], fog: None, boons: false, set_up: false,
+            m, los, r: Rng::new(seed), w: m.w, h: m.h, u, round: 0, tick: 0, cur: NONE, sid: 0, order: vec![], acting: NONE, z: vec![], zones: vec![], fog: None, boons: false, set_up: false,
             occ: vec![0; c], cost: vec![-1; c], prev: vec![-1; c], risk: vec![0.0; c], near: vec![0; c], hit: vec![0; c], score: vec![f64::NAN; c], buckets: vec![],
             reach: vec![], look_key: vec![], key_buf: vec![], spots: vec![], spot_at: vec![0; 4096], seen: vec![], seen_mates: vec![], seen_zones: vec![], keep: false, seen_plan: None, pull: vec![], log, trace: vec![],
         }
     }
 
+    fn unit(m: &'a Setup, s: &'a Sheet, team: usize) -> Unit<'a> {
+        let mut pools = [0; 32];
+        for &(k, n) in &s.pools { pools[k] = n; }
+        let used = s.abilities.iter().flat_map(|a| &a.forms).fold(s.used, |n, &k| n.max(m.sheets[k].used));
+        Unit {
+            team, x: -1, y: -1, n: s.n, hp: s.hp, max: s.hp, temp: s.temp, ac_loss: 0, st: vec![], pools, used: vec![0; used], react: 1, proof: vec![],
+            down: false, dead: false, ds: 0, df: 0, stable: false, conc: None, stop_regen: false, mv: 0, bon: false, slip: false, safe: false, cast: false, struck: false, gave: false, counter: false,
+            hit_tick: -99, plan: if s.int > 4 { m.plans[team] } else { None }, once_tag: -1, burn: -1, moved: 0, readied: None, asked: -1, far: false, fought: false, once: Once::default(), stun_tag: -1, savage: -1, prowess: -1, hit_by: (NONE, -1), init: 0.0, s: Stats::default(),
+            sh: s, base: None, leg: s.legendary, leg_done: vec![], leg_res: s.leg_res, summoner: NONE, by: 0, from: 0, until: 0, wait: -1, gone: false, raised: false, snap: [i32::MIN; 5], snap_keys: vec![],
+        }
+    }
+
     /* --- recording --- */
-    fn snap(&self, i: usize) -> [i32; 5] { let v = &self.u[i]; [v.x, v.y, v.hp.max(0), v.temp, if v.dead { 2 } else if v.down { 1 } else { 0 }] }
+    fn snap(&self, i: usize) -> [i32; 5] { let v = &self.u[i]; [v.x, v.y, v.hp.max(0), v.temp, if v.gone { 3 } else if v.dead { 2 } else if v.down { 1 } else { 0 }] }
     fn resnap(&mut self, i: usize) -> bool {
         let s = self.snap(i);
         let v = &mut self.u[i];
@@ -178,7 +201,7 @@ impl<'a> Fight<'a> {
     pub(crate) fn say_to(&mut self, k: Ev, u: usize, tg: usize) { self.ev(k, u, tg, 0, 0, &[]); }
 
     /* --- who is who --- */
-    pub(crate) fn sh(&self, i: usize) -> &'a Sheet { let m: &'a Setup = self.m; &m.sheets[i] }
+    pub(crate) fn sh(&self, i: usize) -> &'a Sheet { self.u[i].sh }
     pub(crate) fn ab(&self, i: usize, k: usize) -> &'a Ability { &self.sh(i).abilities[k] }
     pub(crate) fn on(&self, i: usize) -> bool { !self.u[i].dead && !self.u[i].down }
     pub(crate) fn has(&self, i: usize, c: u32) -> bool { self.u[i].st.iter().any(|s| s.def.conds & c != 0) }
@@ -202,7 +225,8 @@ impl<'a> Fight<'a> {
     pub(crate) fn ac(&self, i: usize) -> i32 { self.sh(i).ac - self.u[i].ac_loss + self.mod_sum(i, |m| m.ac) }
     /// A d20. Lucky creatures reroll a natural 1.
     pub(crate) fn d20(&mut self, u: usize) -> i32 { let d = self.r.die(20); if d == 1 && self.sh(u).lucky { self.r.die(20) } else { d } }
-    pub(crate) fn standing(&self, team: usize) -> bool { (0..self.u.len()).any(|v| self.u[v].team == team && self.on(v)) }
+    /// Called-in help does not keep a side in the fight on its own.
+    pub(crate) fn standing(&self, team: usize) -> bool { (0..self.u.len()).any(|v| self.u[v].team == team && self.u[v].summoner == NONE && self.on(v)) }
     pub(crate) fn over(&self) -> bool { !self.standing(0) || !self.standing(1) }
     pub(crate) fn here(&self, i: usize) -> usize { (self.u[i].y * self.w + self.u[i].x) as usize }
     pub(crate) fn xy(&self, p: usize) -> (i32, i32) { (p as i32 % self.w, p as i32 / self.w) }
@@ -268,15 +292,15 @@ impl<'a> Fight<'a> {
     /// What anyone standing there would see of `v`.
     pub(crate) fn see_unit(&self, x: i32, y: i32, n: i32, v: usize) -> u8 { self.see(x, y, n, self.body(v), 0) }
     pub(crate) fn sees(&self, a: usize, b: usize) -> u8 { let p = &self.u[a]; self.see(p.x, p.y, p.n, self.body(b), self.sh(a).blind) }
-    pub(crate) fn fits(&self, i: usize, x: i32, y: i32) -> bool {
-        let n = self.u[i].n;
+    pub(crate) fn fits(&self, i: usize, x: i32, y: i32) -> bool { self.fits_as(i, self.u[i].n, x, y) }
+    fn fits_as(&self, i: usize, n: i32, x: i32, y: i32) -> bool {
         if x < 0 || y < 0 || x + n > self.w || y + n > self.h { return false; }
         let fly = self.sh(i).fly > 0;
         for a in 0..n { for b in 0..n { let g = self.m.ground[((y + a) * self.w + x + b) as usize]; if g == 1 || (g == 5 && !fly) { return false; } } }
         true
     }
-    pub(crate) fn free(&self, i: usize, x: i32, y: i32) -> bool {
-        let n = self.u[i].n;
+    pub(crate) fn free(&self, i: usize, x: i32, y: i32) -> bool { self.free_as(i, self.u[i].n, x, y) }
+    fn free_as(&self, i: usize, n: i32, x: i32, y: i32) -> bool {
         !self.u.iter().enumerate().any(|(j, v)| j != i && !v.dead && !v.down && v.x >= 0 && x < v.x + v.n && v.x < x + n && y < v.y + v.n && v.y < y + n)
     }
 
@@ -440,12 +464,13 @@ impl<'a> Fight<'a> {
     }
     /// A concentration spell that holds nobody any more is not worth holding.
     pub(crate) fn end_conc(&mut self, u: usize, id: i32) {
-        if id != 0 && self.u[u].conc.map_or(false, |c| c.0 == id) && !self.u.iter().any(|v| v.st.iter().any(|s| s.conc == id)) && !self.zones.iter().any(|&z| self.z[z].conc == id) { self.u[u].conc = None; }
+        if id != 0 && self.u[u].conc.map_or(false, |c| c.0 == id) && !self.u.iter().any(|v| v.st.iter().any(|s| s.conc == id) || (v.from == id && !v.dead)) && !self.zones.iter().any(|&z| self.z[z].conc == id) { self.u[u].conc = None; }
     }
     pub(crate) fn drop_conc(&mut self, u: usize) {
         let Some((id, _)) = self.u[u].conc.take() else { return };
         for v in &mut self.u { v.st.retain(|s| s.conc != id); }
         for k in (0..self.zones.len()).rev() { if k < self.zones.len() && self.z[self.zones[k]].conc == id { self.drop_zone(k); } }
+        for v in 0..self.u.len() { if self.u[v].from == id && !self.u[v].dead { self.vanish(v); } }
         self.say(Ev::Conc, u);
     }
 
@@ -462,16 +487,16 @@ impl<'a> Fight<'a> {
         let sh = self.sh(t);
         let less;
         let mut parts = parts;
-        if src != NONE && !sh.rx(When::Brace).is_empty() { if let Some(p) = self.braced(t, parts) { less = p; parts = &less; } }
+        if src != NONE && !b.raw && !sh.rx(When::Brace).is_empty() { if let Some(p) = self.braced(t, parts) { less = p; parts = &less; } }
         let foe = src != NONE && self.u[src].team != self.u[t].team;
-        let (mut total, mut radiant) = (0, false);
+        let (mut total, mut radiant, mut first) = (0, false, None);
         for &(amt, ty) in parts {
-            let f = self.factor(t, ty, b.magical, b.weapon);
+            let f = if b.raw { 1.0 } else { self.factor(t, ty, b.magical, b.weapon) };
             let v = (amt.max(0) as f64 * f).floor() as i32;
             // Protection somebody cast on the target is credited to them instead.
             if f < 1.0 && src != NONE && !(f == 0.5 && sh.res >> ty & 1 == 0 && self.mod_any(t, |m| m.resist != 0)) { self.u[src].s.resisted += amt - v; }
             total += v;
-            if v > 0 { if sh.regen > 0 && sh.regen_stop >> ty & 1 == 1 { self.u[t].stop_regen = true; } if ty == RADIANT { radiant = true; } }
+            if v > 0 { first = first.or(Some(ty)); if sh.regen > 0 && sh.regen_stop >> ty & 1 == 1 { self.u[t].stop_regen = true; } if ty == RADIANT { radiant = true; } }
         }
         if self.u[t].down { // hitting someone who is dying
             if total > 0 { self.u[t].df += if b.crit { 2 } else { 1 }; if self.u[t].df >= 3 { self.die(t); } }
@@ -479,6 +504,16 @@ impl<'a> Fight<'a> {
         }
         let soak = self.u[t].temp.min(total);
         self.u[t].temp -= soak;
+        if self.u[t].base.is_some() { // a borrowed body takes it first
+            let x = total - soak;
+            let took = self.u[t].hp.min(x);
+            self.u[t].hp -= took;
+            if foe { self.u[t].hit_tick = self.tick; self.u[src].s.dmg += took + soak; }
+            self.ev(Ev::Dmg, t, NONE, total, 0, &[]);
+            if self.u[t].hp <= 0 { self.unform(t); self.say(Ev::Form, t); if x > took { self.hurt(src, t, &[(x - took, first.unwrap_or(FORCE))], Blow { raw: true, ..b }); } }
+            if self.u[t].conc.is_some() && total > 0 && self.on(t) && !self.save(t, CON, 10.max(total / 2), SaveBy { conc: true, ..SaveBy::default() }) { self.drop_conc(t); }
+            return took;
+        }
         let eff = self.u[t].hp.min(total - soak);
         self.u[t].hp -= total - soak;
         self.u[t].s.taken += eff;
@@ -506,6 +541,102 @@ impl<'a> Fight<'a> {
         if self.u[t].conc.is_some() && total > 0 && !self.save(t, CON, 10.max(total / 2), SaveBy { conc: true, ..SaveBy::default() }) { self.drop_conc(t); }
         eff
     }
+    /* --- changing shape: a second body with its own hit points. Damage past them carries over. --- */
+    /// The nearest place where a body of size `n` fits.
+    pub(crate) fn room(&self, u: usize, n: i32) -> Option<(i32, i32)> {
+        let (x, y) = (self.u[u].x, self.u[u].y);
+        for r in 0..3i32 { for dy in -r..=r { for dx in -r..=r {
+            if dx.abs().max(dy.abs()) == r && self.fits_as(u, n, x + dx, y + dy) && self.free_as(u, n, x + dx, y + dy) { return Some((x + dx, y + dy)); }
+        } } }
+        None
+    }
+    pub(crate) fn become_form(&mut self, u: usize, k: usize) {
+        let m: &'a Setup = self.m;
+        let f = &m.sheets[k];
+        let Some((x, y)) = self.room(u, f.n) else { return };
+        let v = &mut self.u[u];
+        let quicker = (f.speed.max(f.fly) - v.sh.speed.max(v.sh.fly)).div_euclid(5);
+        v.base = Some(Body { sh: v.sh, hp: v.hp, max: v.max, n: v.n });
+        v.sh = f; v.hp = f.hp; v.max = f.hp; v.n = f.n; v.x = x; v.y = y;
+        self.look_key.clear();
+        self.u[u].mv = 0.max(self.speed(u).min(self.u[u].mv + quicker));
+        self.say(Ev::Form, u);
+        self.enter(u);
+    }
+    fn unform(&mut self, u: usize) {
+        let v = &mut self.u[u];
+        let Some(b) = v.base.take() else { return };
+        v.sh = b.sh; v.hp = b.hp; v.max = b.max; v.n = b.n;
+        self.look_key.clear();
+    }
+
+    /* --- summoning --- */
+    fn vanish(&mut self, v: usize) {
+        { let q = &mut self.u[v]; q.dead = true; q.gone = true; q.down = false; q.hp = 0; q.st.clear(); }
+        self.drop_conc(v);
+        for w in &mut self.u { w.st.retain(|q| !(q.src == v && (q.def.bound || q.def.conds & (cond::CHARMED | cond::GRAPPLED) != 0))); }
+        self.say(Ev::Gone, v);
+    }
+    /// The dead body a "raise the dead" ability would use, if there is one close by.
+    fn body_for(&self, u: usize, s: &Summon, kinds: u32) -> Option<usize> {
+        (0..self.u.len()).find(|&v| { let q = &self.u[v]; q.dead && !q.gone && !q.raised && kinds >> q.sh.kind & 1 == 1 && self.ud(u, v) <= s.range + self.u[u].mv * 5 })
+    }
+    /// Which of the offered groups helps most right now: enough bodies to matter, tough enough to last. Its sheet, how many, and what that is worth.
+    pub(crate) fn pick_summon(&self, u: usize, ab: &Ability, slot: i32) -> Option<(usize, i32, f64)> {
+        let s = ab.summon.as_ref()?;
+        let room = 30 - self.u.iter().filter(|v| v.team == self.u[u].team && !v.dead).count() as i32;
+        let turns = 0.6f64.max(self.est() - 0.4);
+        if s.max > 0 && self.u.iter().filter(|v| v.summoner == u && v.by == ab.key && !v.dead).count() as i32 >= s.max { return None; }
+        if let Some(k) = s.corpse { self.body_for(u, s, k)?; }
+        let mut b: Option<(usize, i32, f64)> = None;
+        for &(k, count, need) in &s.list {
+            let n = count.min(room);
+            if slot < need || n < 1 { continue; }
+            let sh = &self.m.sheets[k];
+            let v = n as f64 * (sh.threat * turns * 0.75 + sh.hp.min(60) as f64 * 0.12);
+            if b.map_or(true, |b| v > b.2) { b = Some((k, n, v)); }
+        }
+        b
+    }
+    pub(crate) fn summon(&mut self, u: usize, ab: &Ability, slot: i32, conc: i32) {
+        let (Some(s), Some((k, count, _))) = (&ab.summon, self.pick_summon(u, ab, slot)) else { return };
+        let (m, foes) = (self.m, self.foes(u));
+        let body = s.corpse.and_then(|k| self.body_for(u, s, k));
+        if let Some(b) = body { self.u[b].raised = true; }
+        let (sh, un) = (&m.sheets[k], self.u[u].n);
+        for made in 0..count as usize {
+            let kid = self.u.len();
+            self.u.push(Self::unit(m, sh, self.u[u].team));
+            let ground = m.terrain[slot_of(sh)].as_ref().unwrap();
+            let ((cx, cy, _), (ux, uy, _)) = (self.body(body.unwrap_or(u)), self.body(u));
+            let r = self.w.max(self.h).min((if body.is_some() { 10 } else { s.range } + 4) / 5 + 1);
+            let (mut at, mut bs) = (None, 1e9);
+            for y in 0.max(cy - r)..=(self.h - 1).min(cy + r) { for x in 0.max(cx - r)..=(self.w - 1).min(cx + r) {
+                let g = ground[(y * self.w + x) as usize];
+                let d = Self::dist(x, y, sh.n, ux, uy, un);
+                if (g != 1 && g != 2) || !self.free(kid, x, y) || (body.is_none() && d > s.range) { continue; }
+                let v = match body {
+                    Some(b) => self.from(x, y, sh.n, b) as f64,
+                    None => { let near = foes.iter().fold(99, |n, &e| n.min(self.from(x, y, sh.n, e))); (near - if sh.ranged { 30 } else { 5 }).abs() as f64 + d as f64 * 0.1 }
+                };
+                if v < bs && self.see_unit(x, y, sh.n, u) != 1 { bs = v; at = Some((x, y)); }
+            } }
+            let Some((x, y)) = at else { self.u.pop(); break };
+            for z in &mut self.z { z.hit.push(-1); }
+            let until = self.round + s.rounds;
+            { let v = &mut self.u[kid]; v.x = x; v.y = y; v.summoner = u; v.by = ab.key; v.from = conc; v.until = until; }
+            for d in &sh.always { self.add_status(kid, kid, d, 0, None, 0); }
+            for d in &sh.innate { self.innate(kid, d); self.rezone(); }
+            // It acts right after whoever called it, or at the end of the round when called on someone else's turn.
+            if u == self.acting { let i = self.order.iter().position(|&q| q == u).unwrap_or(0); self.order.insert(i + 1 + made, kid); } else { self.order.push(kid); self.u[kid].wait = self.round; }
+            self.say(Ev::Spawn, kid);
+        }
+    }
+    /// An area that is always around this creature.
+    fn innate(&mut self, i: usize, d: &'a ZoneDef) {
+        self.zones.push(self.z.len());
+        self.z.push(Zone { def: d, up: None, src: i, left: 999, hit: vec![-1; self.u.len()], conc: 0, cells: None, c: -1, area: None, pool: d.pool, innate: true, memo: vec![] });
+    }
     fn fall(&mut self, t: usize) {
         let v = &mut self.u[t];
         v.down = true; v.ds = 0; v.df = 0; v.s.downs += 1;
@@ -514,8 +645,11 @@ impl<'a> Fight<'a> {
         self.say(Ev::Down, t);
     }
     pub(crate) fn die(&mut self, t: usize) {
+        self.unform(t);
         let v = &mut self.u[t];
         v.dead = true; v.down = false; v.hp = 0;
+        let (from, who) = (v.from, v.summoner);
+        if from != 0 { self.end_conc(who, from); }
         self.drop_conc(t);
         for k in (0..self.zones.len()).rev() { if k < self.zones.len() && self.z[self.zones[k]].src == t && self.z[self.zones[k]].def.follow { self.drop_zone(k); } }
         for v in 0..self.u.len() { self.remove_where(v, |_, s| s.src == t && s.def.conds & cond::GRAPPLED != 0); }
@@ -582,9 +716,12 @@ impl<'a> Fight<'a> {
     }
     /// Second tries for a save that matters.
     fn big_fail(&mut self, t: usize, stat: usize, dc: i32, o: SaveBy) -> bool {
-        if !o.severe || o.again { return false; }
-        if self.u[t].once.indomitable < self.sh(t).indomitable { self.u[t].once.indomitable += 1; return self.save(t, stat, dc, SaveBy { again: true, ..o }); }
-        if self.second(t) { return self.save(t, stat, dc, SaveBy { again: true, ..o }); }
+        if !o.severe { return false; }
+        if !o.again {
+            if self.u[t].once.indomitable < self.sh(t).indomitable { self.u[t].once.indomitable += 1; return self.save(t, stat, dc, SaveBy { again: true, ..o }); }
+            if self.second(t) { return self.save(t, stat, dc, SaveBy { again: true, ..o }); }
+        }
+        if self.u[t].leg_res > 0 { self.u[t].leg_res -= 1; return true; }      // legendary resistance
         false
     }
     pub(crate) fn second(&mut self, u: usize) -> bool { if self.u[u].once.second < self.sh(u).second { self.u[u].once.second += 1; true } else { false } }
@@ -594,7 +731,7 @@ impl<'a> Fight<'a> {
         self.tick += 1;
         self.cur = u;
         let sh = self.sh(u);
-        { let v = &mut self.u[u]; v.cast = false; v.moved = 0; v.struck = false; v.bon = false; v.slip = false; v.readied = NONE; v.safe = sh.flyby; }
+        { let v = &mut self.u[u]; v.cast = false; v.moved = 0; v.struck = false; v.bon = false; v.slip = false; v.readied = None; v.safe = sh.flyby; v.leg = sh.legendary; v.leg_done.clear(); }
         // Effects that last until this creature's turn comes round.
         for v in 0..self.u.len() {
             let ids: Vec<i32> = self.u[v].st.iter().filter(|s| s.src == u && s.def.until == Until::SrcStart && s.born != self.tick).map(|s| s.id).collect();
@@ -624,7 +761,7 @@ impl<'a> Fight<'a> {
         }
         self.u[u].react = if self.mod_any(u, |m| m.no_react) { 0 } else { 1 + sh.extra_react };
         self.say(Ev::Turn, u);
-        for (i, a) in sh.abilities.iter().enumerate() { if let Limit::Recharge(k) = a.limit { if !self.u[u].ready[i] && self.r.die(6) >= k { self.u[u].ready[i] = true; } } }
+        for a in &sh.abilities { if let Limit::Recharge(i, k) = a.limit { if self.u[u].used[i] != 0 && self.r.die(6) >= k { self.u[u].used[i] = 0; } } }
         if sh.survivor > 0 && self.u[u].hp * 2 <= self.u[u].max { self.heal(u, u, sh.survivor); }
         if sh.regen > 0 { if !self.u[u].stop_regen { self.heal(u, u, sh.regen); } self.u[u].stop_regen = false; }
         self.remove_where(u, |me, s| (s.def.bound || s.def.conds & cond::GRAPPLED != 0) && (!me.can_act(s.src) || me.ud(u, s.src) > me.sh(s.src).reach.max(5)));
@@ -634,7 +771,7 @@ impl<'a> Fight<'a> {
                 if s.def.temp_turn != 0 { let v = &mut self.u[u]; v.temp = v.temp.max(s.def.temp_turn); }
             }
         }
-        if sh.fly == 0 && self.on(u) && self.m.ground[self.here(u)] == 4 { self.enter(u); }
+        if self.sh(u).fly == 0 && self.on(u) && self.m.ground[self.here(u)] == 4 { self.enter(u); }
         for z in self.zones.clone() { if self.on(u) && self.bites(z) && !self.z[z].def.step && self.zone_hits(z, u) && self.z[z].hit[u] != self.tick && self.zone_on(z, u) { self.zone_bite(z, u); } }
         self.on(u)
     }
@@ -714,13 +851,22 @@ impl<'a> Fight<'a> {
         }
         true
     }
+    fn one_turn(&mut self, u: usize) {
+        if self.u[u].dead || self.u[u].stable || self.u[u].wait == self.round { return; }
+        self.acting = u;
+        let (who, from) = (self.u[u].summoner, self.u[u].from);
+        if who != NONE && self.round > self.u[u].until { self.vanish(u); if from != 0 { self.end_conc(who, from); } return; }
+        if self.start_turn(u) && !self.over() { self.take_turn(u); if self.on(u) { self.end_turn(u); } }
+        self.legends(u);
+        for v in &mut self.u { if v.stable && !v.down { v.stable = false; } }
+    }
     /// Plays the whole fight. `None` when the map has no room for everybody.
     pub fn run(mut self) -> Option<Outcome> {
         if !self.deploy() { return None; }
         for i in 0..self.u.len() {
             let sh = self.sh(i);
             for d in &sh.always { self.add_status(i, i, d, 0, None, 0); }
-            for d in &sh.innate { let n = self.u.len(); self.zones.push(self.z.len()); self.z.push(Zone { def: d, up: None, src: i, left: 999, hit: vec![-1; n], conc: 0, cells: None, c: -1, area: None, pool: d.pool, innate: true, memo: vec![] }); }
+            for d in &sh.innate { self.innate(i, d); }
             let mut d = self.r.die(20);
             if sh.init_adv > 0 { d = d.max(self.r.die(20)); }
             self.u[i].init = (d + sh.dex_mod + sh.init) as f64 + self.r.next() * 0.5;
@@ -729,6 +875,7 @@ impl<'a> Fight<'a> {
         if !self.zones.is_empty() { self.rezone(); }
         let mut order: Vec<usize> = (0..self.u.len()).collect();
         order.sort_by(|&a, &b| self.u[b].init.partial_cmp(&self.u[a].init).unwrap());
+        self.order = order;
         if self.log { for i in 0..self.u.len() { self.resnap(i); } }
         while self.round < self.m.max_rounds && !self.over() {
             self.round += 1;
@@ -738,17 +885,19 @@ impl<'a> Fight<'a> {
                 let Some(&z) = self.zones.get(k) else { continue };
                 if self.u[self.z[z].src].dead && !self.z[z].def.follow { self.z[z].left -= 1; if self.z[z].left <= 0 { self.drop_zone(k); } }
             }
-            for &u in &order {
-                if self.over() { break; }
-                if self.u[u].dead || self.u[u].stable { continue; }
-                if self.start_turn(u) && !self.over() { self.take_turn(u); if self.on(u) { self.end_turn(u); } }
-                for v in &mut self.u { if v.stable && !v.down { v.stable = false; } }
-            }
+            let mut i = 0;
+            while i < self.order.len() && !self.over() { self.one_turn(self.order[i]); i += 1; }  // the list can grow on the way
         }
+        for u in 0..self.u.len() { if self.u[u].base.is_some() { self.unform(u); if self.u[u].dead { self.u[u].hp = 0; } } }
         let winner = match (self.standing(0), self.standing(1)) { (true, false) => 0, (false, true) => 1, _ => -1 };
         self.say(Ev::End, NONE);
+        // What called-in creatures did counts for whoever called them.
+        for i in 0..self.u.len() {
+            let (w, k) = (self.u[i].summoner, self.u[i].s);
+            if w != NONE { let s = &mut self.u[w].s; s.dmg += k.dmg; s.heal += k.heal; s.kills += k.kills; s.over += k.over; s.resisted += k.resisted; }
+        }
         let mut totals = vec![winner, self.round];
-        for v in &self.u { let s = &v.s; totals.extend([v.hp.max(0), v.dead as i32, v.down as i32, s.downs, s.dmg, s.taken, s.over, s.resisted, s.kills, s.crits, s.turns, s.lost, s.heal]); }
+        for v in self.u.iter().filter(|v| v.summoner == NONE) { let s = &v.s; totals.extend([v.hp.max(0), v.dead as i32, v.down as i32, s.downs, s.dmg, s.taken, s.over, s.resisted, s.kills, s.crits, s.turns, s.lost, s.heal]); }
         Some(Outcome { winner, rounds: self.round, totals, trace: self.trace })
     }
 }

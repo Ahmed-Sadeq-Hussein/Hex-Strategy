@@ -16,7 +16,7 @@ impl<'a> Fight<'a> {
         let path = self.path_to(target);
         let steps: Vec<i32> = path.iter().map(|&p| self.cost[p as usize] as i32).collect();
         let team = self.u[u].team;
-        let watch: Vec<usize> = (0..self.u.len()).filter(|&e| self.u[e].team != team && (self.u[e].readied != NONE || !self.sh(e).rx(When::Enter).is_empty())).collect();
+        let watch: Vec<usize> = (0..self.u.len()).filter(|&e| self.u[e].team != team && (self.u[e].readied.is_some() || !self.sh(e).rx(When::Enter).is_empty())).collect();
         let mut done = 0;
         for i in 1..path.len() {
             let (x, y) = self.xy(path[i] as usize);
@@ -31,7 +31,7 @@ impl<'a> Fight<'a> {
                     let w = es.oas.iter().copied().find(|&a| es.abilities[a].range >= gap).unwrap_or(es.oas[0]);
                     self.u[e].react -= 1;
                     let landed = self.strike(e, u, &es.abilities[w], 0, false);
-                    if landed && es.pin && self.on(u) { self.u[u].mv = 0; self.say(Ev::Cond, u); self.settle(u); return false; }
+                    if landed && self.sh(e).pin && self.on(u) { self.u[u].mv = 0; self.say(Ev::Cond, u); self.settle(u); return false; }
                     if !self.on(u) || self.has(u, cond::NO_MOVE) { self.settle(u); return false; }
                 }
             }
@@ -50,18 +50,19 @@ impl<'a> Fight<'a> {
         for (&e, &before) in watch.iter().zip(was) {
             if !self.on(u) || !self.can_react(e) { continue; }
             let (d, s, readied) = (self.ud(e, u), self.sh(e), self.u[e].readied);
-            let waiting = readied != NONE && self.u[e].asked != self.tick && d <= s.abilities[readied].range && self.sees(e, u) != 1;
-            let k = if waiting { readied } else {
+            let held = readied.filter(|a| self.u[e].asked != self.tick && d <= a.range && self.sees(e, u) != 1);
+            let waiting = held.is_some();
+            let ab = if let Some(a) = held { a } else {
                 let Some(w) = s.oa() else { continue };
                 if s.rx(When::Enter).is_empty() || before <= s.reach || d > s.reach || self.sees(e, u) == 1 || self.ready(e, When::Enter).is_none() { continue; }
-                w
+                &s.abilities[w]
             };
             if self.has(u, cond::INVISIBLE) && s.blind == 0 { continue; }
             if *done != i { self.ev(Ev::Move, u, NONE, 0, 0, &path[*done..=i]); *done = i; }
             self.u[e].react -= 1;
-            if waiting { self.u[e].asked = self.tick; self.u[e].readied = NONE; }
+            if waiting { self.u[e].asked = self.tick; self.u[e].readied = None; }
             self.say(Ev::Buff, e);
-            self.strike(e, u, &s.abilities[k], 0, true);
+            self.strike(e, u, ab, 0, true);
         }
         !self.on(u) || self.has(u, cond::NO_MOVE)
     }
@@ -156,14 +157,15 @@ impl<'a> Fight<'a> {
         }
     }
     /// A teleport: to get out of trouble, or to reach an enemy it could not walk to.
-    fn blink(&mut self, u: usize, act: bool, stuck: bool) -> bool {
+    /// `leg`: as a legendary action.
+    fn blink(&mut self, u: usize, act: bool, stuck: bool, leg: bool) -> bool {
         let (f, sh, n) = (self.foes(u), self.sh(u), self.u[u].n);
         let near = f.iter().any(|&e| self.can_act(e) && self.sh(e).reach > 0 && self.ud(e, u) <= self.sh(e).reach);
         let away = self.keep && near;
         if !away && !stuck && !(near && self.has(u, cond::NO_MOVE)) { return false; }
         let (hp, max) = (self.u[u].hp as f64, self.u[u].max as f64);
         let pick = sh.abilities.iter().enumerate().find_map(|(k, a)| {
-            let time = match a.cost { Cost::Bonus => self.u[u].bon, Cost::Action => act && (stuck || (away && hp < max * 0.35 && self.u[u].plan.is_some())), _ => false };
+            let time = if leg { a.cost == Cost::Legendary && a.legend <= self.u[u].leg && !(a.once_round && self.u[u].leg_done.contains(&k)) } else { match a.cost { Cost::Bonus => self.u[u].bon, Cost::Action => act && (stuck || (away && hp < max * 0.35 && self.u[u].plan.is_some())), _ => false } };
             if a.teleport == 0 || !time || (a.slot > 0 && (self.u[u].cast || (act && hp > max * 0.5))) { return None; }
             self.pick_slot(u, k).map(|s| (k, s))
         });
@@ -189,9 +191,9 @@ impl<'a> Fight<'a> {
             if s > bs && self.see(x, y, n, (ux, uy, n), blind) != 1 { bs = s; b = Some((x, y)); }
         } }
         let Some((x, y)) = b else { return false };
-        self.spend(u, k, slot);
+        self.spend(u, ab, slot);
         if ab.slot > 0 { self.u[u].cast = true; }
-        if ab.cost == Cost::Bonus { self.u[u].bon = false; } else { self.u[u].gave = true; }
+        if leg { self.u[u].leg -= ab.legend; } else if ab.cost == Cost::Bonus { self.u[u].bon = false; } else { self.u[u].gave = true; }
         self.say(Ev::Cast, u);
         if self.counter(u, ab, if slot > 0 { slot } else { ab.spell.unwrap_or(0) }) { return true; }
         if let Some((radius, dmg)) = &ab.leave {
@@ -328,7 +330,7 @@ impl<'a> Fight<'a> {
     fn carry_out(&mut self, u: usize, ab: &'a Ability, o: Opt) {
         if o.p != self.here(u) && !self.walk(u, o.p) { return; }
         if !self.on(u) || self.has(u, cond::NO_ACT) || (o.t != NONE && !self.on(o.t)) { return; }
-        self.spend(u, o.ab, o.slot);
+        self.spend(u, ab, o.slot);
         if ab.cost == Cost::Action && (ab.multi || ab.weapon) { self.u[u].struck = true; }
         if ab.slot > 0 { self.u[u].cast = true; }
         if ab.multi { self.volley(u, ab, o.t); return; }
@@ -342,6 +344,8 @@ impl<'a> Fight<'a> {
         let mut conc = 0;
         if ab.conc { self.drop_conc(u); self.sid += 1; conc = self.sid; self.u[u].conc = Some((conc, ab.key)); }
         if let Some(g) = &ab.grants { self.add_status(u, u, g, conc, None, 0); }
+        if o.form != NONE { self.become_form(u, o.form); return; }
+        if ab.summon.is_some() { self.summon(u, ab, if o.slot > 0 { o.slot } else { ab.slot }, conc); self.end_conc(u, conc); return; }
         if ab.side != Side::Foe {
             for t in o.ts {
                 if let Some(q) = ab.heal { let mut n = self.r.roll(q, false); if let Some(e) = ab.up_heal { n += self.r.rolls(e, up); } self.heal(u, t, n); }
@@ -407,14 +411,15 @@ impl<'a> Fight<'a> {
     /// Several attacks in a row; each may pick a new target if the first is down.
     fn volley(&mut self, u: usize, ab: &'a Ability, mut t: usize) {
         let mut tally = vec![0; self.u.len()];
+        let sh = self.sh(u);                                                // whatever it turns into on the way, it finishes what it started
         let n = if self.mod_any(u, |m| m.one_attack) { 1 } else { ab.parts.len() };
         for &i in ab.parts.iter().take(n) {
-            let mut p = self.ab(u, i);
+            let mut p = &sh.abilities[i];
             if !self.on(u) || self.has(u, cond::NO_ACT) { return; }
             if t == NONE || !self.on(t) || self.ud(u, t) > self.range_of(u, p) || self.sees(u, t) == 1 {
                 self.look(u);
                 let mut b = self.hunt(u, p);
-                if let (None, Some(k)) = (b, ab.alt) { p = self.ab(u, k); b = self.hunt(u, p); } // nobody left in reach: throw or shoot instead
+                if let (None, Some(k)) = (b, ab.alt) { p = &sh.abilities[k]; b = self.hunt(u, p); } // nobody left in reach: throw or shoot instead
                 let Some((e, at)) = b else { continue };
                 if !self.walk(u, at) { return; }
                 t = e;
@@ -435,32 +440,32 @@ impl<'a> Fight<'a> {
 
     /* --- turns --- */
     /// Nobody can be reached this turn, but they are coming anyway: which weapon to wait with.
-    fn wait_for(&self, u: usize) -> Option<usize> {
+    fn wait_for(&self, u: usize) -> Option<&'a Ability> {
         let b = self.u[u].plan?;
         if b.rush || !self.can_react(u) { return None; }
         let sh = self.sh(u);
-        let mut top: Option<usize> = None;
-        for (i, a) in sh.abilities.iter().enumerate() {
-            if !a.can_ready() || top.map_or(false, |t| a.avg <= sh.abilities[t].avg) { continue; }
+        let mut top: Option<&'a Ability> = None;
+        for a in &sh.abilities {
+            if !a.can_ready() || top.map_or(false, |t| a.avg <= t.avg) { continue; }
             let any = (0..self.u.len()).any(|e| {
                 if !self.is_foe(u, e) || !self.can_act(e) { return false; }
                 let (d, s) = (self.ud(u, e), self.sh(e));
                 (s.reach > 0 && !s.ranged && !self.has(e, cond::NO_MOVE) && d > a.range && d - self.speed(e) * 5 <= a.range.min(s.reach)) || (!a.melee && d <= a.range && self.sees(u, e) == 1)
             });
-            if any { top = Some(i); }
+            if any { top = Some(a); }
         }
         top
     }
     /// One extra weapon attack, from being hasted.
-    fn quick_hit(&mut self, u: usize) -> Option<(usize, usize, usize)> {
+    fn quick_hit(&mut self, u: usize) -> Option<(&'a Ability, usize, usize)> {
         let (sh, mut b, mut bs) = (self.sh(u), None, 0.0);
-        for (k, a) in sh.abilities.iter().enumerate() {
+        for a in &sh.abilities {
             if !a.weapon || a.multi || a.cost != Cost::Action || a.daily { continue; }
             for e in self.foes(u) {
                 let at = self.body(e);
                 let Some(s) = self.spot(u, at, a.range) else { continue };
                 let v = self.v_single(u, e, a, 0, s.d, s.cov);
-                if v > bs { bs = v; b = Some((k, e, s.p)); }
+                if v > bs { bs = v; b = Some((a, e, s.p)); }
             }
         }
         b
@@ -487,13 +492,80 @@ impl<'a> Fight<'a> {
         if !self.walk(u, p) { return; }
         for s in self.u[t].st.clone() { if s.def.wake { self.say(Ev::Cond, u); self.remove(t, s.id); } }
     }
+    /* --- legendary actions --- */
+    /// Nobody close enough to hit, and free to go to them.
+    fn can_close_in(&self, l: usize) -> bool { !self.has(l, cond::NO_MOVE) && !(0..self.u.len()).any(|e| self.is_foe(l, e) && self.ud(l, e) <= self.sh(l).reach.max(5)) }
+    /// How far this option lets it move first.
+    fn gait(&self, l: usize, a: &Ability) -> i32 { if a.step_feet > 0 { a.step_feet / 5 } else { (self.speed(l) as f64 * a.step).floor() as i32 } }
+    fn legend_from(&mut self, l: usize, mv: i32, safe: bool, only: impl Fn(&Ability) -> bool) -> Option<Opt> {
+        self.u[l].mv = mv;
+        self.u[l].safe = safe;
+        self.look(l);
+        self.best(l, Cost::Legendary, only)
+    }
+    /// What the great ones do at the end of somebody else's turn.
+    pub(crate) fn legends(&mut self, u: usize) {
+        let mut l = 0;
+        while l < self.u.len() { if l != u && self.sh(l).legendary > 0 && self.u[l].leg > 0 && self.can_act(l) && !self.over() { self.legend(l); self.acting = u; } l += 1; }
+    }
+    fn legend(&mut self, l: usize) {
+        self.acting = NONE;
+        self.cur = l;
+        let (sh, keep, safe) = (self.sh(l), self.u[l].mv, self.u[l].safe);
+        let fly = sh.flyby;
+        self.u[l].cast = false;
+        // Standing still first, then the options that let it move and strike.
+        let steps = |a: &Ability| a.step > 0.0 || a.step_feet > 0;
+        let mut o = self.legend_from(l, 0, fly, |a| !steps(a));
+        let (mut m, mut s, mut tried) = (0, fly, vec![]);
+        for a in &sh.abilities {
+            if a.cost != Cost::Legendary || !steps(a) { continue; }
+            let k = (self.gait(l, a), a.step_safe);
+            if tried.contains(&k) { continue; }
+            tried.push(k);
+            let speed = self.speed(l);
+            let far = |b: &Ability| if b.step_feet > 0 { b.step_feet / 5 } else { (speed as f64 * b.step).floor() as i32 };
+            let q = self.legend_from(l, k.0, fly || k.1, |b| steps(b) && far(b) == k.0 && b.step_safe == k.1);
+            if let Some(q) = q { if o.as_ref().map_or(true, |o| q.score > o.score) { o = Some(q); m = k.0; s = fly || k.1; } }
+        }
+        self.u[l].mv = m;
+        self.u[l].safe = s;
+        self.look(l);
+        if let Some(o) = o {
+            let a = self.ab(l, o.ab);
+            self.u[l].leg -= a.legend;
+            self.u[l].leg_done.push(o.ab);
+            self.use_option(l, o);
+            if a.after > 0.0 && self.on(l) && !self.over() && self.can_close_in(l) {
+                let far = (self.speed(l) as f64 * a.after).floor() as i32;
+                self.u[l].mv = far;
+                self.u[l].safe = fly || a.step_safe;
+                self.approach(l, far);
+            }
+        } else if !(sh.blinks && self.blink(l, false, true, true)) {
+            // Nobody in reach: spend one on closing the distance, if it has an option for that.
+            let d = sh.abilities.iter().enumerate().find(|(k, a)| a.dash > 0.0 && a.cost == Cost::Legendary && a.legend <= self.u[l].leg && !(a.once_round && self.u[l].leg_done.contains(k)));
+            if let Some((k, d)) = d.filter(|_| self.can_close_in(l)) {
+                self.u[l].leg -= d.legend;
+                self.u[l].leg_done.push(k);
+                self.u[l].safe = fly || d.step_safe;
+                self.say(Ev::Buff, l);
+                let far = (self.speed(l) as f64 * d.dash).floor() as i32;
+                self.u[l].mv = far;
+                self.approach(l, far);
+            }
+        }
+        self.u[l].mv = keep;
+        self.u[l].safe = safe;
+    }
     pub(crate) fn carry_on(&mut self, u: usize) {
         let sh = self.sh(u);
-        let (mut act, mut more, mut quick, mut surge, mut dashed) = (true, sh.extra_act, self.mod_any(u, |m| m.haste), sh.surge > 0, 0.0);
+        let (mut act, mut more, mut quick, mut surge, mut dashed) = (true, sh.extra_act, self.mod_any(u, |m| m.haste), sh.surge, 0.0);
         let slowed = self.mod_any(u, |m| m.one_attack);
         for _ in 0..10 {
             if !self.on(u) || self.over() || self.has(u, cond::NO_ACT) { break; }
             if !act && more > 0 { more -= 1; act = true; dashed = 0.0; }
+            let sh = self.sh(u);                                            // it may have changed shape
             self.look(u);
             let mut b = if self.u[u].bon && !(slowed && !act) { self.best(u, Cost::Bonus, |_| true) } else { None };
             // Buffs come before attacks.
@@ -509,7 +581,7 @@ impl<'a> Fight<'a> {
                         if plain + c.score * if self.ab(u, c.ab).grants.is_some() { self.est().min(3.0) } else { 1.0 } > big.score * 1.05 { self.u[u].bon = false; self.use_option(u, c); continue; }
                     }
                 }
-                if sh.blinks && self.blink(u, act, a.is_none()) { if self.u[u].gave { act = false; self.u[u].gave = false; } continue; }
+                if sh.blinks && self.blink(u, act, a.is_none(), false) { if self.u[u].gave { act = false; self.u[u].gave = false; } continue; }
                 if let Some((id, p)) = x { act = false; let ok = self.r.next() < p; self.say(Ev::Cond, u); if ok { self.remove(u, id); } continue; }
                 if let Some(p) = self.fall_back(u, a.as_ref()) { act = false; self.u[u].safe = true; self.say(Ev::Buff, u); self.walk(u, p); self.u[u].mv = 0; continue; }
                 if let Some(w) = w { if a.as_ref().map_or(true, |a| w.2 > a.score) { act = false; self.wake(u, w); continue; } }
@@ -522,9 +594,9 @@ impl<'a> Fight<'a> {
                 }
             }
             if b.is_none() && self.u[u].bon && !self.zones.is_empty() && self.steer(u) { self.u[u].bon = false; continue; }
-            if quick { if let Some((k, t, p)) = self.quick_hit(u) { quick = false; if self.walk(u, p) && self.on(t) { self.strike(u, t, self.ab(u, k), 0, false); } continue; } }
-            if !act && surge && self.u[u].once.surge < sh.surge {
-                if self.best(u, Cost::Action, |_| true).map_or(false, |a| a.score > sh.threat * 0.4) { self.u[u].once.surge += 1; surge = false; act = true; self.say(Ev::Buff, u); continue; }
+            if quick { if let Some((a, t, p)) = self.quick_hit(u) { quick = false; if self.walk(u, p) && self.on(t) { self.strike(u, t, a, 0, false); } continue; } }
+            if !act && surge > 0 && self.u[u].once.surge < surge {
+                if self.best(u, Cost::Action, |_| true).map_or(false, |a| a.score > sh.threat * 0.4) { self.u[u].once.surge += 1; surge = 0; act = true; self.say(Ev::Buff, u); continue; }
             }
             if !act && self.u[u].bon && sh.quicken && self.u[u].pools[SORCERY] >= 2 { // Quickened Spell: one levelled spell and one cantrip
                 let cast = self.u[u].cast;
@@ -539,15 +611,16 @@ impl<'a> Fight<'a> {
             let extra = self.speed(u);
             if extra <= 0 { break; }
             act = false;
-            if let Some(r) = self.wait_for(u) { self.u[u].readied = r; self.say(Ev::Buff, u); self.u[u].mv = 0; continue; }
+            if let Some(r) = self.wait_for(u) { self.u[u].readied = Some(r); self.say(Ev::Buff, u); self.u[u].mv = 0; continue; }
             self.u[u].mv = extra;
             if self.approach(u, extra) { self.say(Ev::Dash, u); }
             else if !sh.ranged && sh.int > 4 { self.add_status(u, u, &self.m.common.dodging, 0, None, 0); self.say(Ev::Buff, u); }
             self.u[u].mv = 0;
         }
         if !self.on(u) { return; }
-        if !act && sh.blinks && self.u[u].bon && !self.over() { self.look(u); self.blink(u, false, false); }
+        if !act && self.sh(u).blinks && self.u[u].bon && !self.over() { self.look(u); self.blink(u, false, false, false); }
         if !self.on(u) || self.over() { return; }
+        let sh = self.sh(u);
         if let Some(b) = self.u[u].plan {
             if (b.cover != 0.0 || b.hide) && (self.wary(u) || (self.u[u].bon && sh.nimble && sh.can_shoot)) {
                 self.look(u);

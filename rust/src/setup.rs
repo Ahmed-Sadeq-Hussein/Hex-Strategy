@@ -52,14 +52,18 @@ pub enum Shape { Sphere, Cube, Cone, Line, Wall, Aura }
 #[derive(Clone, Copy, Debug)]
 pub struct Area { pub shape: Shape, pub size: i32, pub own: bool, pub selective: bool, pub max: i32, pub width: i32 }
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Cost { Action, Bonus, Reaction }
+pub enum Cost { Action, Bonus, Reaction, Legendary }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Side { Foe, Ally, Own }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Special { None, Sleep, Counterspell, Shield, Parry, Cut }
+/// `Recharge` and `Per` start with the place where the use is written down. A beast shape shares those places with whoever wears it.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Limit { None, Recharge(i32), Pool(usize, i32), Per(usize, i32) }
+pub enum Limit { None, Recharge(usize, i32), Pool(usize, i32), Per(usize, i32) }
 
+/// Calling in allies. `list`: which sheet, how many, and the spell slot it needs. `corpse`: the kinds of dead body it can raise.
+#[derive(Clone, Debug)]
+pub struct Summon { pub range: i32, pub rounds: i32, pub max: i32, pub corpse: Option<u32>, pub list: Vec<(usize, i32, i32)> }
 #[derive(Clone, Debug)]
 pub struct Ability {
     pub cost: Cost, pub multi: bool, pub attack: Option<i32>, pub weapon: bool, pub melee: bool, pub covered: bool, pub passive: bool, pub side: Side, pub spell: Option<i32>, pub slot: i32, pub grows: bool, pub daily: bool,
@@ -71,6 +75,10 @@ pub struct Ability {
     pub teleport: i32, pub leave: Option<(i32, Vec<Dmg>)>, pub cure: u32,
     // reactions
     pub die: Option<Dice>, pub bonus: i32, pub any: bool, pub ally: bool, pub far_only: bool, pub own: bool, pub near: i32, pub only: bool, pub halves: bool, pub take: bool, pub dire: bool, pub types: u32, pub counter: bool, pub modifier: i32,
+    /// Legendary actions: what it costs, once a round only, and how much it lets the creature move first or afterwards.
+    pub legend: i32, pub once_round: bool, pub step: f64, pub step_feet: i32, pub step_safe: bool, pub after: f64, pub dash: f64,
+    /// Sheets of the shapes it can take.
+    pub forms: Vec<usize>, pub summon: Option<Summon>,
 }
 impl Ability {
     pub fn far(&self) -> i32 { if self.long > 0 { self.long } else { self.range } }
@@ -90,7 +98,7 @@ pub struct Sheet {
     pub int: i32, pub str_mod: i32, pub dex_mod: i32, pub prof: i32, pub stealth: i32, pub passive: i32, pub saves: [i32; 6], pub dark: i32, pub blind: i32, pub res: u32, pub imm: u32, pub vuln: u32, pub cond_imm: u32, pub bonus_dash: bool,
     pub pack: bool, pub flyby: bool, pub nimble: bool, pub reckless: bool, pub undead_fort: bool, pub relentless: bool, pub magic_res: bool, pub sunlight: bool, pub lucky: bool, pub war_caster: bool, pub danger_sense: bool, pub evasion: bool, pub courage: bool, pub uncanny: bool,
     pub elusive: bool, pub stroke_of_luck: bool, pub retaliation: bool, pub multi_defense: bool, pub smite: bool, pub quicken: bool, pub pin: bool, pub cleave: bool, pub great_weapon: bool, pub savage: bool, pub heavy_swing: bool, pub long_shot: bool, pub prowess: bool, pub no_crit: bool,
-    pub extra_react: i32, pub extra_act: i32, pub init: i32, pub init_adv: i32, pub surge: i32, pub crit_range: i32, pub brutal: i32, pub indomitable: i32, pub second: i32, pub save_aura: i32, pub survivor: i32, pub stun_strike: i32, pub kill_temp: i32, pub plate: i32,
+    pub extra_react: i32, pub extra_act: i32, pub init: i32, pub init_adv: i32, pub surge: i32, pub crit_range: i32, pub brutal: i32, pub indomitable: i32, pub second: i32, pub save_aura: i32, pub survivor: i32, pub stun_strike: i32, pub kill_temp: i32, pub plate: i32, pub legendary: i32, pub leg_res: i32,
     pub save_adv: u32, pub save_stat_adv: u32, pub regen: i32, pub regen_stop: u32, pub sneak: Option<Dice>, pub martial: Option<Dice>, pub improved_smite: Option<Dice>, pub hit_die: Option<Dice>, pub deflect: Option<Dice>,
     pub divine_strike: Option<Dmg>, pub retaliate: Option<Dmg>, pub stone: Option<(Dice, i32)>, pub burst: Option<(i32, Ability)>, pub pools: Vec<(usize, i32)>,
     pub abilities: Vec<Ability>, pub used: usize, pub oas: Vec<usize>, pub rx: Vec<Vec<usize>>, pub always: Vec<StatusDef>, pub innate: Vec<ZoneDef>,
@@ -109,7 +117,9 @@ pub struct Steps { pub at: Vec<u32>, pub to: Vec<(u16, u8)> }
 
 pub struct Setup {
     pub w: i32, pub h: i32, pub light: i32, pub hazard: Dmg, pub ground: Vec<u8>, pub max_rounds: i32,
-    pub plans: [Option<Plan>; 2], pub sheets: Vec<Sheet>, pub teams: Vec<usize>,
+    pub plans: [Option<Plan>; 2],
+    /// Everybody there from the start, one for each entry in `teams`, then the sheets that can turn up later.
+    pub sheets: Vec<Sheet>, pub teams: Vec<usize>,
     /// Per size and way of moving: 0 cannot stand here, 1 normal, 2 slow, 3 hazard.
     pub terrain: Vec<Option<Vec<u8>>>, pub steps: Vec<Option<Steps>>, pub common: Common,
 }
@@ -157,16 +167,18 @@ impl Reader<'_> {
     }
     fn ability(&mut self) -> Ability {
         Ability {
-            cost: match self.int() { 0 => Cost::Action, 1 => Cost::Bonus, _ => Cost::Reaction }, multi: self.yes(), attack: { let (has, a) = (self.yes(), self.int()); if has { Some(a) } else { None } }, weapon: self.yes(), melee: self.yes(), covered: self.yes(), passive: self.yes(),
+            cost: match self.int() { 0 => Cost::Action, 1 => Cost::Bonus, 2 => Cost::Reaction, _ => Cost::Legendary }, multi: self.yes(), attack: { let (has, a) = (self.yes(), self.int()); if has { Some(a) } else { None } }, weapon: self.yes(), melee: self.yes(), covered: self.yes(), passive: self.yes(),
             side: match self.int() { 0 => Side::Foe, 1 => Side::Ally, _ => Side::Own }, spell: { let k = self.int(); if k < 0 { None } else { Some(k) } }, slot: self.int().clamp(0, 9), grows: self.yes(), daily: self.yes(), range: self.int(), long: self.int(), avg: self.num(),
             magical: self.yes(), finesse: self.yes(), vs_grappled: self.yes(), innate: self.yes(), conc: self.yes(), follow: self.yes(), not_self: self.yes(), needs: { let k = self.num(); if k < 0.0 { None } else { Some(k as u16) } }, key: self.num() as u16,
-            limit: { let (k, a, b) = (self.int(), self.int(), self.int()); match k { 1 => Limit::Recharge(a), 2 => { if !(0..32).contains(&a) { self.bad = true; } Limit::Pool(a.clamp(0, 31) as usize, b) } 3 => Limit::Per(a.max(0) as usize, b), _ => Limit::None } },
+            limit: { let (k, a, b) = (self.int(), self.int(), self.int()); match k { 1 => Limit::Recharge(a.max(0) as usize, b), 2 => { if !(0..32).contains(&a) { self.bad = true; } Limit::Pool(a.clamp(0, 31) as usize, b) } 3 => Limit::Per(a.max(0) as usize, b), _ => Limit::None } },
             count: self.int(), targets: self.int(), has_dmg: self.yes(), dmg: self.dmgs(), parts: self.list(|r| r.len()), ranges: self.list(|r| r.int()), alt: { let k = self.int(); if k < 0 { None } else { Some(k as usize) } },
             adv_dmg: self.maybe(|r| r.dmg()), crit_dmg: self.maybe(|r| r.dmg()), charge: self.maybe(|r| (r.dice(), r.int())), rider: self.maybe(|r| r.rider()), combo: self.maybe(|r| r.rider()), save: self.maybe(|r| r.save()), status: self.maybe(|r| r.status()), heal: self.maybe(|r| r.dice()),
             up_dmg: self.maybe(|r| r.dice()), up_heal: self.maybe(|r| r.dice()), up_zone: self.maybe(|r| r.dice()), up_targets: self.int(), up_count: self.int(), area: self.maybe(|r| r.area()), zone: self.maybe(|r| r.zone()), grants: self.maybe(|r| r.status()),
             special: match self.int() { 1 => Special::Sleep, 2 => Special::Counterspell, 3 => Special::Shield, 4 => Special::Parry, 5 => Special::Cut, _ => Special::None }, pool: self.maybe(|r| r.dice()),
             destroy: self.num(), eager: self.num(), lifesteal: self.num(), corrode: self.yes(), half_at: self.yes(), held: self.int(), teleport: self.int(), leave: self.maybe(|r| (r.int(), r.dmgs())), cure: self.bits(),
             die: self.maybe(|r| r.dice()), bonus: self.int(), any: self.yes(), ally: self.yes(), far_only: self.yes(), own: self.yes(), near: self.int(), only: self.yes(), halves: self.yes(), take: self.yes(), dire: self.yes(), types: self.bits(), counter: self.yes(), modifier: self.int(),
+            legend: self.int(), once_round: self.yes(), step: self.num(), step_feet: self.int(), step_safe: self.yes(), after: self.num(), dash: self.num(), forms: self.list(|r| r.len()),
+            summon: self.maybe(|r| Summon { range: r.int(), rounds: r.int(), max: r.int(), corpse: { let (on, m) = (r.yes(), r.bits()); if on { Some(m) } else { None } }, list: r.list(|r| (r.len(), r.int(), r.int())) }),
         }
     }
     fn sheet(&mut self) -> Sheet {
@@ -176,7 +188,7 @@ impl Reader<'_> {
             int: self.int(), str_mod: self.int(), dex_mod: self.int(), prof: self.int(), stealth: self.int(), passive: self.int(), saves: [self.int(), self.int(), self.int(), self.int(), self.int(), self.int()], dark: self.int(), blind: self.int(), res: self.bits(), imm: self.bits(), vuln: self.bits(), cond_imm: self.bits(), bonus_dash: self.yes(),
             pack: self.yes(), flyby: self.yes(), nimble: self.yes(), reckless: self.yes(), undead_fort: self.yes(), relentless: self.yes(), magic_res: self.yes(), sunlight: self.yes(), lucky: self.yes(), war_caster: self.yes(), danger_sense: self.yes(), evasion: self.yes(), courage: self.yes(), uncanny: self.yes(),
             elusive: self.yes(), stroke_of_luck: self.yes(), retaliation: self.yes(), multi_defense: self.yes(), smite: self.yes(), quicken: self.yes(), pin: self.yes(), cleave: self.yes(), great_weapon: self.yes(), savage: self.yes(), heavy_swing: self.yes(), long_shot: self.yes(), prowess: self.yes(), no_crit: self.yes(),
-            extra_react: self.int(), extra_act: self.int(), init: self.int(), init_adv: self.int(), surge: self.int(), crit_range: self.int(), brutal: self.int(), indomitable: self.int(), second: self.int(), save_aura: self.int(), survivor: self.int(), stun_strike: self.int(), kill_temp: self.int(), plate: self.int(),
+            extra_react: self.int(), extra_act: self.int(), init: self.int(), init_adv: self.int(), surge: self.int(), crit_range: self.int(), brutal: self.int(), indomitable: self.int(), second: self.int(), save_aura: self.int(), survivor: self.int(), stun_strike: self.int(), kill_temp: self.int(), plate: self.int(), legendary: self.int(), leg_res: self.int(),
             save_adv: self.bits(), save_stat_adv: self.bits(), regen: self.int(), regen_stop: self.bits(), sneak: self.maybe(|r| r.dice()), martial: self.maybe(|r| r.dice()), improved_smite: self.maybe(|r| r.dice()), hit_die: self.maybe(|r| r.dice()), deflect: self.maybe(|r| r.dice()),
             divine_strike: self.maybe(|r| r.dmg()), retaliate: self.maybe(|r| r.dmg()), stone: self.maybe(|r| (r.dice(), r.int())),
             burst: self.maybe(|r| { let radius = r.int(); let mut a = blank(); a.dmg = r.dmgs(); a.has_dmg = true; a.magical = true; a.save = Some(r.save()); a.status = r.maybe(|r| r.status()); (radius, a) }),
@@ -188,7 +200,8 @@ impl Reader<'_> {
 fn blank() -> Ability {
     Ability { cost: Cost::Action, multi: false, attack: None, weapon: false, melee: false, covered: false, passive: false, side: Side::Foe, spell: None, slot: 0, grows: false, daily: false, range: 5, long: 0, avg: 0.0, magical: false, finesse: false, vs_grappled: false, innate: false, conc: false, follow: false, not_self: false,
         needs: None, key: 0, limit: Limit::None, count: 1, targets: 1, has_dmg: false, dmg: vec![], parts: vec![], ranges: vec![5], alt: None, adv_dmg: None, crit_dmg: None, charge: None, rider: None, combo: None, save: None, status: None, heal: None, up_dmg: None, up_heal: None, up_zone: None, up_targets: 0, up_count: 0,
-        area: None, zone: None, grants: None, special: Special::None, pool: None, destroy: -1.0, eager: 0.0, lifesteal: 0.0, corrode: false, half_at: false, held: 0, teleport: 0, leave: None, cure: 0, die: None, bonus: 0, any: false, ally: false, far_only: false, own: false, near: 0, only: false, halves: false, take: false, dire: false, types: 0, counter: false, modifier: 0 }
+        area: None, zone: None, grants: None, special: Special::None, pool: None, destroy: -1.0, eager: 0.0, lifesteal: 0.0, corrode: false, half_at: false, held: 0, teleport: 0, leave: None, cure: 0, die: None, bonus: 0, any: false, ally: false, far_only: false, own: false, near: 0, only: false, halves: false, take: false, dire: false, types: 0, counter: false, modifier: 0,
+        legend: 1, once_round: false, step: 0.0, step_feet: 0, step_safe: false, after: 0.0, dash: 0.0, forms: vec![], summon: None }
 }
 fn common() -> Common {
     let m = Mods { speed: -1.0, dmg_type: 99, ..Mods::default() };
@@ -207,7 +220,7 @@ pub fn slot(n: i32, fly: bool) -> usize { (n as usize - 1) * 2 + fly as usize }
 impl Setup {
     pub fn read(v: &[f64]) -> Option<Setup> {
         let mut r = Reader { v, i: 0, bad: false };
-        if r.int() != 2 { return None; }
+        if r.int() != 3 { return None; }
         let (w, h, light) = (r.int(), r.int(), r.int());
         if !(1..=180).contains(&w) || !(1..=180).contains(&h) { return None; }
         let hazard = r.dmg();
@@ -221,10 +234,11 @@ impl Setup {
         let plans = [plan(), plan()];
         let (mut sheets, mut teams) = (vec![], vec![]);
         for t in 0..2 { let n = r.len(); for _ in 0..n { if r.bad { return None; } sheets.push(r.sheet()); teams.push(t); } }
+        while r.yes() { if r.bad { return None; } sheets.push(r.sheet()); }
         if r.bad || r.i != v.len() { return None; }
         for s in &sheets {
             let n = s.abilities.len();
-            if !(1..=4).contains(&s.n) || s.oas.iter().chain(s.abilities.iter().flat_map(|a| a.parts.iter().chain(a.alt.iter()))).chain(s.rx.iter().flatten()).any(|&i| i >= n) || s.pools.iter().any(|p| p.0 > 31) || s.abilities.iter().any(|a| matches!(a.limit, Limit::Per(k, _) if k >= s.used)) { return None; }
+            if !(1..=4).contains(&s.n) || s.oas.iter().chain(s.abilities.iter().flat_map(|a| a.parts.iter().chain(a.alt.iter()))).chain(s.rx.iter().flatten()).any(|&i| i >= n) || s.pools.iter().any(|p| p.0 > 31) || s.abilities.iter().any(|a| matches!(a.limit, Limit::Per(k, _) | Limit::Recharge(k, _) if k >= s.used) || a.forms.iter().chain(a.summon.iter().flat_map(|m| m.list.iter().map(|l| &l.0))).any(|&k| k >= sheets.len())) { return None; }
         }
         let mut out = Setup { w, h, light, hazard, ground, max_rounds, plans, sheets, teams, terrain: (0..8).map(|_| None).collect(), steps: (0..16).map(|_| None).collect(), common: common() };
         let kinds: Vec<(i32, bool)> = out.sheets.iter().map(|s| (s.n, s.fly > 0)).collect();

@@ -1,7 +1,8 @@
 /* Runs the same fights in both engines. Used by compare.py, on a laptop and on GitHub. */
 const Compare = (() => {
   "use strict";
-  const ready = raw => Engine.prepare(Object.assign({ book: {} }, raw));
+  const book = Object.fromEntries(MONSTERS.map(m => [m.id, m]));               // everybody who can be called or turned into
+  const ready = raw => Engine.prepare(Object.assign({ book }, raw));
   const pool = () => MONSTERS.filter(m => RustBridge.encode(ready({ map: MAPS[0], sides: [[m], [m]] })).data);
   const maps = () => MAPS.filter(m => RustBridge.encode(ready({ map: m, sides: [[MONSTERS.find(x => x.id === "goblin")], [MONSTERS.find(x => x.id === "wolf")]] })).data);
   /* Playable characters, with the race and background the app gives its ready-made ones. */
@@ -27,6 +28,16 @@ const Compare = (() => {
       const l = 3 + Math.floor(R() * 9), hot = P.filter(m => m.cr >= 1 && m.cr <= l && m.abilities.some(a => a.area && (a.dmg || []).some(d => d[1] === "fire")));
       return { map, sides: [[hero("wizard", l), hero("sorcerer", l), hero("fighter", l)].filter(Boolean).map(webby), side(pick(hot))], plan };
     }
+    if (k % 20 === 3) {                                                       // a party against somebody with legendary powers
+      const l = 5 + Math.floor(R() * 16), big = P.filter(m => (m.traits || {}).legendary || (m.traits || {}).legRes), fit = big.filter(m => m.cr >= l * 0.6 && m.cr <= l * 1.5), boss = R() < 0.5 && fit.length ? pick(fit) : big[Math.floor(k / 20) % big.length];
+      return { map, sides: [["fighter", "cleric", "wizard", "druid", "sorcerer", "monk"].filter(() => R() < 0.7).concat("paladin").map(c => hero(c, l, pick(Object.keys(CLASSES[c].subs))) || hero(c, l)).filter(Boolean), [boss]], plan };
+    }
+    if (k % 20 === 13 || k % 20 === 17) {                                     // everybody who can calls for help or changes shape
+      const calls = m => m && m.abilities.some(a => a.summon || a.shape), l = [];
+      for (let i = 0; i < 80 && l.length < 3; i++) { const c = i % 2 ? "druid" : pick(all), h = hero(c, level, pick(Object.keys(CLASSES[c].subs))); if (calls(h)) l.push(h); }
+      if (l.length) { const own = P.filter(m => m.abilities.some(a => a.summon)); let foe = own[Math.floor(k / 20) % own.length]; if (k % 20 === 17) for (let i = 0; i < 60 && (i === 0 || foe.cr > level || foe.cr < level * 0.3); i++) foe = pick(P);
+        return { map, sides: [l, foe.abilities.some(a => a.summon && a.summon.corpse) ? [foe, foe].concat(Array(4).fill(P.find(m => m.id === "bandit"))) : side(foe)], plan }; }   // raising the dead takes somebody dead
+    }
     if (k % 10 === 9) return { map, sides: [party(), party()], plan };
     let foe = P[(k * 5 + 1) % P.length]; for (let i = 0; i < 40 && (foe.cr > level * 1.1 || foe.cr < level * 0.15); i++) foe = pick(P);   // somebody worth fighting
     return { map, sides: [party(), side(foe)], plan };
@@ -44,7 +55,7 @@ const Compare = (() => {
     }
     return out.join("\n");
   }
-  const RARE = ["burns away", "to counter", "loses concentration", "stands", "Blink", "answers with", "Second", "falls asleep", "drifts", "breaks free"];
+  const RARE = ["burns away", "to counter", "loses concentration", "stands", "Blink", "answers with", "Second", "falls asleep", "drifts", "breaks free", " calls ", " raises ", "disappears", "turns into", "turns back (beaten", "legendary resistance", "legendary action to move"];
   function check(rust, n, seeds, from) {
     const P = pool(), Q = maps(), bad = [], met = new Set(), heroes = new Set(), rare = {}; let fights = 0, events = 0, full = 0;
     for (let k = from || 0, end = k + n; k < end; k++) {
@@ -54,7 +65,7 @@ const Compare = (() => {
       for (let s = 1; s <= seeds; s++) {
         const f = js(p, s), g = rust.trace(s);
         if (!f || !g) { full++; if (!f !== !g) bad.push(label(r) + " seed " + s + ": only one engine found room"); continue; }
-        fights++; events += f.log.events.length; for (const e of f.log.events) for (const w of RARE) if (e.txt && e.txt.includes(w)) rare[w] = (rare[w] || 0) + 1; r.sides.flat().forEach(m => (m.kind === "pc" ? heroes : met).add(m.id));
+        fights++; events += f.log.events.length; p.sides.flat().forEach((s, i) => { for (const a of s.abilities) if (a.cost === "legendary") rare["legendary actions"] = (rare["legendary actions"] || 0) + (f.units[i].S.did[a.id] || 0); }); for (const e of f.log.events) for (const w of RARE) if (e.txt && e.txt.includes(w)) rare[w] = (rare[w] || 0) + 1; r.sides.flat().forEach(m => (m.kind === "pc" ? heroes : met).add(m.id));
         const a = RustBridge.trace(f), i = a.findIndex((v, i) => v !== g.trace[i]), T = RustBridge.totals(f), j = T.findIndex((v, i) => v !== g.totals[i]);
         if (i < 0 && a.length === g.trace.length && j < 0) continue;
         if (i < 0 && a.length === g.trace.length) { bad.push(label(r) + " seed " + s + ": total " + j + " is " + T[j] + " in JavaScript, " + g.totals[j] + " in Rust"); continue; }

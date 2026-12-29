@@ -16,14 +16,13 @@ impl<'a> Fight<'a> {
     pub(crate) fn pick_slot(&self, u: usize, k: usize) -> Option<i32> {
         let (ab, v) = (self.ab(u, k), &self.u[u]);
         if ab.slot > 0 { return (ab.slot..=9).find(|&l| v.pools[l as usize] > 0); }
-        let ok = match ab.limit { Limit::None => true, Limit::Recharge(_) => v.ready[k], Limit::Pool(p, n) => v.pools[p] >= n, Limit::Per(g, n) => v.used[g] < n };
+        let ok = match ab.limit { Limit::None => true, Limit::Recharge(i, _) => v.used[i] == 0, Limit::Pool(p, n) => v.pools[p] >= n, Limit::Per(g, n) => v.used[g] < n };
         if ok { Some(0) } else { None }
     }
-    pub(crate) fn spend(&mut self, u: usize, k: usize, slot: i32) {
-        let ab = self.ab(u, k);
+    pub(crate) fn spend(&mut self, u: usize, ab: &Ability, slot: i32) {
         let v = &mut self.u[u];
         if slot > 0 { v.pools[slot as usize] -= 1; return; }
-        match ab.limit { Limit::None => {} Limit::Recharge(_) => v.ready[k] = false, Limit::Pool(p, n) => v.pools[p] -= n, Limit::Per(g, _) => v.used[g] += 1 }
+        match ab.limit { Limit::None => {} Limit::Recharge(i, _) => v.used[i] = 1, Limit::Pool(p, n) => v.pools[p] -= n, Limit::Per(g, _) => v.used[g] += 1 }
     }
 
     /* --- chances --- */
@@ -83,7 +82,7 @@ impl<'a> Fight<'a> {
     fn reactors(&self, team: usize, w: When, not: usize) -> Vec<usize> { (0..self.u.len()).filter(|&v| v != not && self.u[v].team == team && !self.sh(v).rx(w).is_empty() && self.can_react(v)).collect() }
     /// The first reaction of this kind that `v` can use right now.
     pub(crate) fn ready(&self, v: usize, w: When) -> Option<usize> { let l = self.sh(v).rx(w); if l.is_empty() || !self.can_react(v) { None } else { l.iter().copied().find(|&a| self.pick_slot(v, a).is_some()) } }
-    fn took(&mut self, v: usize, a: usize, slot: i32, t: usize) { self.spend(v, a, slot); self.u[v].react -= 1; self.say_to(Ev::Cast, v, t); }
+    fn took(&mut self, v: usize, a: usize, slot: i32, t: usize) { self.spend(v, self.ab(v, a), slot); self.u[v].react -= 1; self.say_to(Ev::Cast, v, t); }
 
     /// Turning a hit into a miss: the target first, then allies who can put the attacker off. Returns how much harder the target got to hit.
     fn react_shield(&mut self, t: usize, total: i32, ab: &Ability, u: usize) -> i32 {
@@ -103,7 +102,7 @@ impl<'a> Fight<'a> {
             });
             let Some((k, slot)) = pick else { continue };
             let a = self.ab(v, k);
-            self.spend(v, k, if a.special == Special::Cut { 0 } else { slot });
+            self.spend(v, a, if a.special == Special::Cut { 0 } else { slot });
             self.u[v].react -= 1;
             return match a.special {
                 Special::Shield => { self.add_status(v, v, &self.m.common.shield, 0, None, 0); self.say(Ev::Cast, v); 5 }
@@ -172,8 +171,8 @@ impl<'a> Fight<'a> {
                 How::Stone(q) => { stone = true; self.u[t].once.stone += 1; let n = self.r.roll(q, false); trim(parts, n); }
                 How::Trick(k) => {
                     tricks.push(k);
-                    self.spend(t, k, 0);
                     let a = self.ab(t, k);
+                    self.spend(t, a, 0);
                     if a.halves { halve(parts); } else if let Some(q) = a.die { let n = self.r.roll(q, false); trim(parts, n); }
                     self.say(Ev::Cast, t);
                 }
@@ -296,7 +295,7 @@ impl<'a> Fight<'a> {
             if slot < 2 || self.ud(e, u) > 60 || self.sees(e, u) == 1 { continue; }
             let Some(sl) = self.pick_slot(e, k) else { continue };
             self.u[e].react -= 1;
-            self.spend(e, k, sl);
+            self.spend(e, self.ab(e, k), sl);
             let ok = sl >= slot || self.r.die(20) + self.ab(e, k).modifier >= 10 + slot;
             self.say(Ev::Cast, e);
             if ok { return true; }
@@ -341,7 +340,7 @@ impl<'a> Fight<'a> {
         if !hit {
             self.say_to(Ev::Miss, u, t);
             if self.u[t].counter { self.u[t].counter = false; if let Some(w) = ts.oa() { if self.on(u) && d <= ts.reach { self.strike(t, u, self.ab(t, w), 0, true); } } }
-            if !ts.rx(When::Missed).is_empty() && ab.melee { self.riposte(u, t, d); }
+            if !self.sh(t).rx(When::Missed).is_empty() && ab.melee { self.riposte(u, t, d); }
             return false;
         }
         if ts.no_crit { crit = false; }
@@ -381,7 +380,8 @@ impl<'a> Fight<'a> {
         }
         if ts.plate > 0 && ab.weapon && !ab.magical { if let Some(p) = parts.iter_mut().find(|p| 1u32 << p.1 & PIERCING_SLASHING_BLUDGEONING != 0) { p.0 = 0.max(p.0 - ts.plate); } }
         self.soak(u, t, ab, &mut parts);
-        let dealt = self.hurt(u, t, &parts, Blow { magical: ab.magic(), weapon: ab.weapon || ab.spell.is_none(), crit });
+        let dealt = self.hurt(u, t, &parts, Blow { magical: ab.magic(), weapon: ab.weapon || ab.spell.is_none(), crit, raw: false });
+        let ts = self.sh(t);                                                // it may have been beaten out of its shape
         if ab.lifesteal > 0.0 && dealt != 0 { self.heal(u, u, (dealt as f64 * ab.lifesteal).floor() as i32); }
         if let Some((q, ty)) = ts.retaliate { if d <= 5 && ab.melee && self.on(u) { let n = self.r.roll(q, false); self.hurt(t, u, &[(n, ty)], MAGIC); } }
         if ab.corrode && ts.metal && self.ac(t) > 10 && !self.u[t].dead { self.u[t].ac_loss += 1; self.say(Ev::Cond, t); }
@@ -395,6 +395,7 @@ impl<'a> Fight<'a> {
             if let Some(n) = n { self.u[u].bon = false; self.say(Ev::Buff, u); self.strike(u, n, ab, 0, true); }
         }
         if !self.on(u) { return true; }
+        let (s, ts) = (self.sh(u), self.sh(t));
         if s.stun_strike > 0 && ab.melee && ab.weapon && self.on(t) && self.u[u].pools[KI] > 0 && !self.has(t, cond::NO_ACT) && self.u[u].stun_tag != tick && ts.threat > 6.0 {
             self.u[u].pools[KI] -= 1;
             self.u[u].stun_tag = tick;
@@ -433,6 +434,7 @@ impl<'a> Fight<'a> {
             if k > 0.0 {
                 let parts: Vec<(i32, u8)> = rolled.iter().map(|&(v, ty)| ((v as f64 * k).floor() as i32, ty)).collect();
                 self.hurt(u, t, &parts, MAGIC);
+                let ts = self.sh(t);
                 if self.u[u].team != self.u[t].team && base > 0 && !(ts.rx(When::Rebuke).is_empty() && ts.rx(When::Slip).is_empty()) { self.answer(u, t, false); }
             }
         }

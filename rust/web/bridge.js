@@ -7,18 +7,18 @@ const RustBridge = (() => {
   const TYPES = ["bludgeoning", "piercing", "slashing", "acid", "cold", "fire", "force", "lightning", "necrotic", "poison", "psychic", "radiant", "thunder", "nonmagical", "all"];
   const CONDS = ["blinded", "charmed", "grappled", "incapacitated", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious", "frightened", "invisible", "fleeing", "stuck"];
   const STATS = ["str", "dex", "con", "int", "wis", "cha"];
-  const EVENTS = ["round", "turn", "move", "hit", "miss", "dmg", "dead", "cond", "heal", "buff", "lost", "dash", "end", "cast", "save", "down", "death", "conc", "zone", "blink"];
+  const EVENTS = ["round", "turn", "move", "hit", "miss", "dmg", "dead", "cond", "heal", "buff", "lost", "dash", "end", "cast", "save", "down", "death", "conc", "zone", "blink", "form", "spawn", "gone"];
   const RANK = { tiny: 0, small: 1, medium: 2, large: 3, huge: 4, gargantuan: 5 };
   const WHEN = ["hit", "swap", "ward", "soak", "guard", "brace", "rebuke", "slip", "avenge", "missed", "breaker", "enter", "counterspell"];
   const SPECIAL = ["", "sleep", "counterspell", "shield", "parry", "cut"], SHAPES = ["sphere", "cube", "cone", "line", "wall", "aura"], UNTIL = ["srcStart", "stand", "tgtEnd", "hurt", "aura"];
   // Fields the Rust engine understands, then fields that never change how a fight plays out.
   const ABILITY = ("cost attack weapon melee range long dmg multi magical finesse avg covered parts ranges rider vsGrappled advDmg critDmg charge use passive side spell slot grows daily innate conc follow notSelf needs count targets alt combo " +
-    "save status heal up area zone grants special pool destroy eager lifesteal corrode halfAt held teleport leave cure when die bonus any ally far self near only half take dire types counter mod id name text desc note src tag plus ammo thrown versatile").split(" ");
+    "save status heal up area zone grants special pool destroy eager lifesteal corrode halfAt held teleport leave cure when die bonus any ally far self near only half take dire types counter mod summon shape legend once step stepFeet stepSafe after dash id name text desc note src tag plus ammo thrown versatile").split(" ");
   const STATUS = "name conds mods rounds until saveEnds saveHurt saveStat dc endOnDmg shrug wake escape dot once bound temp tempTurn worsen cap maxSize maxHp only not charm aura text".split(" ");
   const MODS = "atk atkDice saves dexSave saveDice ac speed advAtk disAtk advAgainst disAgainst saveAdv dmg dmgType meleeOnly resist mark hasteAct oneAttack noReact noCast noHeal".split(" ");
   const ZONE = "name any late difficult obscure burns ground step startOnly noCast follow immuneOnSave half radius steer drift left pool save dmg status ally look text".split(" ");
   const FLAGS = "packTactics flyby nimble reckless undeadFort relentless magicRes sunlight lucky warCaster dangerSense evasion courage uncanny elusive strokeOfLuck retaliation multiDefense smite quicken pin cleave greatWeapon savage heavySwing longShot prowess noCrit".split(" ");
-  const COUNTS = "extraReact extraAct init initAdv surge critRange brutal indomitable second saveAura survivor stunStrike killTemp plate".split(" ");
+  const COUNTS = "extraReact extraAct init initAdv surge critRange brutal indomitable second saveAura survivor stunStrike killTemp plate legendary legRes".split(" ");
   const TRAITS = FLAGS.concat(COUNTS, "cunning aggressive saveAdv saveStatAdv regen sneak martialAdv improvedSmite hitDie deflect divineStrike retaliate stoneEndurance deathBurst alert magicWeapons".split(" "));   // alert only matters for surprise; magicWeapons is already part of the attacks
   class Refused extends Error {}
   const no = why => { throw new Refused(why); };
@@ -32,9 +32,12 @@ const RustBridge = (() => {
 
   /* One setup being written down. Names become numbers as they turn up. */
   function Writer() {
-    const out = [2], keys = new Map(["Prone", "Reckless", "Dodging", "Hidden", "Shield", "Stunned"].map((k, i) => [k, i])), pools = new Map([["ki", 10], ["sorcery", 11]]), kinds = new Map();
+    const out = [3], extra = new Map(), queue = [], keys = new Map(["Prone", "Reckless", "Dodging", "Hidden", "Shield", "Stunned"].map((k, i) => [k, i])), pools = new Map([["ki", 10], ["sorcery", 11]]), kinds = new Map();
     const id = (map, k, base) => { if (!map.has(k)) map.set(k, base + map.size); return map.get(k); };
     const key = n => id(keys, n, 0), pool = p => /^slot\d$/.test(p) ? +p[4] : id(pools, p, 10), kind = t => { const i = id(kinds, t, 0); if (i > 29) no("too many kinds of creature"); return i; };
+    let own = 0;                                                              // how many sheets are fighting from the start; the others come after them
+    /* The number of a sheet that turns up during the fight. A beast shape shares its limited uses with whoever wears it. */
+    const later = (s, used) => { if (!extra.has(s)) { extra.set(s, own + extra.size); queue.push([s, used]); } return extra.get(s); };
     const put = (...v) => { for (const x of v) out.push(x); };
     const dice = s => { const d = Engine.dice(s); if (d.terms.length > 1) no("the dice " + s); const t = d.terms[0] || [0, 1]; put(t[0], t[1], d.flat); };
     const maybe = (v, f) => { put(v != null && v !== false ? 1 : 0); if (v != null && v !== false) f(v); };
@@ -70,13 +73,13 @@ const RustBridge = (() => {
     }
     function area(a, at) { known(a, ["shape", "size", "self", "selective", "max", "width"], at + " area"); const k = SHAPES.indexOf(a.shape); if (k < 0) no(at + " has a " + a.shape + " area"); put(k, a.size, yes(a.self), yes(a.selective), a.max || 0, a.width || 5); }
     function ability(sh, a, used) {
-      const at = sh.name + ": " + a.name, cost = ["action", "bonus", "reaction"].indexOf(a.cost), side = [undefined, "ally", "self"].indexOf(a.side), special = SPECIAL.indexOf(a.special || "");
-      if (cost < 0) no(at + " is a " + a.cost); if (a.summon) no(at + " uses summon"); if (a.shape) no(at + " uses shape"); if (a.zone && (a.zone.solid || a.zone.cage)) no(at + " uses solid walls");
+      const at = sh.name + ": " + a.name, cost = ["action", "bonus", "reaction", "legendary"].indexOf(a.cost), side = [undefined, "ally", "self"].indexOf(a.side), special = SPECIAL.indexOf(a.special || "");
+      if (cost < 0) no(at + " is a " + a.cost); if (a.dash && a.cost !== "legendary") no(at + " is a dash"); if (a.zone && (a.zone.solid || a.zone.cage)) no(at + " uses solid walls");
       known(a, ABILITY, at); if (side < 0) no(at + " is for " + a.side); if (special < 0) no(at + " uses " + a.special);
       put(cost, yes(a.multi), yes(a.attack != null), a.attack || 0, yes(a.weapon), yes(a.melee), yes(a.covered), yes(a.passive), side, a.spell == null ? -1 : a.spell, a.slot || 0, yes(a.grows), yes(a.daily), a.range, a.long || 0, a.avg,
         yes(a.magical), yes(a.finesse), yes(a.vsGrappled), yes(a.innate), yes(a.conc), yes(a.follow), yes(a.notSelf), a.needs ? key(a.needs) : -1, key(a.name));
       const u = a.use; if (u) known(u, ["recharge", "res", "n", "per", "group", "short"], at + " use");
-      put(...(!u ? [0, 0, 0] : u.recharge ? [1, u.recharge, 0] : u.res ? [2, pool(u.res), u.n || 1] : u.per ? [3, id(used, u.group || a.id, 0), u.per] : no(at + " has odd limits")));
+      put(...(!u ? [0, 0, 0] : u.recharge ? [1, id(used, "again " + a.id, 0), u.recharge] : u.res ? [2, pool(u.res), u.n || 1] : u.per ? [3, id(used, u.group || a.id, 0), u.per] : no(at + " has odd limits")));
       put(a.count || 1, a.targets || 1, yes(a.dmg)); list(a.dmg, dmg); list(a.multi && a.parts, p => put(sh.abilities.indexOf(p))); list(a.ranges || [a.range], r => put(r)); put(a.alt ? sh.abilities.findIndex(q => q.id === a.alt) : -1);
       maybe(a.advDmg, dmg); maybe(a.critDmg, dmg); maybe(a.charge, c => { known(c, ["dmg", "dc"], at + " charge"); dice(c.dmg); put(c.dc); }); maybe(a.rider, r => rider(r, at)); maybe(a.combo, r => rider(r, at));
       maybe(a.save, saving); maybe(a.status, s => status(s, at)); maybe(a.heal, dice);
@@ -84,11 +87,16 @@ const RustBridge = (() => {
       maybe(a.area, r => area(r, at)); maybe(a.zone, z => zone(z, a.name, at)); maybe(a.grants, s => status(s, at)); put(special); maybe(a.pool, dice);
       put(a.destroy == null ? -1 : a.destroy, a.eager || 0, a.lifesteal || 0, yes(a.corrode), yes(a.halfAt), a.held || 0, a.teleport || 0); maybe(a.leave, l => { put(l.radius); list(l.dmg, dmg); }); put(condMask(a.cure || [], false));
       maybe(a.die, dice); put(a.bonus || 0, ...["any", "ally", "far", "self"].map(k => yes(a[k])), a.near || 0, ...["only", "half", "take", "dire"].map(k => yes(a[k])), a.types ? typeMask(a.types) : typeMask(["acid", "cold", "fire", "lightning", "thunder"]), yes(a.counter), a.mod || 0);
+      put(a.legend || 1, yes(a.once), a.step || 0, a.stepFeet || 0, yes(a.stepSafe), a.after || 0, a.dash || 0);
+      if (a.shape) { known(a.shape, ["pick", "magic", "list"], at + " shape"); if (!a.shape.list) no(at + " has no shapes to take"); }
+      list(a.shape ? a.shape.list : [], f => put(later(f, used)));
+      maybe(a.summon, m => { known(m, ["pick", "range", "rounds", "corpse", "max", "sheets", "list"], at + " summon"); if (!m.list) no(at + " has nobody to call");
+        put(m.range, m.rounds || 10, m.max || 0, yes(m.corpse), (m.corpse || []).reduce((q, t) => q | 1 << kind(t), 0)); list(m.list, l => put(later(l[0], new Map()), l[1], l[2] || 0)); });
     }
-    function sheet(s) {
+    function sheet(s, used) {
       for (const k of ["startHp", "phase", "role", "lair"]) if (s[k]) no(s.name + " uses " + k);
       known(s.traits, TRAITS, s.name);
-      const T = s.traits, spell = f => yes(s.abilities.some(f)), used = new Map();
+      const T = s.traits, spell = f => yes(s.abilities.some(f)); used = used || new Map();
       put(s.n, s.rank, yes(s.kind === "pc"), s.ac, s.hp, s.temp || 0, s.speed, s.fly || 0, s.reach, s.threat, yes(s.ranged), yes(s.canShoot), yes(s.ranged || s.abilities.some(a => a.heal || a.spell > 0)), yes(s.hasArea), yes(s.metal), yes(s.rusts), yes(s.blinks), s.oneHit, s.attacks,
         spell(a => a.multi), spell(a => a.spell > 0), spell(a => a.spell != null && a.cost !== "reaction"), s.cr == null ? -1 : s.cr, kind(s.type), yes(s.type === "undead"), yes(s.type === "fiend"), yes(s.type === "construct"), s.abil.int, s.mods.str, s.mods.dex, s.prof || 2,
         s.stealth != null ? s.stealth : s.mods.dex + (s.prof || 2) * 2, s.passive || 10 + s.mods.wis, ...STATS.map(k => s.sv[k]), s.dark || 0, s.blind || 0, typeMask(s.res), typeMask(s.imm), typeMask(s.vuln), condMask(s.ci) | (s.ci.includes("frightened") ? 1 << 13 : 0));
@@ -102,7 +110,9 @@ const RustBridge = (() => {
       for (const k of WHEN) list(s.rx[k], a => put(s.abilities.indexOf(a)));
       list(s.always, x => status(x, s.name)); list(s.innate, z => zone(Object.assign({ left: 999, follow: 1 }, z), "", s.name));
     }
-    return { out, put, dice, sheet };
+    /* Everyone who fights from the start, then every sheet they can bring in: 1 before each, 0 at the end. */
+    function sides(l) { own = l[0].length + l[1].length; for (const side of l) { put(side.length); for (const s of side) sheet(s); } for (let i = 0; i < queue.length; i++) { put(1); sheet(...queue[i]); } put(0); }
+    return { out, put, dice, sides };
   }
   function encode(P) {
     try {
@@ -116,7 +126,7 @@ const RustBridge = (() => {
         const p = (P.plan || [])[t] || "clever", o = typeof p === "string" ? Engine.PLANS[p] || Engine.PLANS.clever : p; if (o.think) no("the Think ahead plan");
         put(o.focus == null ? 0 : 1, ...["focus", "guard", "far", "spread", "prey", "big", "shy", "cover", "hide", "swap", "wound", "kill", "rush"].map(k => o[k] || 0));
       }
-      for (const side of P.sides) { put(side.length); for (const s of side) w.sheet(s); }
+      w.sides(P.sides);
       const bad = w.out.findIndex(v => typeof v !== "number" || !isFinite(v)); if (bad >= 0) no("a value that is not a number (" + w.out[bad] + " at " + bad + ")");
       return { data: Float64Array.from(w.out) };
     } catch (e) { if (e instanceof Refused) return { why: e.message }; throw e; }

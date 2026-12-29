@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 /// Something a creature could do: which ability, with which slot, at whom or where, and from which square.
 #[derive(Clone)]
-pub(crate) struct Opt { pub ab: usize, pub slot: i32, pub t: usize, pub ts: Vec<usize>, pub cells: Option<Rc<Cells>>, pub c: i32, pub p: usize, pub score: f64 }
+pub(crate) struct Opt { pub ab: usize, pub slot: i32, pub t: usize, pub ts: Vec<usize>, pub cells: Option<Rc<Cells>>, pub c: i32, pub p: usize, pub form: usize, pub score: f64 }
 
 impl<'a> Fight<'a> {
     /* --- where to stand --- */
@@ -222,6 +222,7 @@ impl<'a> Fight<'a> {
         let mut v = 0.0;
         for t in 0..self.u.len() {
             if !self.on(t) { continue; }
+            if self.u[t].from == id { v += self.sh(t).threat * self.est() * 0.75; }
             for s in &self.u[t].st {
                 if s.conc != id { continue; }
                 let mut d = s.def.clone();
@@ -256,6 +257,7 @@ impl<'a> Fight<'a> {
         let mut v = p * w * turns * s.threat;
         if let Some((q, ty)) = d.dot { v += p * (q.avg() * self.factor(t, ty, true, false) * turns.min(3.0)).min(self.u[t].hp as f64) * 0.9; }
         if let Some(q) = m.mark { v += q.avg() * 0.65 * turns * 1.max(self.sh(u).attacks) as f64; }
+        if self.u[t].leg_res > 0 && w >= 0.9 { v *= 0.35; }                  // it would simply shrug this off
         v
     }
     fn v_buff(&self, u: usize, t: usize, d: &StatusDef, held: bool) -> f64 {
@@ -387,6 +389,15 @@ impl<'a> Fight<'a> {
 
     /* --- choosing --- */
     fn price(ab: &Ability, slot: i32) -> f64 { if slot > 0 { slot as f64 * 0.35 + if slot > ab.slot { (slot - ab.slot) as f64 * 0.8 } else { 0.0 } } else if ab.daily { 0.2 } else { 0.0 } }
+    /// What turning into this would be worth.
+    fn v_form(&self, u: usize, f: &Sheet) -> f64 {
+        let v = &self.u[u];
+        let slots = (1..=9).any(|l| v.pools[l] > 0);
+        let n = 1.5f64.max(self.est());
+        let press = self.foes(u).iter().fold(0.0, |a, &e| a + self.sh(e).threat) / 1.max(self.mates(u)) as f64;
+        let can = v.sh.threat * if slots { 1.0 } else { 0.45 };
+        (f.hp as f64).min(press * n * 1.2) * if (v.hp as f64) < v.max as f64 * 0.5 { 0.9 } else { 0.6 } + (f.threat - can) * n * 0.8
+    }
     /// The best thing to do with an action or a bonus action, among the abilities that pass `only`.
     pub(crate) fn best(&mut self, u: usize, cost: Cost, only: impl Fn(&Ability) -> bool) -> Option<Opt> {
         self.aim(u);
@@ -402,7 +413,18 @@ impl<'a> Fight<'a> {
             if top.as_ref().map_or(true, |t| score > t.score) { Some(score) } else { None }
         };
         for (i, ab) in sh.abilities.iter().enumerate() {
-            if ab.cost != cost || ab.passive || (ab.covered && cost == Cost::Action) || ab.teleport > 0 || !only(ab) || (mute && ab.spell.is_some() && !ab.innate) { continue; }
+            if ab.cost != cost || ab.passive || (ab.covered && cost == Cost::Action) || ab.teleport > 0 || ab.dash > 0.0 || !only(ab) || (mute && ab.spell.is_some() && !ab.innate) { continue; }
+            if cost == Cost::Legendary && (ab.legend > self.u[u].leg || (ab.once_round && self.u[u].leg_done.contains(&i))) { continue; }
+            if !ab.forms.is_empty() {
+                if self.u[u].base.is_some() || self.pick_slot(u, i).is_none() { continue; }
+                for &k in &ab.forms {
+                    let f = &self.m.sheets[k];
+                    let v = self.v_form(u, f);
+                    if v <= 0.0 || self.room(u, f.n).is_none() { continue; }
+                    if let Some(score) = better(self, ab, here, v - Self::price(ab, 0), &top) { top = Some(Opt { ab: i, slot: 0, t: NONE, ts: vec![], cells: None, c: -1, p: here, form: k, score }); }
+                }
+                continue;
+            }
             let busy = ab.conc && self.u[u].conc.is_some();
             if busy {
                 if !self.u[u].plan.map_or(false, |b| b.swap) || self.u[u].conc.map(|c| c.1) == Some(ab.key) { continue; }
@@ -415,7 +437,11 @@ impl<'a> Fight<'a> {
             for &slot in &slots[..if hi == lo { 1 } else { 2 }] {
                 let pr = Self::price(ab, slot) + if busy { held } else { 0.0 };
                 let up = if ab.slot > 0 && slot > ab.slot { slot - ab.slot } else { 0 };
-                let opt = |score: f64, p: usize| Opt { ab: i, slot, t: NONE, ts: vec![], cells: None, c: -1, p, score };
+                let opt = |score: f64, p: usize| Opt { ab: i, slot, t: NONE, ts: vec![], cells: None, c: -1, p, form: NONE, score };
+                if ab.summon.is_some() {
+                    if let Some((_, _, v)) = self.pick_summon(u, ab, if slot > 0 { slot } else { ab.slot }) { if let Some(s) = better(self, ab, here, v - pr, &top) { top = Some(opt(s, here)); } }
+                    continue;
+                }
                 if ab.side != Side::Foe {
                     let amt = ab.heal.map(|q| q.avg() + if up > 0 { ab.up_heal.map_or(0.0, |e| e.avg() * up as f64) } else { 0.0 });
                     let own = [u];
