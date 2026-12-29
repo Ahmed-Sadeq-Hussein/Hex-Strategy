@@ -29,14 +29,16 @@ def start():
 
 class Hold(BaseHTTPRequestHandler):
     """The browser prints a page as soon as it has loaded, even if a test is still reading a file.
-    So the page asks for a picture at /hold, which only answers once the page has asked for /free."""
-    free = threading.Event()
+    So the page asks for a picture at /hold, which only answers once the page has asked for /free.
+    Each part has its own signal, as in /hold/files, so that one part cannot cut off another."""
+    free = {p: threading.Event() for p in ("files", "engines")}
 
     def do_GET(self):
-        if self.path == "/free":
-            Hold.free.set()
+        _, what, part = self.path.split("/")
+        if what == "free":
+            Hold.free[part].set()
         else:
-            Hold.free.wait(120)
+            Hold.free[part].wait(120)
         self.send_response(204)
         self.end_headers()
 
@@ -48,7 +50,7 @@ def run(part):
     if part == "start":
         return part, start()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-        cmd = [EXE, "--headless=new", *FLAGS, "--disable-gpu", "--allow-file-access-from-files", f"--user-data-dir={tmp}", "--dump-dom", f"{(HERE / 'index.html').as_uri()}?part={part}" + (f"&hold={server.server_port}" if part in ("files", "engines") else "")]
+        cmd = [EXE, "--headless=new", *FLAGS, "--disable-gpu", "--allow-file-access-from-files", f"--user-data-dir={tmp}", "--dump-dom", f"{(HERE / 'index.html').as_uri()}?part={part}" + (f"&hold={server.server_port}" if part in Hold.free else "")]
         try:
             dom = subprocess.run(cmd, capture_output=True, timeout=240).stdout.decode("utf-8", "replace")
         except subprocess.TimeoutExpired:
