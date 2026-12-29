@@ -46,7 +46,7 @@ if what == "fixtures":
 elif what == "check":
     n, seeds = int(rest[0]) if rest else 300, int(rest[1]) if len(rest) > 1 else 3
     t = run(f"""const r = Compare.check(rust, {n}, {seeds}, {int(rest[2]) if len(rest) > 2 else 0});
-say((r.bad.length ? "DIFFERENT " : "SAME ") + r.fights + " fights, " + r.events + " events, " + r.creatures + " of " + r.of + " creatures, " + r.heroes + " different characters, " + r.full + " without room, " + r.bad.length + " differences"); r.bad.slice(0, 12).forEach(say)""")
+say((r.bad.length ? "DIFFERENT " : "SAME ") + r.fights + " fights, " + r.events + " events, " + r.creatures + " of " + r.of + " creatures, " + r.heroes + " different characters, " + r.full + " without room, " + r.bad.length + " differences; seen: " + Object.entries(r.rare).map(e => e[0] + " " + e[1]).join(", ")); r.bad.slice(0, 12).forEach(say)""")
     print(t)
     sys.exit(0 if t.startswith("SAME") else 1)
 elif what == "speed":

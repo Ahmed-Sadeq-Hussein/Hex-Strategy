@@ -21,6 +21,10 @@ const Compare = (() => {
     const plan = [pick(plans), pick(plans)]; if (k % 2 === 0) return { map, sides: [side(a), side(b)], plan };
     const level = 1 + Math.floor(R() * 20), all = Object.keys(CLASSES);
     const party = () => { const l = []; for (let n = 2 + Math.floor(R() * 4), i = 0; i < 60 && l.length < n; i++) { const c = pick(all), h = hero(c, level, R() < 0.4 ? null : pick(Object.keys(CLASSES[c].subs))); if (h) l.push(h); } return l; };
+    if (k % 20 === 7) {                                                       // webs against fire, which chance alone hardly ever brings together
+      const l = 3 + Math.floor(R() * 9), hot = P.filter(m => m.cr >= 1 && m.cr <= l && m.abilities.some(a => a.area && (a.dmg || []).some(d => d[1] === "fire")));
+      return { map, sides: [[hero("wizard", l), hero("sorcerer", l), hero("fighter", l)].filter(Boolean), side(pick(hot))], plan };
+    }
     if (k % 10 === 9) return { map, sides: [party(), party()], plan };
     let foe = P[(k * 5 + 1) % P.length]; for (let i = 0; i < 40 && (foe.cr > level * 1.1 || foe.cr < level * 0.15); i++) foe = pick(P);   // somebody worth fighting
     return { map, sides: [party(), side(foe)], plan };
@@ -38,8 +42,9 @@ const Compare = (() => {
     }
     return out.join("\n");
   }
+  const RARE = ["burns away", "Counterspell", "loses concentration", "stands", "Blink", "answers with", "Second", "falls asleep", "drifts", "breaks free"];
   function check(rust, n, seeds, from) {
-    const P = pool(), Q = maps(), bad = [], met = new Set(), heroes = new Set(); let fights = 0, events = 0, full = 0;
+    const P = pool(), Q = maps(), bad = [], met = new Set(), heroes = new Set(), rare = {}; let fights = 0, events = 0, full = 0;
     for (let k = from || 0, end = k + n; k < end; k++) {
       const r = matchup(k, P, Q), p = ready(r), e = RustBridge.encode(p);
       if (!e.data) { bad.push(label(r) + ": refused, " + e.why); continue; }
@@ -47,7 +52,7 @@ const Compare = (() => {
       for (let s = 1; s <= seeds; s++) {
         const f = js(p, s), g = rust.trace(s);
         if (!f || !g) { full++; if (!f !== !g) bad.push(label(r) + " seed " + s + ": only one engine found room"); continue; }
-        fights++; events += f.log.events.length; r.sides.flat().forEach(m => (m.kind === "pc" ? heroes : met).add(m.id));
+        fights++; events += f.log.events.length; for (const e of f.log.events) for (const w of RARE) if (e.txt && e.txt.includes(w)) rare[w] = (rare[w] || 0) + 1; r.sides.flat().forEach(m => (m.kind === "pc" ? heroes : met).add(m.id));
         const a = RustBridge.trace(f), i = a.findIndex((v, i) => v !== g.trace[i]), T = RustBridge.totals(f), j = T.findIndex((v, i) => v !== g.totals[i]);
         if (i < 0 && a.length === g.trace.length && j < 0) continue;
         if (i < 0 && a.length === g.trace.length) { bad.push(label(r) + " seed " + s + ": total " + j + " is " + T[j] + " in JavaScript, " + g.totals[j] + " in Rust"); continue; }
@@ -58,7 +63,7 @@ const Compare = (() => {
         bad.push(label(r) + " seed " + s + ": event " + no + " of " + f.log.events.length + ", " + ev.k + " '" + ev.txt + "' js[" + a.slice(at, at + 18) + "] rust[" + g.trace.slice(at, at + 18) + "]");
       }
     }
-    return { fights, events, creatures: met.size, heroes: heroes.size, of: P.length, full, bad };
+    return { fights, events, creatures: met.size, heroes: heroes.size, of: P.length, full, rare, bad };
   }
   /* Milliseconds a fight in each engine, neither recording anything. Alternates, and keeps the middle of several goes. */
   function speed(rust, goes) {

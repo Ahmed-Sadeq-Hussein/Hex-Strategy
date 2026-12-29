@@ -34,7 +34,7 @@ jobs:
         run: |
           set -o pipefail
           cd rust
-          pids=(); for i in 0 1 2; do python3 compare.py check 1000 3 $((i * 1000)) > /tmp/check$i.txt 2>&1 & pids+=($!); done
+          pids=(); for i in 0 1 2 3; do python3 compare.py check 1200 3 $((i * 1200)) > /tmp/check$i.txt 2>&1 & pids+=($!); done
           bad=0; for p in "${pids[@]}"; do wait $p || bad=1; done
           cat /tmp/check?.txt | tee /tmp/check.txt
           if [ $bad = 1 ]; then python3 report.py error "comparison" /tmp/check.txt; exit 1; fi
