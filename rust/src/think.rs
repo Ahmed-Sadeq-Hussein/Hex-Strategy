@@ -290,7 +290,7 @@ impl<'a> Fight<'a> {
     fn exp_hit(&self, u: usize, t: usize, ab: &Ability, d: i32, cov: u8) -> f64 {
         let (mut x, s, ts) = (0.0, self.sh(u), self.sh(t));
         for &(q, ty) in &ab.dmg { x += q.avg() * self.factor(t, ty, ab.magic(), ab.weapon || ab.spell.is_none()); }
-        for (q, ty, _) in self.extra_dice(u, t, ab, 0) { x += q.avg() * self.factor(t, ty, ab.magical, true); }
+        for (q, ty, ..) in self.extra_dice(u, t, ab, 0) { x += q.avg() * self.factor(t, ty, ab.magical, true); }
         if ab.melee && ab.weapon && s.metal && ts.rusts { x -= 3.0; }
         let back = match ts.retaliate { Some((q, ty)) if ab.melee && d <= 5 => q.avg() * self.factor(u, ty, true, false) * 0.8, _ => 0.0 };
         0f64.max(x - back) * if ab.attack.is_some() { self.hit_chance(u, t, ab, d, cov) } else { self.landed(t, ab, true) }
