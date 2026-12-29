@@ -558,10 +558,11 @@ impl<'a> Fight<'a> {
         self.u[l].mv = keep;
         self.u[l].safe = safe;
     }
-    pub(crate) fn carry_on(&mut self, u: usize) {
-        let sh = self.sh(u);
-        let (mut act, mut more, mut quick, mut surge, mut dashed) = (true, sh.extra_act, self.mod_any(u, |m| m.haste), sh.surge, 0.0);
+    /// The rest of a turn. `first` is a move already decided on.
+    pub(crate) fn carry_on(&mut self, u: usize, left: Rest, first: Option<Opt>) {
+        let (mut act, Rest { mut more, mut quick, mut surge, mut dashed }) = (true, left);
         let slowed = self.mod_any(u, |m| m.one_attack);
+        if let Some(o) = first { act = false; if self.ab(u, o.ab).side != Side::Own { self.u[u].fought = true; } self.use_option(u, o); }
         for _ in 0..10 {
             if !self.on(u) || self.over() || self.has(u, cond::NO_ACT) { break; }
             if !act && more > 0 { more -= 1; act = true; dashed = 0.0; }
@@ -585,6 +586,7 @@ impl<'a> Fight<'a> {
                 if let Some((id, p)) = x { act = false; let ok = self.r.next() < p; self.say(Ev::Cond, u); if ok { self.remove(u, id); } continue; }
                 if let Some(p) = self.fall_back(u, a.as_ref()) { act = false; self.u[u].safe = true; self.say(Ev::Buff, u); self.walk(u, p); self.u[u].mv = 0; continue; }
                 if let Some(w) = w { if a.as_ref().map_or(true, |a| w.2 > a.score) { act = false; self.wake(u, w); continue; } }
+                let a = match (a, self.u[u].plan.and_then(|b| b.think)) { (Some(a), Some(b)) if !self.trial => Some(self.ponder(u, a, b, Rest { more, quick, surge, dashed })), (a, _) => a };
                 if let Some(a) = a { act = false; if self.ab(u, a.ab).side != Side::Own { self.u[u].fought = true; } self.use_option(u, a); continue; }
                 if self.u[u].bon && dashed == 0.0 && self.u[u].mv > 0 && sh.bonus_dash { self.u[u].bon = false; dashed = 0.5; self.u[u].mv += self.speed(u); continue; }
                 if sh.ranged || dashed == 2.0 {

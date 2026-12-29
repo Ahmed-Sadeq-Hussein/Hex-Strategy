@@ -34,6 +34,16 @@ jobs:
           cat /tmp/check?.txt | tee /tmp/check.txt
           if [ $bad = 1 ]; then python3 report.py error "comparison" /tmp/check.txt; exit 1; fi
           python3 report.py notice "comparison" /tmp/check.txt
+      - name: The same with creatures that think ahead
+        shell: bash
+        run: |
+          set -o pipefail
+          cd rust
+          pids=(); for i in 0 1 2 3; do python3 compare.py ahead 150 3 $((i * 1200)) > /tmp/ahead$i.txt 2>&1 & pids+=($!); done
+          bad=0; for p in "${pids[@]}"; do wait $p || bad=1; done
+          cat /tmp/ahead?.txt | tee /tmp/ahead.txt
+          if [ $bad = 1 ]; then python3 report.py error "thinking ahead" /tmp/ahead.txt; exit 1; fi
+          python3 report.py notice "thinking ahead" /tmp/ahead.txt
       - name: Test against recorded fights
         shell: bash
         run: |

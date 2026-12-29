@@ -3,7 +3,7 @@ name = "hex-strategy-engine"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Stage 2 of the Hex Strategy fight engine in Rust: creatures and playable characters, with summoning, beast shapes and legendary powers, matched move for move against the JavaScript engine."
+description = "Stage 2 of the Hex Strategy fight engine in Rust: creatures and playable characters, with summoning, beast shapes, legendary powers and thinking ahead, matched move for move against the JavaScript engine."
 
 [lib]
 name = "hex_engine"

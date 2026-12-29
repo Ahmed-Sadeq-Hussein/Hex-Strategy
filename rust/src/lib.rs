@@ -1,4 +1,4 @@
-//! Hex Strategy's fight engine in Rust, stage 2: creatures and playable characters, with spells, healing, areas, reactions, summoning, beast shapes and legendary powers.
+//! Hex Strategy's fight engine in Rust, stage 2: creatures and playable characters, with spells, healing, areas, reactions, summoning, beast shapes, legendary powers and creatures that think ahead.
 //! js/engine.js is the reference. `web/bridge.js` turns a prepared setup into numbers and refuses what this stage does not cover.
 
 mod act;

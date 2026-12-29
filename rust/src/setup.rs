@@ -110,7 +110,12 @@ impl Sheet {
 
 /// How a side thinks. `None` in a setup is the basic plan.
 #[derive(Clone, Copy, Debug)]
-pub struct Plan { pub focus: f64, pub guard: f64, pub far: f64, pub spread: f64, pub prey: f64, pub big: f64, pub shy: f64, pub cover: f64, pub hide: bool, pub swap: bool, pub wound: f64, pub kill: f64, pub rush: bool }
+pub struct Plan { pub focus: f64, pub guard: f64, pub far: f64, pub spread: f64, pub prey: f64, pub big: f64, pub shy: f64, pub cover: f64, pub hide: bool, pub swap: bool, pub wound: f64, pub kill: f64, pub rush: bool,
+    /// Plays its best few moves out before choosing.
+    pub think: Option<Think> }
+/// How many moves to compare, how many rounds to play on, how close to the best a move has to look, and how sure to be before changing its mind.
+#[derive(Clone, Copy, Debug)]
+pub struct Think { pub moves: usize, pub rounds: f64, pub floor: f64, pub sure: f64 }
 
 /// Everywhere one step can lead from each square: `to[at[p]..at[p + 1]]`, in the order the JavaScript engine tries them.
 pub struct Steps { pub at: Vec<u32>, pub to: Vec<(u16, u8)> }
@@ -220,7 +225,7 @@ pub fn slot(n: i32, fly: bool) -> usize { (n as usize - 1) * 2 + fly as usize }
 impl Setup {
     pub fn read(v: &[f64]) -> Option<Setup> {
         let mut r = Reader { v, i: 0, bad: false };
-        if r.int() != 3 { return None; }
+        if r.int() != 4 { return None; }
         let (w, h, light) = (r.int(), r.int(), r.int());
         if !(1..=180).contains(&w) || !(1..=180).contains(&h) { return None; }
         let hazard = r.dmg();
@@ -228,7 +233,7 @@ impl Setup {
         let max_rounds = r.int();
         let mut plan = || {
             let on = r.yes();
-            let p = Plan { focus: r.num(), guard: r.num(), far: r.num(), spread: r.num(), prey: r.num(), big: r.num(), shy: r.num(), cover: r.num(), hide: r.yes(), swap: r.yes(), wound: r.num(), kill: r.num(), rush: r.yes() };
+            let p = Plan { focus: r.num(), guard: r.num(), far: r.num(), spread: r.num(), prey: r.num(), big: r.num(), shy: r.num(), cover: r.num(), hide: r.yes(), swap: r.yes(), wound: r.num(), kill: r.num(), rush: r.yes(), think: r.maybe(|r| Think { moves: r.len(), rounds: r.num(), floor: r.num(), sure: r.num() }) };
             if on { Some(p) } else { None }
         };
         let plans = [plan(), plan()];

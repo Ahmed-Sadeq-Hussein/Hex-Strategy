@@ -42,14 +42,16 @@ const Compare = (() => {
     let foe = P[(k * 5 + 1) % P.length]; for (let i = 0; i < 40 && (foe.cr > level * 1.1 || foe.cr < level * 0.15); i++) foe = pick(P);   // somebody worth fighting
     return { map, sides: [party(), side(foe)], plan };
   }
+  /* The same match-up with one side, or both, thinking ahead. */
+  const thinking = (r, k) => Object.assign({}, r, { plan: [["ahead", "ahead"], ["ahead", r.plan[1]], [r.plan[0], "ahead"]][k % 3] });
   const label = r => r.sides.map(s => s.map(m => m.id).join("+")).join(" v ") + " on " + r.map.id + " (" + r.plan.join("/") + ")";
   function js(P, seed) { try { return Engine.fight(P, seed, { log: 1 }); } catch (e) { if (/Not enough room/.test(e.message)) return null; throw e; } }
 
   function fixtures() {
     const P = pool(), Q = maps(), out = [];
-    const odd = [2535, 3303, 3339];                                          // beaten out of shape on the way to an attack, and teleporting in fog
-    for (let k = 0; k < 90 + odd.length; k++) {
-      const r = matchup(k < 90 ? k * 3 : odd[k - 90], P, Q); if (r.map.rows.length * r.map.rows[0].length > 1600 && k > 12) r.map = Q[0];
+    const odd = [2535, 3303, 3339], deep = [0, 3, 7, 9, 13, 21, 25, 32, 43, 49];                                          // beaten out of shape on the way to an attack, and teleporting in fog
+    for (let k = 0; k < 90 + odd.length + deep.length; k++) {
+      const d = k - 90 - odd.length, r = d >= 0 ? thinking(matchup(deep[d], P, Q), d) : matchup(k < 90 ? k * 3 : odd[k - 90], P, Q); if (r.map.rows.length * r.map.rows[0].length > 1600 && k > 12) r.map = Q[0];
       const p = ready(r), e = RustBridge.encode(p), L = [];
       for (let s = 1; s <= 3; s++) { const f = js(p, s); if (!f) continue; const t = RustBridge.trace(f); L.push("fight " + s + " " + t.length + " " + RustBridge.hash(RustBridge.totals(f), RustBridge.hash(t))); }
       if (L.length) out.push("name " + label(r), "setup " + Array.from(e.data).join(" "), ...L);
@@ -57,10 +59,10 @@ const Compare = (() => {
     return out.join("\n");
   }
   const RARE = ["burns away", "to counter", "loses concentration", "stands", "Blink", "answers with", "Second", "falls asleep", "drifts", "breaks free", " calls ", " raises ", "disappears", "turns into", "turns back (beaten", "legendary resistance", "legendary action to move"];
-  function check(rust, n, seeds, from) {
+  function check(rust, n, seeds, from, deep) {
     const P = pool(), Q = maps(), bad = [], met = new Set(), heroes = new Set(), rare = {}; let fights = 0, events = 0, full = 0;
     for (let k = from || 0, end = k + n; k < end; k++) {
-      const r = matchup(k, P, Q), p = ready(r), e = RustBridge.encode(p);
+      const q = matchup(k, P, Q), r = deep ? thinking(q, k) : q, p = ready(r), e = RustBridge.encode(p);
       if (!e.data) { bad.push(label(r) + ": refused, " + e.why); continue; }
       if (!rust.load(e.data)) { bad.push(label(r) + ": Rust could not read it"); continue; }
       for (let s = 1; s <= seeds; s++) {
@@ -83,9 +85,10 @@ const Compare = (() => {
   function speed(rust, goes) {
     const by = id => MONSTERS.find(m => m.id === id), map = id => MAPS.find(m => m.id === id), x = (id, n) => Array(n).fill(by(id)), party = l => ["fighter", "cleric", "rogue", "wizard"].map(c => hero(c, l)), mid = l => l.slice().sort((a, b) => a - b)[l.length >> 1];
     const list = [["6 goblins v 4 orcs", "forest", [x("orc", 4), x("goblin", 6)], 300], ["10 kobolds v 5 guards", "cave", [x("guard", 5), x("kobold", 10)], 200], ["8 skeletons v 4 thugs", "dungeon", [x("thug", 4), x("skeleton", 8)], 200],
-      ["5 wolves v 2 ogres", "field", [x("ogre", 2), x("wolf", 5)], 400], ["2 trolls v 6 veterans", "bridge", [x("veteran", 6), x("troll", 2)], 200], ["Party of 4 v 6 goblins, level 1", "forest", [party(1), x("goblin", 6)], 200], ["Party of 4 v 5 ghouls, level 3", "dungeon", [party(3), x("ghoul", 5)], 150], ["Party of 4 v 3 trolls, level 7", "bridge", [party(7), x("troll", 3)], 60], ["Party of 4 v 2 stone giants, level 11", "field", [party(11), x("stone-giant", 2)], 60], ["Party of 4 v an adult red dragon, level 12", "field", [party(12), x("adult-red-dragon", 1)], 60], ["Druids and a ranger v 3 trolls, level 8", "forest", [["druid", "druid", "ranger", "cleric"].map(c => hero(c, 8)), x("troll", 3)], 40], ["12 v 12 bandits and orcs", "wilds100", [x("bandit", 12), x("orc", 12)], 12]];
-    return list.map(([name, m, sides, n]) => {
-      const p = ready({ map: map(m), sides }), e = RustBridge.encode(p); if (!e.data || !rust.load(e.data)) return { name, why: e.why || "not read" };
+      ["5 wolves v 2 ogres", "field", [x("ogre", 2), x("wolf", 5)], 400], ["2 trolls v 6 veterans", "bridge", [x("veteran", 6), x("troll", 2)], 200], ["Party of 4 v 6 goblins, level 1", "forest", [party(1), x("goblin", 6)], 200], ["Party of 4 v 5 ghouls, level 3", "dungeon", [party(3), x("ghoul", 5)], 150], ["Party of 4 v 3 trolls, level 7", "bridge", [party(7), x("troll", 3)], 60], ["Party of 4 v 2 stone giants, level 11", "field", [party(11), x("stone-giant", 2)], 60], ["Party of 4 v an adult red dragon, level 12", "field", [party(12), x("adult-red-dragon", 1)], 60], ["Druids and a ranger v 3 trolls, level 8", "forest", [["druid", "druid", "ranger", "cleric"].map(c => hero(c, 8)), x("troll", 3)], 40], ["12 v 12 bandits and orcs", "wilds100", [x("bandit", 12), x("orc", 12)], 12],
+      ["Think ahead: 6 goblins v 4 orcs", "forest", [x("orc", 4), x("goblin", 6)], 4, 1], ["Think ahead: party of 4 v 3 trolls, level 7", "bridge", [party(7), x("troll", 3)], 3, 1], ["Think ahead: party of 4 v an adult red dragon, level 12", "field", [party(12), x("adult-red-dragon", 1)], 2, 1]];
+    return list.map(([name, m, sides, n, deep]) => {
+      const p = ready(Object.assign({ map: map(m), sides }, deep ? { plan: ["ahead", "ahead"] } : {})), e = RustBridge.encode(p); if (!e.data || !rust.load(e.data)) return { name, why: e.why || "not read" };
       const J = [], W = []; let same = true;
       const goJ = n => { const w = [0, 0, 0]; const t = performance.now(); for (let s = 1; s <= n; s++) w[Engine.fight(p, s).winner + 1]++; return [performance.now() - t, w]; }, goW = n => { const t = performance.now(); rust.fights(1, n); return [performance.now() - t, [-1, 0, 1].map(t => rust.wins(t))]; };
       goJ(Math.ceil(n / 2)); goW(Math.ceil(n / 2));                          // warm up both

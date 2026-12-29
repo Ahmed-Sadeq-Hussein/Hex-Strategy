@@ -2,6 +2,7 @@
 //! This file holds the state, the rules and the turn order; `react.rs` has attacks and reactions, `think.rs` how creatures choose, `act.rs` what they do.
 
 use crate::setup::*;
+use crate::think::Opt;
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -42,6 +43,7 @@ pub(crate) const THROUGH: i32 = 9999;
 #[derive(Clone, Copy)]
 pub(crate) enum Ev { Round, Turn, Move, Hit, Miss, Dmg, Dead, Cond, Heal, Buff, Lost, Dash, End, Cast, Save, Down, Death, Conc, Zone, Blink, Form, Spawn, Gone }
 
+#[derive(Clone)]
 pub struct Rng { a: u32 }
 impl Rng {
     pub fn new(seed: u32) -> Rng { Rng { a: seed } }
@@ -103,6 +105,7 @@ impl Cells {
 #[derive(Clone, Copy)]
 pub(crate) struct Status<'a> { pub id: i32, pub def: &'a StatusDef, pub src: usize, pub left: i32, pub save: Option<(usize, i32)>, pub conc: i32, pub born: i32 }
 /// A lasting area. Areas are never thrown away during a fight, so that one that ends halfway through a step can still finish it.
+#[derive(Clone)]
 pub(crate) struct Zone<'a> { pub def: &'a ZoneDef, pub up: Option<(Dice, i32)>, pub src: usize, pub left: i32, pub hit: Vec<i32>, pub conc: i32, pub cells: Option<Rc<Cells>>, pub c: i32, pub area: Option<Area>, pub pool: i32, pub innate: bool, pub memo: Vec<usize> }
 
 #[derive(Clone, Copy, Default)]
@@ -110,6 +113,7 @@ pub struct Stats { pub downs: i32, pub dmg: i32, pub taken: i32, pub over: i32, 
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Once { pub relentless: bool, pub luck: bool, pub surge: i32, pub stone: i32, pub indomitable: i32, pub second: i32 }
 
+#[derive(Clone)]
 pub(crate) struct Unit<'a> {
     pub team: usize, pub x: i32, pub y: i32, pub n: i32, pub hp: i32, pub max: i32, pub temp: i32, pub ac_loss: i32, pub st: Vec<Status<'a>>, pub pools: [i32; 32], pub used: Vec<i32>, pub react: i32, pub proof: Vec<(usize, u16)>,
     pub down: bool, pub dead: bool, pub ds: i32, pub df: i32, pub stable: bool, pub conc: Option<(i32, u16)>, pub stop_regen: bool, pub mv: i32, pub bon: bool, pub slip: bool, pub safe: bool, pub cast: bool, pub struck: bool, pub gave: bool, pub counter: bool,
@@ -126,6 +130,7 @@ pub(crate) struct Unit<'a> {
     pub gone: bool, pub raised: bool,
     snap: [i32; 5], snap_keys: Vec<u16>,
 }
+#[derive(Clone)]
 pub(crate) struct Body<'a> { sh: &'a Sheet, hp: i32, max: i32, n: i32 }
 #[derive(Clone, Copy)]
 pub(crate) struct Spot { pub p: usize, pub s: f64, pub cov: u8, pub d: i32 }
@@ -140,6 +145,10 @@ pub(crate) struct Blow { pub magical: bool, pub weapon: bool, pub crit: bool,
     pub raw: bool }
 pub(crate) const MAGIC: Blow = Blow { magical: true, weapon: false, crit: false, raw: false };
 
+/// What is left of a turn besides the action itself: whole extra actions, a quick attack, Action Surges, and how far dashing has got.
+#[derive(Clone, Copy)]
+pub(crate) struct Rest { pub more: i32, pub quick: bool, pub surge: i32, pub dashed: f64 }
+
 pub struct Outcome { pub winner: i32, pub rounds: i32, pub totals: Vec<i32>, pub trace: Vec<i32> }
 
 pub struct Fight<'a> {
@@ -151,7 +160,13 @@ pub struct Fight<'a> {
     pub(crate) occ: Vec<u8>, pub(crate) cost: Vec<i16>, pub(crate) prev: Vec<i32>, pub(crate) risk: Vec<f64>, pub(crate) near: Vec<u32>, pub(crate) hit: Vec<u32>, pub(crate) score: Vec<f64>, buckets: Vec<Vec<u16>>,
     pub(crate) reach: Vec<u16>, pub(crate) look_key: Vec<i32>, pub(crate) key_buf: Vec<i32>, pub(crate) spots: Vec<(i64, Option<Spot>)>, pub(crate) spot_at: Vec<u16>, pub(crate) seen: Vec<Seen>, pub(crate) seen_mates: Vec<(i32, i32, i32)>, pub(crate) seen_zones: Vec<usize>, pub(crate) keep: bool, pub(crate) seen_plan: Option<Plan>,
     pub(crate) pull: Vec<f64>, pub(crate) log: bool, trace: Vec<i32>,
+    seed: u32,
+    /// Only imagining: nobody thinks ahead inside somebody else's thoughts.
+    pub(crate) trial: bool,
 }
+
+/// Everything about a fight that can change, put aside while a creature plays a move out in its head.
+pub(crate) struct Saved<'a> { u: Vec<Unit<'a>>, z: Vec<Zone<'a>>, zones: Vec<usize>, order: Vec<usize>, r: Rng, round: i32, pub tick: i32, cur: usize, sid: i32, acting: usize, log: bool }
 
 impl<'a> Fight<'a> {
     pub fn new(m: &'a Setup, los: &'a Sight, seed: u32, log: bool) -> Fight<'a> {
@@ -160,7 +175,7 @@ impl<'a> Fight<'a> {
         Fight {
             m, los, r: Rng::new(seed), w: m.w, h: m.h, u, round: 0, tick: 0, cur: NONE, sid: 0, order: vec![], acting: NONE, z: vec![], zones: vec![], fog: None, boons: false, set_up: false,
             occ: vec![0; c], cost: vec![-1; c], prev: vec![-1; c], risk: vec![0.0; c], near: vec![0; c], hit: vec![0; c], score: vec![f64::NAN; c], buckets: vec![],
-            reach: vec![], look_key: vec![], key_buf: vec![], spots: vec![], spot_at: vec![0; 4096], seen: vec![], seen_mates: vec![], seen_zones: vec![], keep: false, seen_plan: None, pull: vec![], log, trace: vec![],
+            reach: vec![], look_key: vec![], key_buf: vec![], spots: vec![], spot_at: vec![0; 4096], seen: vec![], seen_mates: vec![], seen_zones: vec![], keep: false, seen_plan: None, pull: vec![], log, trace: vec![], seed, trial: false,
         }
     }
 
@@ -323,6 +338,11 @@ impl<'a> Fight<'a> {
         d.dmg.iter().enumerate().fold(0.0, |a, (i, &(q, ty))| a + (q.avg() + if i == 0 { up.map_or(0.0, |(e, k)| e.avg() * k as f64) } else { 0.0 }) * self.factor(t, ty, true, false))
     }
     pub(crate) fn rezone(&mut self) {
+        self.redraw();
+        if self.set_up { self.auras(); }
+    }
+    /// Works out again where there is fog.
+    fn redraw(&mut self) {
         self.look_key.clear();
         self.boons = self.zones.iter().any(|&z| self.z[z].def.ally.is_some());
         let mut fog: Option<Vec<bool>> = None;
@@ -334,7 +354,6 @@ impl<'a> Fight<'a> {
             for y in c.y0..c.y0 + c.h { for x in c.x0..c.x0 + c.w { if c.has(x, y) { f[(y * self.w + x) as usize] = true; } } }
         }
         self.fog = fog;
-        if self.set_up { self.auras(); }
     }
     /// Auras that help allies: on while inside, gone when outside.
     fn auras(&mut self) {
@@ -805,7 +824,8 @@ impl<'a> Fight<'a> {
         self.u[u].bon = !self.mod_any(u, |m| m.one_attack);
         self.u[u].slip = sh.nimble;
         if sh.reckless && !sh.ranged { self.add_status(u, u, &self.m.common.reckless, 0, None, 0); }
-        self.carry_on(u);
+        let left = Rest { more: sh.extra_act, quick: self.mod_any(u, |m| m.haste), surge: sh.surge, dashed: 0.0 };
+        self.carry_on(u, left, None);
     }
     /// Hidden creatures are found by any enemy that gets them in view.
     pub(crate) fn search(&mut self, u: usize) {
@@ -857,6 +877,53 @@ impl<'a> Fight<'a> {
         let (who, from) = (self.u[u].summoner, self.u[u].from);
         if who != NONE && self.round > self.u[u].until { self.vanish(u); if from != 0 { self.end_conc(who, from); } return; }
         if self.start_turn(u) && !self.over() { self.take_turn(u); if self.on(u) { self.end_turn(u); } }
+        self.after(u);
+    }
+    /* --- thinking ahead --- */
+    pub(crate) fn save_all(&self) -> Saved<'a> {
+        Saved { u: self.u.clone(), z: self.z.clone(), zones: self.zones.clone(), order: self.order.clone(), r: self.r.clone(), round: self.round, tick: self.tick, cur: self.cur, sid: self.sid, acting: self.acting, log: self.log }
+    }
+    pub(crate) fn load_all(&mut self, s: &Saved<'a>) {
+        self.u.clone_from(&s.u); self.z.clone_from(&s.z); self.zones.clone_from(&s.zones); self.order.clone_from(&s.order);
+        self.r = s.r.clone(); self.round = s.round; self.tick = s.tick; self.cur = s.cur; self.sid = s.sid; self.acting = s.acting; self.log = s.log;
+        self.redraw();
+    }
+    /// How well a side is doing, from 0 to 1: fighting strength times staying power, compared with the enemy's.
+    fn outlook(&self, team: usize) -> f64 {
+        let (mut p, mut q) = ([0.0; 2], [0.0; 2]);
+        for (i, u) in self.u.iter().enumerate() {
+            if u.dead { continue; }
+            let k = if u.down { if u.stable { 0.1 } else { 0.25 } } else if self.has(i, cond::NO_ACT) { 0.55 } else if self.has(i, cond::RESTRAINED | cond::BLINDED) { 0.8 } else { 1.0 };
+            let slots: i32 = (1..=9).map(|l| u.pools[l] * l as i32).sum();
+            p[u.team] += u.sh.threat * k * (0.75 + 0.25 * u.hp as f64 / u.max as f64) * (1.0 + 0.3f64.min(slots as f64 * 0.012));
+            q[u.team] += (u.hp + u.temp + u.base.as_ref().map_or(0, |b| b.hp)) as f64 * if u.down { 0.0 } else { 1.0 } * (1.0 + (u.sh.ac - 14) as f64 * 0.04) + if u.down { 2.0 } else { 0.0 };
+        }
+        let (a, b) = (p[team] * q[team], p[1 - team] * q[1 - team]);
+        if a + b > 0.0 { a.sqrt() / (a.sqrt() + b.sqrt()) } else { 0.5 }
+    }
+    /// Plays one move out, then a round of quick tactics from everybody, and says how it leaves this side. `go`: the same number means the same luck.
+    pub(crate) fn imagine(&mut self, s: &Saved<'a>, u: usize, left: Rest, first: Opt, rounds: f64, go: u32) -> f64 {
+        self.load_all(s);
+        self.log = false;
+        self.r = Rng::new(self.seed.wrapping_mul(7919).wrapping_add((s.tick as u32).wrapping_mul(104_729)).wrapping_add(go.wrapping_mul(1_299_709)));
+        self.look(u);
+        self.aim(u);
+        self.carry_on(u, left, Some(first));
+        if self.on(u) { self.end_turn(u); }
+        self.after(u);
+        let mut at = self.order.iter().position(|&q| q == u).unwrap_or(0);
+        let mut turns = (self.order.len() as f64 * rounds + 0.5).floor() as i32 - 1;
+        while turns > 0 && !self.over() {
+            turns -= 1;
+            at += 1;
+            if at >= self.order.len() { at = 0; self.round += 1; if self.round > self.m.max_rounds { break; } }
+            self.one_turn(self.order[at]);
+        }
+        let team = self.u[u].team;
+        self.outlook(team) + if self.standing(1 - team) { 0.0 } else { 0.2 } - if self.standing(team) { 0.0 } else { 0.2 }
+    }
+    /// The end of anybody's turn: legendary actions, then the stable stop being skipped.
+    fn after(&mut self, u: usize) {
         self.legends(u);
         for v in &mut self.u { if v.stable && !v.down { v.stable = false; } }
     }

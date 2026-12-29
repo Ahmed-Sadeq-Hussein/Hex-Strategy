@@ -2,6 +2,7 @@
 
   python rust/compare.py fixtures            record the reference fights used by `cargo test`
   python rust/compare.py check [n] [seeds] [from]   play n random match-ups in both and report any difference
+  python rust/compare.py ahead [n] [seeds] [from]   the same, with creatures that think ahead
   python rust/compare.py speed [goes]        time both
 """
 import base64, html, os, re, shutil, subprocess, sys, tempfile
@@ -43,9 +44,9 @@ if what == "fixtures":
     if t.startswith("CRASH"): sys.exit(t)
     (HERE / "fixtures" / "fights.txt").write_text(t + "\n", encoding="utf-8", newline="\n")
     print(t.count("\nfight "), "fights recorded")
-elif what == "check":
+elif what in ("check", "ahead"):
     n, seeds = int(rest[0]) if rest else 300, int(rest[1]) if len(rest) > 1 else 3
-    t = run(f"""const r = Compare.check(rust, {n}, {seeds}, {int(rest[2]) if len(rest) > 2 else 0});
+    t = run(f"""const r = Compare.check(rust, {n}, {seeds}, {int(rest[2]) if len(rest) > 2 else 0}, {int(what == "ahead")});
 say((r.bad.length ? "DIFFERENT " : "SAME ") + r.fights + " fights, " + r.events + " events, " + r.creatures + " of " + r.of + " creatures, " + r.heroes + " different characters, " + r.full + " without room, " + r.bad.length + " differences; seen: " + Object.entries(r.rare).map(e => e[0] + " " + e[1]).join(", ")); r.bad.slice(0, 12).forEach(say)""")
     print(t)
     sys.exit(0 if t.startswith("SAME") else 1)

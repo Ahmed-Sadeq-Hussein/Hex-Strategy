@@ -32,7 +32,7 @@ const RustBridge = (() => {
 
   /* One setup being written down. Names become numbers as they turn up. */
   function Writer() {
-    const out = [3], extra = new Map(), queue = [], keys = new Map(["Prone", "Reckless", "Dodging", "Hidden", "Shield", "Stunned"].map((k, i) => [k, i])), pools = new Map([["ki", 10], ["sorcery", 11]]), kinds = new Map();
+    const out = [4], extra = new Map(), queue = [], keys = new Map(["Prone", "Reckless", "Dodging", "Hidden", "Shield", "Stunned"].map((k, i) => [k, i])), pools = new Map([["ki", 10], ["sorcery", 11]]), kinds = new Map();
     const id = (map, k, base) => { if (!map.has(k)) map.set(k, base + map.size); return map.get(k); };
     const key = n => id(keys, n, 0), pool = p => /^slot\d$/.test(p) ? +p[4] : id(pools, p, 10), kind = t => { const i = id(kinds, t, 0); if (i > 29) no("too many kinds of creature"); return i; };
     let own = 0;                                                              // how many sheets are fighting from the start; the others come after them
@@ -123,8 +123,9 @@ const RustBridge = (() => {
       if (P.start && P.start.some(s => (s || []).some(l => l && l.length))) no("starting buffs"); if (P.rules && Object.values(P.rules).some(Boolean)) no("house rules"); if (P.ablate && P.ablate.some(a => Object.keys(a || {}).length)) no("a switched-off kind of ability");
       put(M.w, M.h, M.light === "dark" ? 1 : M.light === "sun" ? 2 : 0); w.dice(M.hazard[0]); put(typeOf(M.hazard[1]), ...M.g, P.maxRounds == null ? 25 : P.maxRounds);
       for (const t of [0, 1]) {
-        const p = (P.plan || [])[t] || "clever", o = typeof p === "string" ? Engine.PLANS[p] || Engine.PLANS.clever : p; if (o.think) no("the Think ahead plan");
+        const p = (P.plan || [])[t] || "clever", o = typeof p === "string" ? Engine.PLANS[p] || Engine.PLANS.clever : p;
         put(o.focus == null ? 0 : 1, ...["focus", "guard", "far", "spread", "prey", "big", "shy", "cover", "hide", "swap", "wound", "kill", "rush"].map(k => o[k] || 0));
+        put(...(o.think ? [1, o.think.moves, o.think.rounds, o.think.floor, o.think.sure] : [0]));
       }
       w.sides(P.sides);
       const bad = w.out.findIndex(v => typeof v !== "number" || !isFinite(v)); if (bad >= 0) no("a value that is not a number (" + w.out[bad] + " at " + bad + ")");
