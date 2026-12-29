@@ -6,7 +6,6 @@ use std::rc::Rc;
 
 /// Something a creature could do: which ability, with which slot, at whom or where, and from which square.
 #[derive(Clone)]
-#[derive(Clone)]
 pub(crate) struct Opt { pub ab: usize, pub slot: i32, pub t: usize, pub ts: Vec<usize>, pub cells: Option<Rc<Cells>>, pub c: i32, pub p: usize, pub form: usize, pub score: f64 }
 
 impl<'a> Fight<'a> {
