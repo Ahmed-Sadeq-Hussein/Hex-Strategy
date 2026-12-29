@@ -97,7 +97,8 @@ const RustBridge = (() => {
   function start(bytes) {
     const x = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports, ints = (p, n) => new Int32Array(x.memory.buffer, p, n);
     return {
-      load(data) { new Float64Array(x.memory.buffer, x.room(data.length), data.length).set(data); return x.load(data.length) === 1; },
+      load(data) { const at = x.room(data.length); new Float64Array(x.memory.buffer, at, data.length).set(data);   // room() first: it can move the memory
+        return x.load(data.length) === 1; },
       /* Fights with seeds from..from+n-1 and returns the last one's totals. */
       fights(from, n) { const k = x.fights(from, n); return k ? Array.from(ints(x.totals(), k)) : null; },
       wins(t) { return x.wins(t); },
