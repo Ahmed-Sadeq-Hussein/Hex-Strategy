@@ -16,16 +16,11 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
-      - name: Test against recorded fights
-        shell: bash
-        run: |
-          set -o pipefail
-          rustc --version
-          cd rust && cargo test --release 2>&1 | tee /tmp/test.txt || { python3 report.py error "cargo test" /tmp/test.txt; exit 1; }
       - name: Build WebAssembly
         shell: bash
         run: |
           set -o pipefail
+          rustc --version
           rustup target add wasm32-unknown-unknown
           cd rust && cargo build --release --target wasm32-unknown-unknown 2>&1 | tee /tmp/wasm.txt || { python3 report.py error "wasm build" /tmp/wasm.txt; exit 1; }
           cp target/wasm32-unknown-unknown/release/hex_engine.wasm web/hex_engine.wasm
@@ -39,6 +34,11 @@ jobs:
           cat /tmp/check?.txt | tee /tmp/check.txt
           if [ $bad = 1 ]; then python3 report.py error "comparison" /tmp/check.txt; exit 1; fi
           python3 report.py notice "comparison" /tmp/check.txt
+      - name: Test against recorded fights
+        shell: bash
+        run: |
+          set -o pipefail
+          cd rust && cargo test --release 2>&1 | tee /tmp/test.txt || { python3 report.py error "cargo test" /tmp/test.txt; exit 1; }
       - name: Time both
         shell: bash
         run: cd rust && python3 compare.py speed 5 | tee /tmp/speed.txt && python3 report.py notice "speed" /tmp/speed.txt
