@@ -374,7 +374,7 @@ impl<'a> Fight<'a> {
         if let Some(a) = &ab.area {
             if ab.dmg.iter().any(|q| q.1 == FIRE) && self.zones.iter().any(|&z| self.z[z].def.burns) { let c = o.cells.clone().unwrap_or_else(|| Rc::new(self.aura_cells(u, a.size))); self.scorch(&c); }
             let hits = self.targets_in(u, ab, o.cells.as_deref(), o.slot);
-            let rolled = self.roll_all(ab, up);
+            let rolled = self.roll_cast(ab, up);
             for t in hits { self.resolve_save(u, t, ab, &rolled, conc); }
         } else if ab.attack.is_some() {
             for _ in 0..ab.count + up * ab.up_count {
@@ -388,7 +388,7 @@ impl<'a> Fight<'a> {
                 self.strike(u, t, ab, up, false);
             }
         } else {
-            let rolled = self.roll_all(ab, up);
+            let rolled = self.roll_cast(ab, up);
             self.resolve_save(u, o.t, ab, &rolled, conc);
         }
         self.end_conc(u, conc);

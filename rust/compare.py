@@ -1,7 +1,7 @@
 """Runs the JavaScript and Rust engines side by side in a headless browser.
 
   python rust/compare.py fixtures            record the reference fights used by `cargo test`
-  python rust/compare.py check [n] [seeds]   play n random match-ups in both and report any difference
+  python rust/compare.py check [n] [seeds] [from]   play n random match-ups in both and report any difference
   python rust/compare.py speed [goes]        time both
 """
 import base64, html, os, re, shutil, subprocess, sys, tempfile
@@ -45,7 +45,7 @@ if what == "fixtures":
     print(t.count("\nfight "), "fights recorded")
 elif what == "check":
     n, seeds = int(rest[0]) if rest else 300, int(rest[1]) if len(rest) > 1 else 3
-    t = run(f"""const r = Compare.check(rust, {n}, {seeds});
+    t = run(f"""const r = Compare.check(rust, {n}, {seeds}, {int(rest[2]) if len(rest) > 2 else 0});
 say((r.bad.length ? "DIFFERENT " : "SAME ") + r.fights + " fights, " + r.events + " events, " + r.creatures + " of " + r.of + " creatures, " + r.heroes + " different characters, " + r.full + " without room, " + r.bad.length + " differences"); r.bad.slice(0, 12).forEach(say)""")
     print(t)
     sys.exit(0 if t.startswith("SAME") else 1)

@@ -38,9 +38,9 @@ const Compare = (() => {
     }
     return out.join("\n");
   }
-  function check(rust, n, seeds) {
+  function check(rust, n, seeds, from) {
     const P = pool(), Q = maps(), bad = [], met = new Set(), heroes = new Set(); let fights = 0, events = 0, full = 0;
-    for (let k = 0; k < n; k++) {
+    for (let k = from || 0, end = k + n; k < end; k++) {
       const r = matchup(k, P, Q), p = ready(r), e = RustBridge.encode(p);
       if (!e.data) { bad.push(label(r) + ": refused, " + e.why); continue; }
       if (!rust.load(e.data)) { bad.push(label(r) + ": Rust could not read it"); continue; }

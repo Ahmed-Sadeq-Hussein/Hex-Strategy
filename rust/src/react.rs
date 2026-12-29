@@ -242,6 +242,12 @@ impl<'a> Fight<'a> {
     pub(crate) fn roll_all(&mut self, a: &Ability, up: i32) -> Vec<(i32, u8)> {
         a.dmg.iter().enumerate().map(|(i, &(q, ty))| { let mut n = self.r.roll(q, false); if i == 0 && up > 0 { if let Some(e) = a.up_dmg { n += self.r.rolls(e, up); } } (n, ty) }).collect()
     }
+    /// The same for a spell cast on its own turn, where the bigger slot's dice come after all the others.
+    pub(crate) fn roll_cast(&mut self, a: &Ability, up: i32) -> Vec<(i32, u8)> {
+        let mut v = self.roll_all(a, 0);
+        if let (true, Some(e), Some(p)) = (up > 0, a.up_dmg, v.first_mut()) { p.0 += self.r.rolls(e, up); }
+        v
+    }
     /// Slips out of anything that holds on.
     pub(crate) fn slip_free(&mut self, u: usize) { self.remove_where(u, |_, s| s.def.bound || s.def.conds & cond::GRAPPLED != 0); }
     /// Appear on the square within range that is farthest from every enemy.

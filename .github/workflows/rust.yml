@@ -33,7 +33,11 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          cd rust && python3 compare.py check 1000 3 2>&1 | tee /tmp/check.txt || { python3 report.py error "comparison" /tmp/check.txt; exit 1; }
+          cd rust
+          pids=(); for i in 0 1 2; do python3 compare.py check 1000 3 $((i * 1000)) > /tmp/check$i.txt 2>&1 & pids+=($!); done
+          bad=0; for p in "${pids[@]}"; do wait $p || bad=1; done
+          cat /tmp/check?.txt | tee /tmp/check.txt
+          if [ $bad = 1 ]; then python3 report.py error "comparison" /tmp/check.txt; exit 1; fi
           python3 report.py notice "comparison" /tmp/check.txt
       - name: Time both
         shell: bash
