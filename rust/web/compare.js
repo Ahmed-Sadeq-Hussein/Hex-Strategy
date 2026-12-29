@@ -13,6 +13,8 @@ const Compare = (() => {
     const m = makeCharacter(Object.assign({ name: CLASSES[cls].name, cls, level, race: BASE[cls][0], bg: BASE[cls][1] }, sub ? { sub } : {}));
     m.id = id; const ok = RustBridge.encode(ready({ map: MAPS[0], sides: [[m], [m]] })).data; made.set(id, ok ? m : null); return made.get(id);
   }
+  /* Somebody whose only spells are webs and fire. */
+  const webby = h => Object.assign({}, h, { abilities: h.abilities.filter(a => a.spell == null || /^(web|burning hands|fireball|fire bolt)$/i.test(a.name)) });
   /* A random but repeatable match-up. Every creature gets a turn before any comes round again. Half of them have a party in it. */
   function matchup(k, P, Q) {
     const R = Engine.rng(k * 7919 + 13), pick = a => a[Math.floor(R() * a.length)], small = Q.filter(m => m.rows.length * m.rows[0].length <= 1600), map = k % 12 === 11 ? pick(Q) : pick(small);
@@ -23,7 +25,7 @@ const Compare = (() => {
     const party = () => { const l = []; for (let n = 2 + Math.floor(R() * 4), i = 0; i < 60 && l.length < n; i++) { const c = pick(all), h = hero(c, level, R() < 0.4 ? null : pick(Object.keys(CLASSES[c].subs))); if (h) l.push(h); } return l; };
     if (k % 20 === 7) {                                                       // webs against fire, which chance alone hardly ever brings together
       const l = 3 + Math.floor(R() * 9), hot = P.filter(m => m.cr >= 1 && m.cr <= l && m.abilities.some(a => a.area && (a.dmg || []).some(d => d[1] === "fire")));
-      return { map, sides: [[hero("wizard", l), hero("sorcerer", l), hero("fighter", l)].filter(Boolean), side(pick(hot))], plan };
+      return { map, sides: [[hero("wizard", l), hero("sorcerer", l), hero("fighter", l)].filter(Boolean).map(webby), side(pick(hot))], plan };
     }
     if (k % 10 === 9) return { map, sides: [party(), party()], plan };
     let foe = P[(k * 5 + 1) % P.length]; for (let i = 0; i < 40 && (foe.cr > level * 1.1 || foe.cr < level * 0.15); i++) foe = pick(P);   // somebody worth fighting
@@ -42,7 +44,7 @@ const Compare = (() => {
     }
     return out.join("\n");
   }
-  const RARE = ["burns away", "Counterspell", "loses concentration", "stands", "Blink", "answers with", "Second", "falls asleep", "drifts", "breaks free"];
+  const RARE = ["burns away", "counters", "loses concentration", "stands", "Blink", "answers with", "Second", "falls asleep", "drifts", "breaks free"];
   function check(rust, n, seeds, from) {
     const P = pool(), Q = maps(), bad = [], met = new Set(), heroes = new Set(), rare = {}; let fights = 0, events = 0, full = 0;
     for (let k = from || 0, end = k + n; k < end; k++) {
