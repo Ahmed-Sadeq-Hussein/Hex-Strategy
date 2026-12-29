@@ -1,8 +1,11 @@
-//! Hex Strategy's fight engine in Rust, stage 1: weapon fights between creatures.
+//! Hex Strategy's fight engine in Rust, stage 2: creatures and most playable characters, with spells, healing, areas and reactions.
 //! js/engine.js is the reference. `web/bridge.js` turns a prepared setup into numbers and refuses what this stage does not cover.
 
+mod act;
 pub mod fight;
+mod react;
 pub mod setup;
+mod think;
 
 use fight::{Fight, Outcome, Sight};
 use setup::Setup;

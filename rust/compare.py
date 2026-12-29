@@ -10,7 +10,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 JS = HERE.parent / "js"
 WASM = HERE / "web" / "hex_engine.wasm"
-APP = "engine spells importer specials monsters monsters-more monsters-own swim reactions extras maps mapmaker".split()
+APP = "engine spells importer specials monsters monsters-more monsters-own swim reactions classes subclasses feats items tip extras maps mapmaker".split()
 
 
 def browser():
@@ -46,7 +46,7 @@ if what == "fixtures":
 elif what == "check":
     n, seeds = int(rest[0]) if rest else 300, int(rest[1]) if len(rest) > 1 else 3
     t = run(f"""const r = Compare.check(rust, {n}, {seeds});
-say((r.bad.length ? "DIFFERENT " : "SAME ") + r.fights + " fights, " + r.events + " events, " + r.creatures + " of " + r.of + " creatures, " + r.full + " without room, " + r.bad.length + " differences"); r.bad.slice(0, 12).forEach(say)""")
+say((r.bad.length ? "DIFFERENT " : "SAME ") + r.fights + " fights, " + r.events + " events, " + r.creatures + " of " + r.of + " creatures, " + r.heroes + " different characters, " + r.full + " without room, " + r.bad.length + " differences"); r.bad.slice(0, 12).forEach(say)""")
     print(t)
     sys.exit(0 if t.startswith("SAME") else 1)
 elif what == "speed":

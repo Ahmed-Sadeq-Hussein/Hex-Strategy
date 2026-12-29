@@ -4,12 +4,26 @@ const Compare = (() => {
   const ready = raw => Engine.prepare(Object.assign({ book: {} }, raw));
   const pool = () => MONSTERS.filter(m => RustBridge.encode(ready({ map: MAPS[0], sides: [[m], [m]] })).data);
   const maps = () => MAPS.filter(m => RustBridge.encode(ready({ map: m, sides: [[MONSTERS.find(x => x.id === "goblin")], [MONSTERS.find(x => x.id === "wolf")]] })).data);
-  /* A random but repeatable match-up. Every creature gets a turn before any comes round again. */
+  /* Playable characters, with the race and background the app gives its ready-made ones. */
+  const BASE = { barbarian: ["orc", "soldier"], bard: ["tiefling", "performer"], cleric: ["human", "acolyte"], druid: ["gnome", "fieldmedic"], fighter: ["dwarf", "soldier"], monk: ["human", "criminal"], paladin: ["dragonborn", "noble"], ranger: ["elf", "poacher"], rogue: ["halfling", "criminal"], sorcerer: ["dragonborn", "performer"], warlock: ["tiefling", "noble"], wizard: ["elf", "sage"] };
+  const made = new Map();
+  /* null when the Rust engine does not cover this one yet. */
+  function hero(cls, level, sub) {
+    const id = [cls, level, sub || "usual"].join(":"); if (made.has(id)) return made.get(id);
+    const m = makeCharacter(Object.assign({ name: CLASSES[cls].name, cls, level, race: BASE[cls][0], bg: BASE[cls][1] }, sub ? { sub } : {}));
+    m.id = id; const ok = RustBridge.encode(ready({ map: MAPS[0], sides: [[m], [m]] })).data; made.set(id, ok ? m : null); return made.get(id);
+  }
+  /* A random but repeatable match-up. Every creature gets a turn before any comes round again. Half of them have a party in it. */
   function matchup(k, P, Q) {
     const R = Engine.rng(k * 7919 + 13), pick = a => a[Math.floor(R() * a.length)], small = Q.filter(m => m.rows.length * m.rows[0].length <= 1600), map = k % 12 === 11 ? pick(Q) : pick(small);
     const side = lead => { const b = pick(P), l = [lead]; for (let i = 0, n = Math.floor(R() * 5); i < n; i++) l.push(R() < 0.6 ? lead : b); return l; };
     const plans = ["clever", "clever", "basic", "hunt", "giant", "distance", "bold"], a = P[k * 2 % P.length], b = P[(k * 2 + 1 + Math.floor(k * 2 / P.length)) % P.length];
-    return { map, sides: [side(a), side(b)], plan: [pick(plans), pick(plans)], what: null };
+    const plan = [pick(plans), pick(plans)]; if (k % 2 === 0) return { map, sides: [side(a), side(b)], plan };
+    const level = 1 + Math.floor(R() * 20), all = Object.keys(CLASSES);
+    const party = () => { const l = []; for (let n = 2 + Math.floor(R() * 4), i = 0; i < 60 && l.length < n; i++) { const c = pick(all), h = hero(c, level, R() < 0.4 ? null : pick(Object.keys(CLASSES[c].subs))); if (h) l.push(h); } return l; };
+    if (k % 10 === 9) return { map, sides: [party(), party()], plan };
+    let foe = P[(k * 5 + 1) % P.length]; for (let i = 0; i < 40 && (foe.cr > level * 1.1 || foe.cr < level * 0.15); i++) foe = pick(P);   // somebody worth fighting
+    return { map, sides: [party(), side(foe)], plan };
   }
   const label = r => r.sides.map(s => s.map(m => m.id).join("+")).join(" v ") + " on " + r.map.id + " (" + r.plan.join("/") + ")";
   function js(P, seed) { try { return Engine.fight(P, seed, { log: 1 }); } catch (e) { if (/Not enough room/.test(e.message)) return null; throw e; } }
@@ -25,7 +39,7 @@ const Compare = (() => {
     return out.join("\n");
   }
   function check(rust, n, seeds) {
-    const P = pool(), Q = maps(), bad = [], met = new Set(); let fights = 0, events = 0, full = 0;
+    const P = pool(), Q = maps(), bad = [], met = new Set(), heroes = new Set(); let fights = 0, events = 0, full = 0;
     for (let k = 0; k < n; k++) {
       const r = matchup(k, P, Q), p = ready(r), e = RustBridge.encode(p);
       if (!e.data) { bad.push(label(r) + ": refused, " + e.why); continue; }
@@ -33,24 +47,24 @@ const Compare = (() => {
       for (let s = 1; s <= seeds; s++) {
         const f = js(p, s), g = rust.trace(s);
         if (!f || !g) { full++; if (!f !== !g) bad.push(label(r) + " seed " + s + ": only one engine found room"); continue; }
-        fights++; events += f.log.events.length; r.sides.flat().forEach(m => met.add(m.id));
+        fights++; events += f.log.events.length; r.sides.flat().forEach(m => (m.kind === "pc" ? heroes : met).add(m.id));
         const a = RustBridge.trace(f), i = a.findIndex((v, i) => v !== g.trace[i]), T = RustBridge.totals(f), j = T.findIndex((v, i) => v !== g.totals[i]);
         if (i < 0 && a.length === g.trace.length && j < 0) continue;
         if (i < 0 && a.length === g.trace.length) { bad.push(label(r) + " seed " + s + ": total " + j + " is " + T[j] + " in JavaScript, " + g.totals[j] + " in Rust"); continue; }
         // Which event was it?
         let at = 0, no = 0; const stop = i < 0 ? a.length : i;
-        while (at < a.length) { let q = at + 5 + a[at + 4]; q += 1 + a[q] * 6; if (q > stop) break; at = q; no++; }
+        while (at < a.length) { let q = at + 6 + a[at + 5]; q += 1 + a[q] * 7; if (q > stop) break; at = q; no++; }
         const ev = f.log.events[no] || {};
-        bad.push(label(r) + " seed " + s + ": event " + no + " of " + f.log.events.length + ", " + ev.k + " '" + ev.txt + "' js[" + a.slice(at, at + 14) + "] rust[" + g.trace.slice(at, at + 14) + "]");
+        bad.push(label(r) + " seed " + s + ": event " + no + " of " + f.log.events.length + ", " + ev.k + " '" + ev.txt + "' js[" + a.slice(at, at + 18) + "] rust[" + g.trace.slice(at, at + 18) + "]");
       }
     }
-    return { fights, events, creatures: met.size, of: P.length, full, bad };
+    return { fights, events, creatures: met.size, heroes: heroes.size, of: P.length, full, bad };
   }
   /* Milliseconds a fight in each engine, neither recording anything. Alternates, and keeps the middle of several goes. */
   function speed(rust, goes) {
-    const by = id => MONSTERS.find(m => m.id === id), map = id => MAPS.find(m => m.id === id), x = (id, n) => Array(n).fill(by(id)), mid = l => l.slice().sort((a, b) => a - b)[l.length >> 1];
+    const by = id => MONSTERS.find(m => m.id === id), map = id => MAPS.find(m => m.id === id), x = (id, n) => Array(n).fill(by(id)), party = l => ["fighter", "cleric", "rogue", "wizard"].map(c => hero(c, l)), mid = l => l.slice().sort((a, b) => a - b)[l.length >> 1];
     const list = [["6 goblins v 4 orcs", "forest", [x("orc", 4), x("goblin", 6)], 300], ["10 kobolds v 5 guards", "cave", [x("guard", 5), x("kobold", 10)], 200], ["8 skeletons v 4 thugs", "dungeon", [x("thug", 4), x("skeleton", 8)], 200],
-      ["5 wolves v 2 ogres", "field", [x("ogre", 2), x("wolf", 5)], 400], ["2 trolls v 6 veterans", "bridge", [x("veteran", 6), x("troll", 2)], 200], ["12 v 12 bandits and orcs", "wilds100", [x("bandit", 12), x("orc", 12)], 12]];
+      ["5 wolves v 2 ogres", "field", [x("ogre", 2), x("wolf", 5)], 400], ["2 trolls v 6 veterans", "bridge", [x("veteran", 6), x("troll", 2)], 200], ["Party of 4 v 6 goblins, level 1", "forest", [party(1), x("goblin", 6)], 200], ["Party of 4 v 5 ghouls, level 3", "dungeon", [party(3), x("ghoul", 5)], 150], ["Party of 4 v 3 trolls, level 7", "bridge", [party(7), x("troll", 3)], 60], ["Party of 4 v 2 stone giants, level 11", "field", [party(11), x("stone-giant", 2)], 60], ["12 v 12 bandits and orcs", "wilds100", [x("bandit", 12), x("orc", 12)], 12]];
     return list.map(([name, m, sides, n]) => {
       const p = ready({ map: map(m), sides }), e = RustBridge.encode(p); if (!e.data || !rust.load(e.data)) return { name, why: e.why || "not read" };
       const J = [], W = []; let same = true;
@@ -60,5 +74,5 @@ const Compare = (() => {
       return { name, js: mid(J), rust: mid(W), times: mid(J) / mid(W), same };
     });
   }
-  return { fixtures, check, speed, pool };
+  return { fixtures, check, speed, pool, maps, matchup, ready, hero };
 })();
