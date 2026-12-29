@@ -457,6 +457,8 @@ function EngineFactory() {
       for (const s of u.st) if (s.mods.speed) v *= s.mods.speed;
       return Math.floor(v / 5);
     };
+    const auraOf = v => v.sh.traits.wideAura ? 30 : 10;                     // how far a paladin's auras reach
+    const kiDash = u => !!u.sh.traits.kiDash && u.pools.ki > 0 && !ablate[u.team].noDaily;   // Step of the Wind
     const acOf = u => u.sh.ac - u.acLoss + modSum(u, "ac");
     /* A d20. Lucky creatures reroll a natural 1. */
     const d20 = u => { const d = 1 + Math.floor(R() * 20); return d === 1 && u && u.sh.traits.lucky ? 1 + Math.floor(R() * 20) : d; };
@@ -485,7 +487,7 @@ function EngineFactory() {
       if (st.maxHp && t.hp > st.maxHp) return true;
       if (st.only && !st.only.includes(t.sh.type)) return true;
       if (st.not && st.not.includes(t.sh.type)) return true;
-      if (c.includes("frightened") && units.some(v => v.team === t.team && v.sh.traits.courage && canAct(v) && ud(v, t) <= 10)) return true;
+      if (c.includes("frightened") && units.some(v => v.team === t.team && v.sh.traits.courage && canAct(v) && ud(v, t) <= auraOf(v))) return true;
       return c.some(k => t.sh.ci.includes(k === "fleeing" ? "frightened" : k)) || (st.charm && t.sh.ci.includes("charmed"));
     }
     const resist = (t, st, src) => { t.proof = Object.assign({}, t.proof, { [src.i + st.name]: 1 }); };
@@ -563,6 +565,11 @@ function EngineFactory() {
         const tr = t.sh.traits;
         if (tr.undeadFort && !fire && !o.crit && 1 + Math.floor(R() * 20) + t.sh.sv.con >= 5 + total) { t.hp = 1; ev("dmg", t, label + " It refuses to fall.", { d: total, ty: types[0] }); return eff; }
         if (tr.relentless && !t.used.relentless) { t.used.relentless = 1; t.hp = 1; ev("dmg", t, label + " It fights on at 1 hit point.", { d: total, ty: types[0] }); return eff; }
+        if (tr.relentlessRage && -t.hp < t.max && t.st.some(s => s.key === "Rage")) {      // Relentless Rage: harder every time
+          const was = t.hp, dc = 10 + 5 * (t.used.fury || 0); t.used.fury = (t.used.fury || 0) + 1; t.hp = 1;
+          if (save(t, "con", dc, { quiet: 1 })) { ev("dmg", t, label + " Rage keeps it standing at 1 hit point (DC " + dc + ").", { d: total, ty: types[0] }); return eff; }
+          t.hp = was;
+        }
         const left = -t.hp;
         t.hp = 0;
         if (src && src.team !== t.team) { src.S.kills++; if (src.sh.traits.killTemp) src.temp = Math.max(src.temp, src.sh.traits.killTemp); }
@@ -717,7 +724,7 @@ function EngineFactory() {
     /* --- saving throws --- */
     function saveBonus(t, stat) {
       let b = t.sh.sv[stat] + modSum(t, "saves") + (stat === "dex" ? modSum(t, "dexSave") : 0);
-      for (const v of units) if (v.team === t.team && v.sh.traits.saveAura && canAct(v) && ud(v, t) <= 10) { b += v.sh.traits.saveAura; break; }
+      for (const v of units) if (v.team === t.team && v.sh.traits.saveAura && canAct(v) && ud(v, t) <= auraOf(v)) { b += v.sh.traits.saveAura; break; }
       return b;
     }
     function saveAdv(t, stat, o) {
@@ -815,7 +822,7 @@ function EngineFactory() {
       if (T.martialAdv && u.onceTag !== tick && flankMate(u, t)) x.push([T.martialAdv, base, "once"]);
       if (T.divineStrike && u.onceTag !== tick) x.push([T.divineStrike[0], T.divineStrike[1], "once"]);
       if (T.improvedSmite && ab.melee) x.push([T.improvedSmite, "radiant"]);
-      if (T.hitDie && u.onceTag !== tick) x.push([T.hitDie, base, "once"]);
+      if (T.hitDie && u.onceTag !== tick && (!T.hurtOnly || t.hp < t.max)) x.push([T.hitDie, base, "once"]);
       for (const s of u.st) if (s.mods.dmg && (!s.mods.meleeOnly || ab.melee)) x.push([s.mods.dmg, s.mods.dmgType || base, null, s.src]);
       for (const s of t.st) if (s.mods.mark && s.src === u) x.push([s.mods.mark, base]);
       return x;
@@ -1037,6 +1044,13 @@ function EngineFactory() {
       answer(u, t, ab, ab.melee || d <= 5);
       if (T.cleave && (crit || !on(t)) && ab.melee && u === cur && u.bon > 0 && on(u) && !o.rx) { const n = foes(u).filter(f => ud(u, f) <= ab.range && sees(u, f) !== 1).sort((x, y) => x.hp - y.hp)[0]; if (n) { u.bon = 0; ev("buff", u, u.name + " follows through (bonus action).", { ts: [u.i] }); strike(u, n, ab, { rx: 1 }); } }
       if (!on(u)) return true;
+      if (u.sh.traits.hurl && !u.used.hurl && on(t) && t.hp > 20 && t.sh.type !== "fiend" && !ablate[u.team].noDaily) {   // Hurl Through Hell: any hit will do
+        u.used.hurl = 1; const n = "Hurl Through Hell", y = u.S.by[n] = u.S.by[n] || { uses: 0, dmg: 0, hits: 0 }; y.uses++;
+        ev("cast", u, u.name + " hurls " + t.name + " through hell.", { ty: "magic" });
+        hurt(u, t, [[roll(R, u.sh.traits.hurl), "psychic"]], { name: n, magical: true });
+        if (on(t)) addStatus(u, t, { name: "Hurled away", conds: ["incapacitated"], until: "srcStart", rounds: 1 });
+        if (!on(u)) return true;
+      }
       const ss = u.sh.traits.stunStrike;
       if (ss && ab.melee && ab.weapon && on(t) && u.pools.ki > 0 && !flag(t, "noAct") && u.stunTag !== tick && !ablate[u.team].noDaily && t.sh.threat > 6) {
         u.pools.ki--; u.stunTag = tick;
@@ -2048,7 +2062,7 @@ function EngineFactory() {
           const quickest = a; if (a && u.B && u.B.think && !trial) a = ponder(u, a, { act: act + more, quick, surge, dashed });
           if (a) recall(u, "action", a); if (a && a !== quickest && thought) thought.ahead = 1;
           if (a) { act = 0; if (a.ab.side !== "self") u.fought = 1; useOption(u, a); continue; }
-          if (u.bon && !dashed && u.move > 0 && (u.sh.traits.cunning || u.sh.traits.aggressive)) { u.bon = 0; dashed = 0.5; u.move += speedOf(u); continue; }   // dash as a bonus action, then try again
+          if (u.bon && !dashed && u.move > 0 && (u.sh.traits.cunning || u.sh.traits.aggressive || kiDash(u))) { u.bon = 0; if (!u.sh.traits.cunning && !u.sh.traits.aggressive) u.pools.ki--; dashed = 0.5; u.move += speedOf(u); continue; }   // dash as a bonus action, then try again
           if (u.sh.ranged || dashed === 2) { const l = longShot(u); if (l) { act = 0; useOption(u, l); u.far = 0; continue; } }
         }
         if (!b && u.bon && zones.length && steer(u)) { u.bon = 0; continue; }
@@ -2105,7 +2119,7 @@ function EngineFactory() {
         if (k === "end") return;
         if (k === "auto") { u.slip = !!u.sh.traits.nimble; return carryOn(u, { act, quick, surge, dashed: false }); }
         if (k === "move") { if (reach.includes(c[1]) && !flag(u, "noMove")) walk(u, c[1]); continue; }
-        if (k === "dash") { if (act) act--; else if (u.bon && u.sh.traits.cunning) u.bon = 0; else continue; u.move += speedOf(u); ev("dash", u, u.name + " dashes."); continue; }
+        if (k === "dash") { if (act) act--; else if (u.bon && u.sh.traits.cunning) u.bon = 0; else if (u.bon && kiDash(u)) { u.bon = 0; u.pools.ki--; } else continue; u.move += speedOf(u); ev("dash", u, u.name + " dashes."); continue; }
         if (k === "disengage") { if (u.bon && u.sh.traits.nimble) u.bon = 0; else if (act) act--; else continue; u.safe = true; ev("buff", u, u.name + " disengages.", { ts: [u.i] }); continue; }
         if (k === "dodge") { if (!act) continue; act--; addStatus(u, u, { name: "Dodging", mods: { disAgainst: 1, saveAdv: ["dex"] }, rounds: 1 }); ev("buff", u, u.name + " takes the Dodge action.", { ts: [u.i] }); continue; }
         if (k === "quiet") { quiet = c[1]; continue; }
@@ -2158,7 +2172,7 @@ function EngineFactory() {
       const T = u.sh.traits, list = u.sh.abilities.filter(a => allowed(u, a, act, quick) && !(a.covered && a.cost === "action" && !quick)).map(a => { const q = aims(u, a); return { id: a.id, name: a.name, cost: a.cost, slot: a.slot || 0, slots: a.slot ? [1, 2, 3, 4, 5, 6, 7, 8, 9].filter(l => l >= a.slot && u.pools["slot" + l] > 0 && (l === pickSlot(u, a) || a.grows)) : [], left: a.use ? (a.use.res ? u.pools[a.use.res] : a.use.per ? a.use.per - (u.used[a.use.group || a.id] || 0) : 1) : null, aim: q, area: a.area || null, conc: !!a.conc }; }).filter(a => !(a.aim.ids && !a.aim.ids.length) && !(a.aim.cells && !a.aim.cells.length) && !(a.aim.forms && !a.aim.forms.length));
       const stuck = !!flag(u, "noMove"), x = act ? escapeOption(u, null) : null;
       return { u: u.i, round, act, bonus: u.bon, quick, move: stuck ? 0 : u.move * 5, safe: !!u.safe, reach: stuck ? [] : [...reach].map(p => [p, costOf[p] * 5, !u.safe && riskOf[p] > 0.01 ? 1 : 0]), list, form: !!u.base, conc: u.conc ? u.conc.name : "",
-        can: { dash: !!(act || (u.bon && T.cunning)), disengage: !u.safe && !!(act || (u.bon && T.nimble)), dodge: !!act, hide: !!(u.bon && T.nimble && !hasCond(u, "invisible") && !u.st.some(s => s.key === "Hidden") && foes(u).every(e => sees(e, u) === 1)), free: x ? x.s.name : "", surge: !!(surge && (u.used.surge || 0) < surge) },
+        can: { dash: !!(act || (u.bon && (T.cunning || kiDash(u)))), disengage: !u.safe && !!(act || (u.bon && T.nimble)), dodge: !!act, hide: !!(u.bon && T.nimble && !hasCond(u, "invisible") && !u.st.some(s => s.key === "Hidden") && foes(u).every(e => sees(e, u) === 1)), free: x ? x.s.name : "", surge: !!(surge && (u.used.surge || 0) < surge) },
         quiet, ready: act ? u.sh.abilities.filter(canReady).map(a => [a.id, a.name]) : [], slots: Object.fromEntries(Object.entries(u.pools).filter(([k, v]) => v > 0)), cover: (id, c, rot) => { const a = u.sh.by[id]; if (!a || !a.area) return []; return pack(shapeAt(u, a, c, rot)); }, legal: (id, at) => { const a = u.sh.by[id], q = aims(u, a), c = Array.isArray(at) ? at[0] : at; return q.k !== "point" || (G[c] !== 1 && dist(c % W, (c / W) | 0, 1, u.x, u.y, u.n) <= a.range && seeFrom(u.x, u.y, u.n, { x: c % W, y: (c / W) | 0, n: 1 }, u) !== 1 && !(a.zone && a.zone.solid && !clearOf(shapeAt(u, a, c, at[1])))); } };
     }
     /* ---- thinking ahead ----
@@ -2437,7 +2451,7 @@ function EngineFactory() {
   /* ---------- a whole adventuring day ----------
      Several fights in a row for the same party. Wounds, slots, limited abilities and deaths carry over; rests give some back.
      raw: { fights: [setup, ...], rests: ["none" | "short" | "long", ...], patch } */
-  const SHORT_POOLS = ["ki", "channel"], SHORT_USES = ["surge", "second-wind", "wild-shape", "breath"];
+  const SHORT_POOLS = ["ki", "channel"], SHORT_USES = ["fury", "surge", "second-wind", "wild-shape", "breath"];
   function prepareDay(raw) { return { fights: raw.fights.map(prepare), rests: raw.rests || [], patch: raw.patch !== false }; }
   function rest(party, S, kind, R, patch) {
     const log = [], alive = S.filter(c => !c.out);

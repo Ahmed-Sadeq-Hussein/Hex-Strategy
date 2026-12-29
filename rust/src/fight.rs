@@ -30,6 +30,7 @@ pub(crate) const BLUDGEONING: u8 = 0;
 pub(crate) const PIERCING_SLASHING_BLUDGEONING: u32 = 0b111;
 pub(crate) const FIRE: u8 = 5;
 pub(crate) const FORCE: u8 = 6;
+pub(crate) const PSYCHIC: u8 = 10;
 pub(crate) const RADIANT: u8 = 11;
 pub(crate) const NONMAGICAL: u32 = 1 << 13;
 pub(crate) const ANY_TYPE: u32 = 1 << 14;
@@ -129,7 +130,7 @@ impl Stats {
 /// Damage from touching somebody, which is named after them instead of after an ability.
 pub(crate) const TOUCHING: u32 = 1 << 16;
 #[derive(Clone, Copy, Default)]
-pub(crate) struct Once { pub relentless: bool, pub luck: bool, pub surge: i32, pub stone: i32, pub indomitable: i32, pub second: i32 }
+pub(crate) struct Once { pub relentless: bool, pub luck: bool, pub surge: i32, pub stone: i32, pub indomitable: i32, pub second: i32, pub fury: i32, pub hurl: bool }
 
 #[derive(Clone)]
 pub(crate) struct Unit<'a> {
@@ -477,7 +478,7 @@ impl<'a> Fight<'a> {
             if d.cap > 0 && self.u.iter().filter(|v| v.st.iter().any(|q| q.src == src && q.def.key == d.key)).count() as i32 >= d.cap { return true; }
         }
         if s.rank > d.max_rank || (d.max_hp > 0 && self.u[t].hp > d.max_hp) || d.only.map_or(false, |m| m >> s.kind & 1 == 0) || d.not >> s.kind & 1 == 1 { return true; }
-        if d.conds & cond::FRIGHTENED != 0 && (0..self.u.len()).any(|v| self.u[v].team == self.u[t].team && self.sh(v).courage && self.can_act(v) && self.ud(v, t) <= 10) { return true; }
+        if d.conds & cond::FRIGHTENED != 0 && (0..self.u.len()).any(|v| self.u[v].team == self.u[t].team && self.sh(v).courage && self.can_act(v) && self.ud(v, t) <= self.aura_of(v)) { return true; }
         s.cond_imm & d.conds != 0 || (d.charm && s.cond_imm & cond::CHARMED != 0)
     }
     /// `stat` and `dc` are what the ability that caused it uses, for effects that do not name their own.
@@ -579,6 +580,13 @@ impl<'a> Fight<'a> {
         if self.u[t].hp <= 0 {
             if sh.undead_fort && !radiant && !b.crit && self.r.die(20) + sh.saves[CON] >= 5 + total { self.u[t].hp = 1; self.ev(Ev::Dmg, t, NONE, total, 0, &[]); return eff; }
             if sh.relentless && !self.u[t].once.relentless { self.u[t].once.relentless = true; self.u[t].hp = 1; self.ev(Ev::Dmg, t, NONE, total, 0, &[]); return eff; }
+            if sh.relentless_rage && -self.u[t].hp < self.u[t].max && self.has_key(t, crate::setup::RAGE) { // harder every time
+                let (was, dc) = (self.u[t].hp, 10 + 5 * self.u[t].once.fury);
+                self.u[t].once.fury += 1;
+                self.u[t].hp = 1;
+                if self.save(t, CON, dc, SaveBy::default()) { self.ev(Ev::Dmg, t, NONE, total, 0, &[]); return eff; }
+                self.u[t].hp = was;
+            }
             let left = -self.u[t].hp;
             self.u[t].hp = 0;
             if foe { let k = self.sh(src).kill_temp; self.s[src].kills += 1; let v = &mut self.u[src]; v.temp = v.temp.max(k); }
@@ -741,9 +749,11 @@ impl<'a> Fight<'a> {
     pub(crate) fn settle(&mut self, u: usize) { if self.on(u) && !self.free(u, self.u[u].x, self.u[u].y) { self.nudge(u); } }
 
     /* --- saving throws --- */
+    /// How far a paladin's auras reach.
+    fn aura_of(&self, v: usize) -> i32 { if self.sh(v).wide_aura { 30 } else { 10 } }
     fn save_bonus(&self, t: usize, stat: usize) -> i32 {
         let b = self.sh(t).saves[stat] + self.mod_sum(t, |m| m.saves) + if stat == DEX { self.mod_sum(t, |m| m.dex_save) } else { 0 };
-        b + (0..self.u.len()).find(|&v| self.u[v].team == self.u[t].team && self.sh(v).save_aura > 0 && self.can_act(v) && self.ud(v, t) <= 10).map_or(0, |v| self.sh(v).save_aura)
+        b + (0..self.u.len()).find(|&v| self.u[v].team == self.u[t].team && self.sh(v).save_aura > 0 && self.can_act(v) && self.ud(v, t) <= self.aura_of(v)).map_or(0, |v| self.sh(v).save_aura)
     }
     fn save_adv(&self, t: usize, stat: usize, o: SaveBy) -> i32 {
         let s = self.sh(t);

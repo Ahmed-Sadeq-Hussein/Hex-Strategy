@@ -1,5 +1,5 @@
 /* Feats. Those marked SRD follow the free rules (SRD 5.2.1, CC-BY-4.0); the rest are original to this project.
-   A character gets one at level 1. Each one after that takes the place of a +2 to ability scores, at levels 4, 8, 12, 16 and 19.
+   A character gets one at level 1. Each one after that takes the place of a +2 to ability scores, at levels 4, 8, 12, 16 and 19 (fighters also at 6 and 14, rogues at 10).
    f(b) runs while the character is being built, after(sheet, b) once it is finished, need(b) says why it would not work. */
 const FEATS = (() => {
   const L = {}, add = (id, name, group, text, o) => { L[id] = Object.assign({ id, name, group, text, own: 1 }, o); }, SRD = { own: 0 };
@@ -62,8 +62,8 @@ const FEATS = (() => {
   boon("boon-reflexes", "Boon of Endless Reflexes", "One extra reaction every round.", { f: b => { b.t.extraReact = (b.t.extraReact || 0) + 1; } });
   return L;
 })();
-const FEAT_LEVELS = [1, 4, 8, 12, 16, 19];
-const featRoom = level => FEAT_LEVELS.filter(l => level >= l).length;
+const featLevels = cls => [1].concat(boostLevels(cls));
+const featRoom = (level, cls) => featLevels(cls).filter(l => level >= l).length;
 /* A sensible choice for each class, best first. Anything that does not fit the weapon or armour is skipped. */
 const FEAT_PICKS = {
   barbarian: ["heavy-swing", "savage", "stand-fast", "hardy", "follow-through", "roll-with-it"], bard: ["steady-mind", "sidestep", "alert", "iron-body", "vengeful-spark", "second-chance"], cleric: ["shield-friend", "steady-mind", "iron-body", "hardy", "elemental-brace", "stand-fast"], druid: ["steady-mind", "hardy", "elemental-brace", "iron-body", "sidestep", "alert"],

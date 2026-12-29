@@ -195,6 +195,31 @@ T.parts.sheets = () => {
 const RUN = (a, b, o, n) => { const by = new Map(MONSTERS.map(m => [m.id, m])), sides = [a, b], P = Engine.prepare(Object.assign({ map: MAPS[0], sides, book: Extras.book(sides, i => by.get(i)), maxRounds: 25 }, o)); return Array.from({ length: n || 1 }, (_, i) => Engine.fight(P, i + 1, { log: 1 })); };
 const J = x => JSON.stringify(x);
 const TXT = f => f.flatMap(x => x.log.events.map(e => e.txt || "")).join("\n");
+/* Seven class rules that were once wrong. */
+T.parts.classRules = () => {
+  const pc = (cls, level, o) => makeCharacter(Object.assign({ name: "Hero", cls, level }, o)), without = (s, k) => { const m = JSON.parse(J(s)); delete m.traits[k]; return m; }, has = (f, re) => f.reduce((a, x) => a + x.log.events.filter(e => re.test(e.txt || "")).length, 0);
+  // Hurl Through Hell
+  const W = pc("warlock", 14), H = RUN([W], [mon("fire-giant"), mon("fire-giant")], {}, 40), each = H.map(f => f.log.events.filter(e => /through hell\./.test(e.txt || "")).length);
+  const lands = H.map(f => f.log.events.some(e => e.k === "hit" && e.u === 0) ? 1 : 0); ok("Hurl Through Hell comes with the first hit, once a fight", each.join("") === lands.join("") && each.includes(1), each.join("") + " against " + lands.join(""));
+  ok("its target loses a turn", has(H, /loses the turn \(hurled away\)/) > 10); ok("fiends are immune to it", has(RUN([W], [mon("pit-fiend")], {}, 20), /through hell\./) === 0); ok("not before level 14", !pc("warlock", 13).traits.hurl);
+  // Ability score increases
+  const sum = s => Engine.ABIL.reduce((a, k) => a + s.abil[k], 0), up = (c, l) => sum(pc(c, l)) - sum(pc(c, l - 1));
+  ok("fighters improve at 4, 6, 8, 12, 14, 16 and 19", [...Array(19)].map((_, i) => i + 2).filter(l => up("fighter", l) === 2).join() === "4,6,8,12,14,16,19"); ok("rogues at 4, 8, 10, 12, 16 and 19", [...Array(19)].map((_, i) => i + 2).filter(l => up("rogue", l) === 2).join() === "4,8,10,12,16,19"); ok("wizards as before", [...Array(19)].map((_, i) => i + 2).filter(l => up("wizard", l) === 2).join() === "4,8,12,16,19");
+  // Bows
+  const bow = pc("fighter", 5, { weapon: "longbow", gear: 0 }), sword = pc("fighter", 5, { weapon: "greatsword", gear: 0 }); ok("a fighter with a bow is dexterous", bow.abil.dex === 17 && bow.abilities.find(a => a.id === "w").attack === 8 && sword.abil.str === 17, [bow.abil.dex, bow.abilities.find(a => a.id === "w").attack, sword.abil.str].join());
+  // Colossus Slayer
+  const h = pc("ranger", 3); h.abilities = h.abilities.filter(a => a.id === "w"); const post = beast({ name: "Post", hp: 500, speed: 0, abilities: [] }), dealt = (s, r) => RUN([s], [post], { maxRounds: r }, 300).reduce((a, f) => a + 500 - f.units[1].hp, 0) / 300;
+  ok("Colossus Slayer spares the unhurt", dealt(h, 1) === dealt(without(h, "hitDie"), 1)); ok("and hits the wounded", dealt(h, 6) > dealt(without(h, "hitDie"), 6) + 8, dealt(h, 6) + " " + dealt(without(h, "hitDie"), 6));
+  // Step of the Wind
+  const big = { id: "long", name: "long", rows: Array(6).fill(".".repeat(40)) }, run = s => RUN([s], [post], { map: big, spots: [[[1, 2]], [[38, 2]]], maxRounds: 2 }, 1)[0], M = pc("monk", 5), dry = JSON.parse(J(M)), x = f => { let p = null; for (const e of f.log.events) if (e.s && e.s[0]) p = e.s[0][0]; return p; };
+  dry.pools.ki = 0; ok("a monk's quick dash needs ki", x(run(M)) > x(run(dry)), x(run(M)) + " against " + x(run(dry))); ok("a rogue's does not", pc("rogue", 5).traits.cunning === 1 && !M.traits.cunning);
+  // Paladin auras, 20 feet away from a friend who saves against the same spell
+  const zap = beast({ name: "Zapper", hp: 900, speed: 0, abilities: [{ id: "z", name: "Zap", cost: "action", range: 200, save: { stat: "wis", dc: 16 }, dmg: [["10", "psychic"]] }] }), pal = pc("paladin", 18), pals = Object.assign(JSON.parse(J(pal)), { speed: 0, hp: 5000, abilities: [] }), pal10 = without(pals, "wideAura"), friend = beast({ name: "Friend", hp: 5000, speed: 0, abilities: [] });
+  const hurt = p => RUN([p, friend], [zap], { map: big, spots: [[[2, 2], [6, 2]], [[30, 2]]], maxRounds: 20 }, 60).reduce((a, f) => a + 10000 - f.units[0].hp - f.units[1].hp, 0); ok("a paladin's auras reach 30 feet at level 18", !!pal.traits.wideAura && !pc("paladin", 17).traits.wideAura && hurt(pals) < hurt(pal10) * 0.9, hurt(pals) + " against " + hurt(pal10));
+  // Relentless Rage
+  const B = pc("barbarian", 11), calm = JSON.parse(J(B)); calm.pools.rage = 0; const foes = [mon("fire-giant"), mon("fire-giant")], R1 = RUN([B], foes, {}, 60), dcs = [...TXT(R1).matchAll(/standing at 1 hit point \(DC (\d+)\)/g)].map(m => +m[1]);
+  ok("Relentless Rage can work more than once, and gets harder", dcs.includes(10) && dcs.some(d => d >= 15) && dcs.every(d => d % 5 === 0), dcs.join()); ok("but never without rage", has(RUN([calm], foes, {}, 60), /Rage keeps it standing/) === 0);
+};
 T.parts.tactics = () => {
   const four = l => ["fighter", "cleric", "rogue", "wizard"].map(cls => makeCharacter({ name: cls, cls, level: l })), cave = MAPS.find(m => m.id === "cave");
   // disengaging: a nimble creature pays with its bonus action, once a turn, and is then safe
@@ -388,11 +413,11 @@ T.parts.reactions = () => {
 /* Feats. */
 T.parts.feats = () => {
   const mk = (cls, level, feats, o) => makeCharacter(Object.assign({ name: "x", cls, level, feats }, o)), all = Object.keys(FEATS);
-  ok("no feats leaves a character as before", !mk("fighter", 8).feats); ok("one at level 1, up to six at 19", mk("fighter", 1, ["alert", "hardy"]).feats.length === 1 && mk("fighter", 19, FEAT_PICKS.fighter.concat("alert")).feats.length === 6 && featRoom(4) === 2);
+  ok("no feats leaves a character as before", !mk("fighter", 8).feats); ok("one at level 1, up to six at 19", mk("fighter", 1, ["alert", "hardy"]).feats.length === 1 && mk("cleric", 19, FEAT_PICKS.cleric.concat("alert")).feats.length === 6 && mk("fighter", 19, FEAT_PICKS.fighter.concat("alert")).feats.length === 8 && featRoom(4) === 2);
   const sum = s => Object.values(s.abil).reduce((a, b) => a + b, 0); ok("the first is free, the second costs 2 points", sum(mk("fighter", 4, ["alert"])) === sum(mk("fighter", 4)) && sum(mk("fighter", 4, ["alert", "hardy"])) === sum(mk("fighter", 4)) - 2);
   ok("hardy gives 2 hit points a level", mk("wizard", 6, ["hardy"]).hp === mk("wizard", 6).hp + 12); ok("defence gives 1 AC", mk("fighter", 1, ["defence"]).ac === mk("fighter", 1).ac + 1);
   ok("feats that cannot work say why", (mk("wizard", 1, ["thick-plate"]).featsUnused || [])[0][1] === "needs heavy armour" && (mk("fighter", 5, ["boon-fate"]).featsUnused || []).length === 1);
-  ok("choosing for every class fills every place", Object.keys(CLASSES).every(c => [1, 5, 12].every(l => mk(c, l, FEAT_PICKS[c]).feats.length === featRoom(l)))); ok("every feat is described", all.every(k => FEATS[k].text.length > 10), all.length);
+  ok("choosing for every class fills every place", Object.keys(CLASSES).every(c => [1, 5, 12].every(l => mk(c, l, FEAT_PICKS[c]).feats.length === featRoom(l, c)))); ok("every feat is described", all.every(k => FEATS[k].text.length > 10), all.length);
   const a = mk("barbarian", 8), b = mk("barbarian", 8, ["heavy-swing", "savage", "hardy"]), w = wins([b, b], [a, a], 200); ok("three feats beat two ability increases on a barbarian", w > 0.45, Math.round(w * 100) + "%");
   const D = Extras.dress(mk("rogue", 5), [], { feats: 1 }).sheet; ok("the house rule gives feats to ready-made characters", D.feats && D.feats.length === 2);
   const bad = []; for (const c in CLASSES) for (const s in CLASSES[c].subs) for (const l of [1, 5, 11, 20]) { const x = mk(c, l, FEAT_PICKS[c], { sub: s }), p = Engine.checkSheet(x); if (p.length || !x.abilities.every(q => Describe.ability(q, x).text)) bad.push(c + "/" + s + l + " " + (p[0] || x.abilities.filter(q => !Describe.ability(q, x).text).map(q => q.name))); } ok("every subclass with feats has a valid, fully described sheet", !bad.length, bad.slice(0, 4).join("; "));
@@ -564,6 +589,7 @@ function picksIt(sheet, a) {
   const s = twin(sheet), keep = new Set([a.id, a.alt, ...(a.multi || [])]); s.id = "solo"; s.name = "Solo";
   const grabs = q => JSON.stringify(q.combo || q.rider || q.status || {}).includes("grappled") && !q.held;
   for (const q of sheet.abilities) if (a.needs && [q.name, q.grants && q.grants.name, q.status && q.status.name].includes(a.needs) || a.held && q !== a && grabs(q)) { keep.add(q.id); for (const i of q.multi || []) keep.add(i); }
+  if (a.held) for (const q of sheet.abilities) if ((q.multi || []).includes(a.id)) { keep.add(q.id); for (const i of q.multi) keep.add(i); }   // a bite on somebody held is often the second half of a multiattack
   if (a.follow || a.special === "follow" || a.cost === "reaction" || a.cost === "legendary") {   // these need something to follow or answer with
     const w = sheet.abilities.find(q => q.weapon && q.attack != null && !q.multi && q.cost === "action" && q.melee && !q.use);
     if (w) keep.add(w.id); else { s.abilities.push({ id: "slap", name: "Slap", cost: "action", attack: 6, weapon: true, melee: true, range: 5, dmg: [["1d6", "bludgeoning"]] }); keep.add("slap"); }

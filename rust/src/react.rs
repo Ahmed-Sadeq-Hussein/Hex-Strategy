@@ -88,7 +88,7 @@ impl<'a> Fight<'a> {
         if let Some(q) = s.martial { if fresh && self.flank_mate(u, t) { x.push((q, base, true, NONE)); } }
         if let Some((q, ty)) = s.divine_strike { if fresh { x.push((q, ty, true, NONE)); } }
         if let Some(q) = s.improved_smite { if ab.melee { x.push((q, RADIANT, false, NONE)); } }
-        if let Some(q) = s.hit_die { if fresh { x.push((q, base, true, NONE)); } }
+        if let Some(q) = s.hit_die { if fresh && (!s.hurt_only || self.u[t].hp < self.u[t].max) { x.push((q, base, true, NONE)); } }
         for s in &self.u[u].st { if let Some(q) = s.def.m.dmg { if !s.def.m.melee_only || ab.melee { x.push((q, if s.def.m.dmg_type == 99 { base } else { s.def.m.dmg_type }, false, s.src)); } } }
         for s in &self.u[t].st { if let Some(q) = s.def.m.mark { if s.src == u { x.push((q, base, false, NONE)); } } }
         x
@@ -427,6 +427,17 @@ impl<'a> Fight<'a> {
             if let Some(n) = n { self.u[u].bon = false; self.say(Ev::Buff, u); self.strike(u, n, ab, 0, true); }
         }
         if !self.on(u) { return true; }
+        if let Some((k, q)) = self.sh(u).hurl { // Hurl Through Hell: any hit will do
+            if !self.u[u].once.hurl && self.on(t) && self.u[t].hp > 20 && !self.sh(t).fiend {
+                self.u[u].once.hurl = true;
+                self.s[u].used(k);
+                self.say(Ev::Cast, u);
+                let n = self.r.roll(q, false);
+                self.hurt(u, t, &[(n, PSYCHIC)], Blow { name: k as u32, ..MAGIC });
+                if self.on(t) { self.add_status(u, t, &self.m.common.hurled, 0, None, 0); }
+                if !self.on(u) { return true; }
+            }
+        }
         let (s, ts) = (self.sh(u), self.sh(t));
         if s.stun_strike > 0 && ab.melee && ab.weapon && self.on(t) && self.u[u].pools[KI] > 0 && !self.has(t, cond::NO_ACT) && self.u[u].stun_tag != tick && ts.threat > 6.0 {
             self.u[u].pools[KI] -= 1;

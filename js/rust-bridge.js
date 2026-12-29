@@ -21,6 +21,8 @@ function RustBridgeFactory(Engine) {
   const FLAGS = "packTactics flyby nimble reckless undeadFort relentless magicRes sunlight lucky warCaster dangerSense evasion courage uncanny elusive strokeOfLuck retaliation multiDefense smite quicken pin cleave greatWeapon savage heavySwing longShot prowess noCrit".split(" ");
   const COUNTS = "extraReact extraAct init initAdv surge critRange brutal indomitable second saveAura survivor stunStrike killTemp plate legendary legRes".split(" ");
   const TRAITS = FLAGS.concat(COUNTS, "cunning aggressive saveAdv saveStatAdv regen sneak martialAdv improvedSmite hitDie deflect divineStrike retaliate stoneEndurance deathBurst alert magicWeapons".split(" "));   // alert only matters for surprise; magicWeapons is already part of the attacks
+  // Rules that only builds with format 2 know. An older build refuses anybody who has them, and JavaScript takes over.
+  const NEWER = ["hurtOnly", "kiDash", "wideAura", "relentlessRage"], LATER = NEWER.concat("hurl"); let format = 2;
   class Refused extends Error {}
   const no = why => { throw new Refused(why); };
   const known = (o, list, what) => { for (const k in o) if (o[k] != null && o[k] !== false && !list.includes(k)) no(what + " uses " + k); };
@@ -33,7 +35,7 @@ function RustBridgeFactory(Engine) {
 
   /* One setup being written down. Names become numbers as they turn up. */
   function Writer() {
-    const out = [5], extra = new Map(), queue = [], keys = new Map(["Prone", "Reckless", "Dodging", "Hidden", "Shield", "Stunned"].map((k, i) => [k, i])), pools = new Map([["ki", 10], ["sorcery", 11]]), kinds = new Map();
+    const out = [format > 1 ? 6 : 5], extra = new Map(), queue = [], keys = new Map(["Prone", "Reckless", "Dodging", "Hidden", "Shield", "Stunned", "Rage", "Hurled away"].map((k, i) => [k, i])), pools = new Map([["ki", 10], ["sorcery", 11]]), kinds = new Map();
     const id = (map, k, base) => { if (!map.has(k)) map.set(k, base + map.size); return map.get(k); };
     const key = n => id(keys, n, 0), pool = p => /^slot\d$/.test(p) ? +p[4] : id(pools, p, 10), kind = t => { const i = id(kinds, t, 0); if (i > 29) no("too many kinds of creature"); return i; };
     let own = 0;                                                              // how many sheets are fighting from the start; the others come after them
@@ -96,12 +98,13 @@ function RustBridgeFactory(Engine) {
     }
     function sheet(s, used) {
       for (const k of ["startHp", "phase", "role", "lair"]) if (s[k]) no(s.name + " uses " + k);
-      known(s.traits, TRAITS, s.name);
+      known(s.traits, format > 1 ? TRAITS.concat(LATER) : TRAITS, s.name);
       const T = s.traits, spell = f => yes(s.abilities.some(f)); used = used || new Map();
       put(s.n, s.rank, yes(s.kind === "pc"), s.ac, s.hp, s.temp || 0, s.speed, s.fly || 0, s.reach, s.threat, yes(s.ranged), yes(s.canShoot), yes(s.ranged || s.abilities.some(a => a.heal || a.spell > 0)), yes(s.hasArea), yes(s.metal), yes(s.rusts), yes(s.blinks), s.oneHit, s.attacks,
         spell(a => a.multi), spell(a => a.spell > 0), spell(a => a.spell != null && a.cost !== "reaction"), s.cr == null ? -1 : s.cr, kind(s.type), yes(s.type === "undead"), yes(s.type === "fiend"), yes(s.type === "construct"), s.abil.int, s.mods.str, s.mods.dex, s.prof || 2,
         s.stealth != null ? s.stealth : s.mods.dex + (s.prof || 2) * 2, s.passive || 10 + s.mods.wis, ...STATS.map(k => s.sv[k]), s.dark || 0, s.blind || 0, typeMask(s.res), typeMask(s.imm), typeMask(s.vuln), condMask(s.ci) | (s.ci.includes("frightened") ? 1 << 13 : 0));
       put(yes(T.cunning || T.aggressive), ...FLAGS.map(k => yes(T[k])), ...COUNTS.map(k => T[k] === true ? 1 : T[k] || 0), condMask(T.saveAdv || []), statMask(T.saveStatAdv || []), T.regen ? T.regen.n : 0, T.regen ? typeMask(T.regen.stop) : 0);
+      if (format > 1) { put(...NEWER.map(k => yes(T[k]))); maybe(T.hurl, d => { put(key("Hurl Through Hell")); dice(d); }); }
       for (const k of ["sneak", "martialAdv", "improvedSmite", "hitDie", "deflect"]) maybe(T[k], dice);
       maybe(T.divineStrike, dmg); maybe(T.retaliate, dmg); maybe(T.stoneEndurance, g => { dice(g[0]); put(g[1]); });
       maybe(T.deathBurst, b => { put(b.radius, key("Death Burst")); list(b.dmg, dmg); saving(Object.assign({}, b.save, { half: b.half })); maybe(b.status, x => status(x, s.name)); });
@@ -187,6 +190,7 @@ function RustBridgeFactory(Engine) {
   function start(bytes) {
     loaded = null;
     const x = new WebAssembly.Instance(new WebAssembly.Module(bytes), {}).exports, ints = (p, n) => new Int32Array(x.memory.buffer, p, n);
+    format = x.format ? x.format() : 1;
     return {
       load(data) { const at = x.room(data.length); new Float64Array(x.memory.buffer, at, data.length).set(data);   // room() first: it can move the memory
         return x.load(data.length) === 1; },

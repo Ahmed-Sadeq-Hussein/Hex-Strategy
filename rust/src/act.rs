@@ -591,7 +591,7 @@ impl<'a> Fight<'a> {
                 if let Some(w) = w { if a.as_ref().map_or(true, |a| w.2 > a.score) { act = false; self.wake(u, w); continue; } }
                 let a = match (a, self.u[u].plan.and_then(|b| b.think)) { (Some(a), Some(b)) if !self.trial => Some(self.ponder(u, a, b, Rest { more, quick, surge, dashed })), (a, _) => a };
                 if let Some(a) = a { act = false; if self.ab(u, a.ab).side != Side::Own { self.u[u].fought = true; } self.use_option(u, a); continue; }
-                if self.u[u].bon && dashed == 0.0 && self.u[u].mv > 0 && sh.bonus_dash { self.u[u].bon = false; dashed = 0.5; self.u[u].mv += self.speed(u); continue; }
+                if self.u[u].bon && dashed == 0.0 && self.u[u].mv > 0 && (sh.bonus_dash || (sh.ki_dash && self.u[u].pools[KI] > 0)) { if !sh.bonus_dash { self.u[u].pools[KI] -= 1; } self.u[u].bon = false; dashed = 0.5; self.u[u].mv += self.speed(u); continue; }
                 if sh.ranged || dashed == 2.0 {
                     self.u[u].far = true;                                   // beyond normal range, with disadvantage
                     if let Some(l) = self.best(u, Cost::Action, |_| true).filter(|l| l.t != NONE) { act = false; self.use_option(u, l); self.u[u].far = false; continue; }

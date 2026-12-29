@@ -53,7 +53,7 @@ const CLASSES = {
       if (b.L >= 5) b.speed += 10;
       if (b.L >= 7) { b.t.initAdv = 1; b.say("Fast Movement and Feral Instinct: quicker on the ground and to act."); }
       if (b.L >= 9) { b.t.brutal = b.L >= 17 ? 3 : b.L >= 13 ? 2 : 1; b.say("Brutal Critical: " + b.t.brutal + " extra weapon dice on a critical hit."); }
-      if (b.L >= 11) { b.t.relentless = 1; b.say("Relentless Rage."); }
+      if (b.L >= 11) { b.t.relentlessRage = 1; b.say("Relentless Rage: while raging, a Constitution save (DC 10, 5 more each time) keeps you standing at 1 hit point."); }
       if (b.L >= 20) { b.abil.str += 4; b.abil.con += 4; b.say("Primal Champion: +4 Strength and Constitution."); }
     },
     subs: {
@@ -104,7 +104,7 @@ const CLASSES = {
     }
   },
   fighter: {
-    name: "Fighter", hd: 10, saves: ["str", "con"], order: ["str", "con", "dex", "wis", "cha", "int"], armour: "heavy", weapons: ["greatsword", "longsword", "glaive", "longbow"], extra: 5,
+    name: "Fighter", hd: 10, saves: ["str", "con"], order: ["str", "con", "dex", "wis", "cha", "int"], armour: "heavy", weapons: ["greatsword", "longsword", "glaive", "longbow"], extra: 5, boosts: [6, 14], bowOrder: ["dex", "con", "str", "wis", "cha", "int"],
     text: "Reliable weapon master with a burst of extra action.",
     f(b) {
       b.add({ id: "second-wind", name: "Second Wind", cost: "bonus", side: "self", use: { per: 1 }, heal: "1d10+" + b.L }); b.say("Second Wind.");
@@ -128,7 +128,7 @@ const CLASSES = {
       b.monkDie = die; b.speed += b.L >= 18 ? 30 : b.L >= 14 ? 25 : b.L >= 10 ? 20 : b.L >= 6 ? 15 : b.L >= 2 ? 10 : 0;
       b.fist = { id: "fist", name: "Unarmed strike", cost: "action", attack: b.pb + b.m("dex") + b.gear, melee: true, range: 5, weapon: true, magical: b.L >= 6 || b.gear > 0, plus: b.gear, dmg: [[die + "+" + (b.m("dex") + b.gear), "bludgeoning"]] };
       b.abilities.push(b.fist, Object.assign({}, b.fist, { id: "martial-arts", name: "Martial Arts", cost: "bonus", follow: 1 }));
-      if (b.L >= 2) { b.pool("ki", b.L); b.abilities.push({ id: "flurry", name: "Flurry of Blows", cost: "bonus", follow: 1, use: { res: "ki" }, multi: ["fist", "fist"] }); b.say("Flurry of Blows (ki)."); b.add(self("Patient Defense", { mods: { disAgainst: 1, saveAdv: ["dex"] }, rounds: 1 }, { follow: 1, use: { res: "ki" } })); b.say("Patient Defense (ki)."); b.t.cunning = 1; }
+      if (b.L >= 2) { b.pool("ki", b.L); b.abilities.push({ id: "flurry", name: "Flurry of Blows", cost: "bonus", follow: 1, use: { res: "ki" }, multi: ["fist", "fist"] }); b.say("Flurry of Blows (ki)."); b.add(self("Patient Defense", { mods: { disAgainst: 1, saveAdv: ["dex"] }, rounds: 1 }, { follow: 1, use: { res: "ki" } })); b.say("Patient Defense and Step of the Wind (ki)."); b.t.kiDash = 1; }
       if (b.L >= 3) { b.t.deflect = "1d10+" + (b.m("dex") + b.L); b.say("Deflect Missiles."); }
       if (b.L >= 5) { b.t.stunStrike = b.dc; b.say("Stunning Strike (ki)."); }
       if (b.L >= 7) { b.t.evasion = 1; b.say("Evasion."); }
@@ -151,6 +151,7 @@ const CLASSES = {
       if (b.L >= 2) { b.t.smite = 1; b.style = 1; b.say("Divine Smite."); }
       if (b.L >= 6) { b.t.saveAura = Math.max(1, b.m("cha")); b.say("Aura of Protection: +" + b.t.saveAura + " to nearby allies' saves."); }
       if (b.L >= 10) { b.t.courage = 1; b.say("Aura of Courage: nearby allies cannot be frightened."); }
+      if (b.L >= 18) { b.t.wideAura = 1; b.say("Both auras reach 30 feet instead of 10."); }
       if (b.L >= 11) { b.t.improvedSmite = "1d8"; b.say("Improved Divine Smite."); }
     },
     subs: {
@@ -163,13 +164,13 @@ const CLASSES = {
     name: "Ranger", hd: 10, saves: ["str", "dex"], order: ["dex", "wis", "con", "str", "int", "cha"], armour: "medium", weapons: ["longbow", "shortswords", "rapiershield"], extra: 5, cast: "half", stat: "wis",
     spells: ["hunter's mark", "cure wounds", "spike growth", "fog cloud", "silence", "conjure animals"], text: "Marks a target and wears it down from afar.", f(b) { if (b.L >= 2) { b.style = 1; b.say("Fighting Style: +2 to hit with bows."); } },
     subs: {
-      hunter: { name: "Hunter", text: "Colossus Slayer: +1d8 damage once a turn. Later, hard to hit twice.", f(b) { b.t.hitDie = "1d8"; if (b.L >= 7) b.t.multiDefense = 1; if (b.L >= 15) b.t.uncanny = 1; } },
+      hunter: { name: "Hunter", text: "Colossus Slayer: +1d8 damage once a turn against anyone already hurt. Later, hard to hit twice.", f(b) { b.t.hitDie = "1d8"; b.t.hurtOnly = 1; if (b.L >= 7) b.t.multiDefense = 1; if (b.L >= 15) b.t.uncanny = 1; } },
       snare: { name: "Snare Keeper", own: 1, text: "Throws nets and traps that hold a group in place.", f(b) { b.add({ id: "snare", name: "Snare Field", cost: "bonus", range: 60, use: { per: 2 }, save: { stat: "str", dc: b.dc }, area: { shape: "cube", size: 15, selective: 1 }, status: { name: "Snared", conds: ["restrained"], escape: b.dc } }); } },
       nightstalker: { name: "Night Stalker", own: 1, text: "Strikes first, unseen, and sees in the dark.", f(b) { b.dark = 120; b.t.init = (b.t.init || 0) + b.m("wis"); b.add(self("First Shadow", { conds: ["invisible"], rounds: 1 }, { use: { per: 1 } })); } }
     }
   },
   rogue: {
-    name: "Rogue", hd: 8, saves: ["dex", "int"], order: ["dex", "con", "wis", "cha", "int", "str"], armour: "light", weapons: ["shortswords", "rapier", "shortbow"],
+    name: "Rogue", hd: 8, saves: ["dex", "int"], order: ["dex", "con", "wis", "cha", "int", "str"], armour: "light", weapons: ["shortswords", "rapier", "shortbow"], boosts: [10],
     text: "One precise, deadly hit a turn.",
     f(b) { b.t.sneak = Math.ceil(b.L / 2) + "d6"; b.say("Sneak Attack " + b.t.sneak + "."); if (b.L >= 2) { b.t.nimble = 1; b.t.cunning = 1; b.say("Cunning Action."); } if (b.L >= 5) { b.t.uncanny = 1; b.say("Uncanny Dodge."); } if (b.L >= 7) { b.t.evasion = 1; b.say("Evasion."); } if (b.L >= 15) { b.saves.push("wis"); b.say("Slippery Mind."); } if (b.L >= 18) { b.t.elusive = 1; b.say("Elusive: no attack has advantage against you."); } if (b.L >= 20) { b.t.strokeOfLuck = 1; b.say("Stroke of Luck."); } },
     subs: {
@@ -193,7 +194,7 @@ const CLASSES = {
     cantrips: ["eldritch blast"], spells: ["burning hands", "bane", "hold person", "misty step", "shatter", "scorching ray", "fear", "hypnotic pattern", "counterspell", "darkness", "blight", "hold monster", "hellish rebuke"],
     text: "Steady force blasts and a few strong spells.", f(b) { if (b.L >= 2) { b.blast = b.m("cha"); b.say("Agonizing Blast: adds Charisma to every beam."); } b.arcanum = [[11, "circle of death"], [13, "finger of death"], [15, "power word stun"]].filter(q => b.L >= q[0]).map(q => q[1]); if (b.arcanum.length) b.say("Mystic Arcanum: " + b.arcanum.map(titleCase).join(", ") + ", once each."); },
     subs: {
-      fiend: { name: "The Fiend", text: "Kills grant extra hit points. Adds Fireball.", f(b) { b.t.killTemp = b.L + b.m("cha"); b.spells.unshift("fireball"); if (b.L >= 10) b.res.push("fire"); if (b.L >= 14) b.add({ id: "hurl", name: "Hurl Through Hell", cost: "bonus", follow: 1, attack: 99, melee: false, range: 60, magical: 1, use: { per: 1 }, dmg: [["10d10", "psychic"]] }); } },
+      fiend: { name: "The Fiend", text: "Kills grant extra hit points. Adds Fireball.", f(b) { b.t.killTemp = b.L + b.m("cha"); b.spells.unshift("fireball"); if (b.L >= 10) b.res.push("fire"); if (b.L >= 14) { b.t.hurl = "10d10"; b.say("Hurl Through Hell: once a day, a hit sends the target away for a turn and deals 10d10 psychic damage. Fiends are immune."); } } },
       drowned: { name: "The Drowned One", own: 1, text: "Cold tentacles hold an enemy still.", f(b) { b.res.push("cold"); b.add({ id: "drowned-grasp", name: "Drowned Grasp", cost: "bonus", range: 60, magical: 1, use: { per: 2 }, save: { stat: "str", dc: b.dc }, dmg: [[(1 + Math.floor(b.L / 5)) + "d8", "cold"]], status: { name: "Grasped", conds: ["restrained"], escape: b.dc } }); } },
       palelady: { name: "The Pale Lady", own: 1, text: "Healing whispers, and invisibility at the start.", f(b) { b.add({ id: "pale-whisper", name: "Pale Whisper", cost: "bonus", side: "ally", range: 60, use: { per: 2 }, heal: (1 + Math.floor(b.L / 3)) + "d6+" + b.m("cha") }); b.add(self("Pale Veil", { conds: ["invisible"], rounds: 1 }, { use: { per: 1 } })); } }
     }
@@ -212,16 +213,18 @@ const CLASSES = {
 const ARRAY = [15, 14, 13, 12, 10, 8];
 
 /* Standard array in the class's favourite order, background bonuses, then level-up increases. */
-function autoScores(cls, level, bg, feats) {
-  const c = CLASSES[cls], s = {};
-  c.order.forEach((k, i) => s[k] = ARRAY[i]);
+function autoScores(cls, level, bg, feats, weapon) {
+  const c = CLASSES[cls], s = {}, order = c.bowOrder && (WEAPONS[weapon] || {}).range ? c.bowOrder : c.order;
+  order.forEach((k, i) => s[k] = ARRAY[i]);
   if (BACKGROUNDS[bg]) { s[BACKGROUNDS[bg].bonus[0]] += 2; s[BACKGROUNDS[bg].bonus[1]] += 1; }
-  return raiseScores(s, c, level, feats);
+  return raiseScores(s, order, boostLevels(cls), level, feats);
 }
-function raiseScores(s, c, level, feats) {                        // the first feat is free, each later one takes the place of +2
+/* Levels that raise ability scores. Fighters and rogues get more of them. */
+const boostLevels = cls => [4, 8, 12, 16, 19].concat((CLASSES[cls] || {}).boosts || []).sort((a, b) => a - b);
+function raiseScores(s, order, boosts, level, feats) {            // the first feat is free, each later one takes the place of +2
   s = Object.assign({}, s);
-  let pts = Math.max(0, [4, 8, 12, 16, 19].filter(l => level >= l).length - Math.max(0, (feats || 0) - 1)) * 2;
-  for (const k of c.order) while (pts > 0 && s[k] < 20) { s[k]++; pts--; }
+  let pts = Math.max(0, boosts.filter(l => level >= l).length - Math.max(0, (feats || 0) - 1)) * 2;
+  for (const k of order) while (pts > 0 && s[k] < 20) { s[k]++; pts--; }
   return s;
 }
 
@@ -229,7 +232,7 @@ function raiseScores(s, c, level, feats) {                        // the first f
 function makeCharacter(o) {
   const c = CLASSES[o.cls], race = RACES[o.race] || RACES.human, bg = BACKGROUNDS[o.bg] || { bonus: [] }, L = Math.max(1, Math.min(20, o.level | 0 || 1));
   if (!c) throw new Error("Unknown class: " + o.cls);
-  const abil = o.scores ? Object.assign({}, o.scores) : autoScores(o.cls, L, o.bg, Math.min(featRoom(L), (o.feats || []).filter(f => FEATS[f]).length));
+  const abil = o.scores ? Object.assign({}, o.scores) : autoScores(o.cls, L, o.bg, Math.min(featRoom(L, o.cls), (o.feats || []).filter(f => FEATS[f]).length), o.weapon);
   const m = k => Engine.mod(abil[k]), pb = 2 + Math.floor((L - 1) / 4), gear = o.gear == null || o.gear === "" ? (L >= 17 ? 3 : L >= 11 ? 2 : L >= 5 ? 1 : 0) : o.gear | 0;
   const b = {
     L, m, pb, gear, abil, t: {}, abilities: [], pools: {}, features: [], res: (race.res || []).slice(), speed: race.speed, dark: race.dark || 0, armour: c.armour, cast: c.cast, stat: c.stat, spells: (c.spells || []).slice(),
@@ -253,7 +256,7 @@ function makeCharacter(o) {
   const feats = [], noFeat = [];
   for (const id of [...new Set(o.feats || [])]) {
     const f = FEATS[id]; if (!f) continue;
-    const why = feats.length >= featRoom(L) ? "no room at this level" : L < (f.min || 1) ? "needs level " + f.min : f.need ? f.need(b) : "";
+    const why = feats.length >= featRoom(L, o.cls) ? "no room at this level" : L < (f.min || 1) ? "needs level " + f.min : f.need ? f.need(b) : "";
     if (why) { noFeat.push([id, why]); continue; }
     if (f.f) f.f(b); feats.push(f); b.features.push(f.name + ": " + f.text);
   }
