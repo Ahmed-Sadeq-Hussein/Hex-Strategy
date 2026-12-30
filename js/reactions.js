@@ -63,5 +63,31 @@
   fix("rust-monster", "antennae", a => { a.eager = 4; });                 // what the creature is known for
   fix("dretch", "fetid-cloud", a => { a.area = { shape: "aura", size: 10, self: 1 }; a.range = 0; });
   fix("air-elemental-bf", "whirlwind", a => { a.area = { shape: "aura", size: 5, self: 1 }; a.range = 0; });
+  /* Holds that were never holds: the text only says when the creature may use the ability. */
+  const noStatus = a => { delete a.status; };
+  for (const id of ["ankheg", "ankheg-bf"]) fix(id, "acid-spray", noStatus);
+  fix("zombie-bf", "rotten-hold", a => { delete a.status; a.held = 1; });
+  for (const id of ["crocodile-bf", "giant-crocodile-bf"]) fix(id, "death-roll", noStatus);
+  fix("mimic-2024", "bite", a => { delete a.rider; });
+  fix("kraken-bf", "fling", a => { a.status = Object.assign({ maxSize: "large" }, PRONE); });
+  fix("darkmantle-bf", "topple", a => { a.status = Object.assign({}, PRONE); });
+  fix("phase-spider-bf", "phasing-web", a => { a.rider.status.escape = 13; });
+  fix("stone-giant-bf", "wrestle", a => { a.held = 1; a.status = { name: "Pinned", conds: ["prone", "restrained"], escape: 17, bound: 1 }; });
+  fix("frost-giant-bf", "wintry-blast", a => { a.status = { name: "Chilled", conds: [], mods: { speed: 0.5 }, until: "tgtEnd", rounds: 1 }; });
+  fix("fire-giant-bf", "pyroclastic-surge", a => { a.push = 3; a.status = { name: "Poisoned", conds: ["poisoned"], until: "tgtEnd", rounds: 1 }; });
+  /* Turning to stone takes two failed saves. */
+  const stony = dc => ({ name: "Turning to stone", conds: ["restrained"], saveEnds: 1, dc, worsen: { name: "Petrified", conds: ["petrified"], rounds: 99 } });
+  for (const id of ["gorgon", "gorgon-bf"]) fix(id, "petrifying-breath", a => { a.status = stony(13); });
+  fix("cockatrice-bf", "serrated-beak", a => { a.rider.status = stony(11); });
+  for (const [id, dc] of [["basilisk-bf", 12], ["medusa-bf", 14]]) for (const z of (by.get(id) || {}).innate || []) if (z.name === "Petrifying Gaze") z.status = stony(dc);
+  /* Magic resistance is no help against a claw, a web or a cloud of gas. */
+  const BODILY = /breath|spray|spit|(^|-)webs?(-|$)|spore|gas$|constrict|death-roll|engulf|swallow|whelm|topple|avalanche|thrash|trampl|charge|rush|slap|bash|kick|butt|shoulder|pummel|(^|-)(maul|rend|rake|sting|bite|punch|tail|dash|rope|hold|grapple|trap)(-|$)|leap|stomp|tremor|quak|boulder|(^|-)ink(-|$)|wing-attack|slide|bounce|sweep|fling|tentacle|squeeze|flask|poison|mushroom|wrestle/, SPELLISH = ["gelatinous-cube-2024", "horned-devil-2024", "rend-mind", "breath-of-flinders"];
+  for (const m of MONSTERS) for (const a of m.abilities) {
+    if (a.save && a.spell == null && a.magical && m.src !== "own" && BODILY.test(a.id) && !SPELLISH.includes(m.id) && !SPELLISH.includes(a.id)) a.magical = false;
+    const c = a.spell != null && SPELLS[a.name.toLowerCase()]; if (!c) continue;                          // spells written out on a sheet
+    for (const k of ["push", "darts", "noCover"]) if (c[k]) a[k] = c[k];
+    if (c.status && c.status.crash && a.status) a.status.crash = 1; if (c.zone && c.zone.status && c.zone.status.deft && a.zone && a.zone.status) a.zone.status.deft = 1;
+  }
+  for (const m of MONSTERS) Engine.wayOut(m);
   fix("gibbering-mouther", "blinding-spittle", a => { a.area = { shape: "sphere", size: 5 }; a.range = 15; });
 })();

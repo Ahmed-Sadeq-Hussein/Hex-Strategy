@@ -28,17 +28,22 @@ pub struct StatusDef {
     pub key: u16, pub conds: u32, pub m: Mods, pub rounds: i32, pub has_until: bool, pub until: Until, pub save_ends: i32, pub save_hurt: i32, pub save_stat: Option<usize>, pub dc: i32,
     pub end_on_dmg: bool, pub shrug: bool, pub wake: bool, pub escape: i32, pub dot: Option<Dmg>, pub once: bool, pub bound: bool, pub temp: Option<Dice>, pub temp_turn: i32, pub worsen: Option<Box<StatusDef>>,
     pub cap: i32, pub max_rank: i32, pub max_hp: i32, pub only: Option<u32>, pub not: u32, pub charm: bool, pub aura: bool,
+    /// `crash`: whoever it leaves loses a turn. `brute`: only strength gets out of it.
+    pub crash: bool, pub brute: bool,
+    /// `frail`: attacking or casting ends it. `images`: copies that can take a hit instead.
+    pub frail: bool, pub images: i32,
 }
 impl StatusDef {
     fn plain(key: u16, conds: u32, rounds: i32, until: Option<Until>, m: Mods) -> StatusDef {
         StatusDef { key, conds, m, rounds, has_until: until.is_some(), until: until.unwrap_or(Until::SrcStart), save_ends: 0, save_hurt: 0, save_stat: None, dc: 0, end_on_dmg: false, shrug: false, wake: false, escape: 0, dot: None, once: false, bound: false,
-            temp: None, temp_turn: 0, worsen: None, cap: 0, max_rank: 9, max_hp: 0, only: None, not: 0, charm: false, aura: false }
+            temp: None, temp_turn: 0, worsen: None, cap: 0, max_rank: 9, max_hp: 0, only: None, not: 0, charm: false, aura: false, crash: false, brute: false, frail: false, images: 0 }
     }
 }
 /// Effects the rules themselves hand out. Their numbers are fixed in `js/rust-bridge.js`.
-pub struct Common { pub prone: StatusDef, pub reckless: StatusDef, pub dodging: StatusDef, pub hidden: StatusDef, pub shield: StatusDef, pub stunned: StatusDef, pub hurled: StatusDef }
+pub struct Common { pub prone: StatusDef, pub reckless: StatusDef, pub dodging: StatusDef, pub hidden: StatusDef, pub shield: StatusDef, pub stunned: StatusDef, pub hurled: StatusDef, pub lethargic: StatusDef, pub aiming: StatusDef }
 /// The key of the Rage status, set aside by the bridge like those of the shared statuses.
 pub const RAGE: u16 = 6;
+pub const HIDDEN: u16 = 3;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Save { pub stat: usize, pub dc: i32, pub half: bool }
@@ -58,7 +63,7 @@ pub enum Cost { Action, Bonus, Reaction, Legendary }
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Side { Foe, Ally, Own }
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Special { None, Sleep, Counterspell, Shield, Parry, Cut }
+pub enum Special { None, Sleep, Counterspell, Shield, Parry, Cut, Dispel }
 /// `Recharge` and `Per` start with the place where the use is written down. A beast shape shares those places with whoever wears it.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Limit { None, Recharge(usize, i32), Pool(usize, i32), Per(usize, i32) }
@@ -79,12 +84,16 @@ pub struct Ability {
     pub die: Option<Dice>, pub bonus: i32, pub any: bool, pub ally: bool, pub far_only: bool, pub own: bool, pub near: i32, pub only: bool, pub halves: bool, pub take: bool, pub dire: bool, pub types: u32, pub counter: bool, pub modifier: i32,
     /// Legendary actions: what it costs, once a round only, and how much it lets the creature move first or afterwards.
     pub legend: i32, pub once_round: bool, pub step: f64, pub step_feet: i32, pub step_safe: bool, pub after: f64, pub dash: f64,
+    /// Squares it pushes whoever fails, hits that each test concentration on their own, and whether cover is no help.
+    pub push: i32, pub darts: i32, pub no_cover: bool,
+    /// Brings back the dead, kills outright at this many hit points, and for Dispel Magic: only on friends, and never fails.
+    pub raise: bool, pub slay: i32, pub mine: bool, pub sure: bool,
     /// Sheets of the shapes it can take.
     pub forms: Vec<usize>, pub summon: Option<Summon>,
 }
 impl Ability {
     pub fn far(&self) -> i32 { if self.long > 0 { self.long } else { self.range } }
-    pub fn can_ready(&self) -> bool { self.weapon && self.attack.is_some() && !self.multi && self.cost == Cost::Action && !self.daily && self.limit == Limit::None && !self.passive }
+    pub fn can_ready(&self) -> bool { self.weapon && self.attack.is_some() && self.area.is_none() && !self.multi && self.cost == Cost::Action && !self.daily && self.limit == Limit::None && !self.passive }
     pub fn magic(&self) -> bool { self.magical || self.spell.is_some() }
     pub fn conds(&self) -> u32 { self.status.as_ref().map_or(0, |s| s.conds) }
 }
@@ -101,7 +110,7 @@ pub struct Sheet {
     pub pack: bool, pub flyby: bool, pub nimble: bool, pub reckless: bool, pub undead_fort: bool, pub relentless: bool, pub magic_res: bool, pub sunlight: bool, pub lucky: bool, pub war_caster: bool, pub danger_sense: bool, pub evasion: bool, pub courage: bool, pub uncanny: bool,
     pub elusive: bool, pub stroke_of_luck: bool, pub retaliation: bool, pub multi_defense: bool, pub smite: bool, pub quicken: bool, pub pin: bool, pub cleave: bool, pub great_weapon: bool, pub savage: bool, pub heavy_swing: bool, pub long_shot: bool, pub prowess: bool, pub no_crit: bool,
     pub extra_react: i32, pub extra_act: i32, pub init: i32, pub init_adv: i32, pub surge: i32, pub crit_range: i32, pub brutal: i32, pub indomitable: i32, pub second: i32, pub save_aura: i32, pub survivor: i32, pub stun_strike: i32, pub kill_temp: i32, pub plate: i32, pub legendary: i32, pub leg_res: i32,
-    pub save_adv: u32, pub save_stat_adv: u32, pub regen: i32, pub regen_stop: u32, pub hurt_only: bool, pub ki_dash: bool, pub wide_aura: bool, pub relentless_rage: bool, pub hurl: Option<(u16, Dice)>, pub sneak: Option<Dice>, pub martial: Option<Dice>, pub improved_smite: Option<Dice>, pub hit_die: Option<Dice>, pub deflect: Option<Dice>,
+    pub save_adv: u32, pub save_stat_adv: u32, pub regen: i32, pub regen_stop: u32, pub hurt_only: bool, pub ki_dash: bool, pub wide_aura: bool, pub relentless_rage: bool, pub aim: bool, pub devotion: bool, pub frenzy: i32, pub absorb: i32, pub own_luck: Option<Dice>, pub hurl: Option<(u16, Dice)>, pub sneak: Option<Dice>, pub martial: Option<Dice>, pub improved_smite: Option<Dice>, pub hit_die: Option<Dice>, pub deflect: Option<Dice>,
     pub divine_strike: Option<Dmg>, pub retaliate: Option<Dmg>, pub stone: Option<(Dice, i32)>, pub burst: Option<(i32, Ability)>, pub pools: Vec<(usize, i32)>,
     pub abilities: Vec<Ability>, pub used: usize, pub oas: Vec<usize>, pub rx: Vec<Vec<usize>>, pub always: Vec<StatusDef>, pub innate: Vec<ZoneDef>,
 }
@@ -157,7 +166,7 @@ impl Reader<'_> {
             until: match self.int() { 0 => Until::SrcStart, 1 => Until::Stand, 2 => Until::TgtEnd, 3 => Until::Hurt, _ => Until::Aura },
             save_ends: self.int(), save_hurt: self.int(), save_stat: { let k = self.int(); if (0..6).contains(&k) { Some(k as usize) } else { None } }, dc: self.int(), end_on_dmg: self.yes(), shrug: self.yes(), wake: self.yes(), escape: self.int(), dot: self.maybe(|r| r.dmg()),
             once: self.yes(), bound: self.yes(), temp: self.maybe(|r| r.dice()), temp_turn: self.int(), worsen: if self.yes() { if self.i >= self.v.len() { self.bad = true; None } else { Some(Box::new(self.status())) } } else { None },
-            cap: self.int(), max_rank: self.int(), max_hp: self.int(), only: { let (on, m) = (self.yes(), self.bits()); if on { Some(m) } else { None } }, not: self.bits(), charm: self.yes(), aura: self.yes(),
+            cap: self.int(), max_rank: self.int(), max_hp: self.int(), only: { let (on, m) = (self.yes(), self.bits()); if on { Some(m) } else { None } }, not: self.bits(), charm: self.yes(), aura: self.yes(), crash: self.yes(), brute: self.yes(), frail: self.yes(), images: self.int(),
         }
     }
     fn save(&mut self) -> Save { let (stat, dc, half) = (self.len(), self.int(), self.yes()); if stat > 5 { self.bad = true; } Save { stat: stat.min(5), dc, half } }
@@ -181,10 +190,10 @@ impl Reader<'_> {
             count: self.int(), targets: self.int(), has_dmg: self.yes(), dmg: self.dmgs(), parts: self.list(|r| r.len()), ranges: self.list(|r| r.int()), alt: { let k = self.int(); if k < 0 { None } else { Some(k as usize) } },
             adv_dmg: self.maybe(|r| r.dmg()), crit_dmg: self.maybe(|r| r.dmg()), charge: self.maybe(|r| (r.dice(), r.int())), rider: self.maybe(|r| r.rider()), combo: self.maybe(|r| r.rider()), save: self.maybe(|r| r.save()), status: self.maybe(|r| r.status()), heal: self.maybe(|r| r.dice()),
             up_dmg: self.maybe(|r| r.dice()), up_heal: self.maybe(|r| r.dice()), up_zone: self.maybe(|r| r.dice()), up_targets: self.int(), up_count: self.int(), area: self.maybe(|r| r.area()), zone: self.maybe(|r| r.zone()), grants: self.maybe(|r| r.status()),
-            special: match self.int() { 1 => Special::Sleep, 2 => Special::Counterspell, 3 => Special::Shield, 4 => Special::Parry, 5 => Special::Cut, _ => Special::None }, pool: self.maybe(|r| r.dice()),
+            special: match self.int() { 1 => Special::Sleep, 2 => Special::Counterspell, 3 => Special::Shield, 4 => Special::Parry, 5 => Special::Cut, 6 => Special::Dispel, _ => Special::None }, pool: self.maybe(|r| r.dice()),
             destroy: self.num(), eager: self.num(), lifesteal: self.num(), corrode: self.yes(), half_at: self.yes(), held: self.int(), teleport: self.int(), leave: self.maybe(|r| (r.int(), r.dmgs())), cure: self.bits(),
             die: self.maybe(|r| r.dice()), bonus: self.int(), any: self.yes(), ally: self.yes(), far_only: self.yes(), own: self.yes(), near: self.int(), only: self.yes(), halves: self.yes(), take: self.yes(), dire: self.yes(), types: self.bits(), counter: self.yes(), modifier: self.int(),
-            legend: self.int(), once_round: self.yes(), step: self.num(), step_feet: self.int(), step_safe: self.yes(), after: self.num(), dash: self.num(), forms: self.list(|r| r.len()),
+            legend: self.int(), once_round: self.yes(), step: self.num(), step_feet: self.int(), step_safe: self.yes(), after: self.num(), dash: self.num(), push: self.int(), darts: self.int(), no_cover: self.yes(), raise: self.yes(), slay: self.int(), mine: self.yes(), sure: self.yes(), forms: self.list(|r| r.len()),
             summon: self.maybe(|r| Summon { range: r.int(), rounds: r.int(), max: r.int(), corpse: { let (on, m) = (r.yes(), r.bits()); if on { Some(m) } else { None } }, list: r.list(|r| (r.len(), r.int(), r.int())) }),
         }
     }
@@ -196,7 +205,7 @@ impl Reader<'_> {
             pack: self.yes(), flyby: self.yes(), nimble: self.yes(), reckless: self.yes(), undead_fort: self.yes(), relentless: self.yes(), magic_res: self.yes(), sunlight: self.yes(), lucky: self.yes(), war_caster: self.yes(), danger_sense: self.yes(), evasion: self.yes(), courage: self.yes(), uncanny: self.yes(),
             elusive: self.yes(), stroke_of_luck: self.yes(), retaliation: self.yes(), multi_defense: self.yes(), smite: self.yes(), quicken: self.yes(), pin: self.yes(), cleave: self.yes(), great_weapon: self.yes(), savage: self.yes(), heavy_swing: self.yes(), long_shot: self.yes(), prowess: self.yes(), no_crit: self.yes(),
             extra_react: self.int(), extra_act: self.int(), init: self.int(), init_adv: self.int(), surge: self.int(), crit_range: self.int(), brutal: self.int(), indomitable: self.int(), second: self.int(), save_aura: self.int(), survivor: self.int(), stun_strike: self.int(), kill_temp: self.int(), plate: self.int(), legendary: self.int(), leg_res: self.int(),
-            save_adv: self.bits(), save_stat_adv: self.bits(), regen: self.int(), regen_stop: self.bits(), hurt_only: self.yes(), ki_dash: self.yes(), wide_aura: self.yes(), relentless_rage: self.yes(), hurl: self.maybe(|r| (r.num() as u16, r.dice())), sneak: self.maybe(|r| r.dice()), martial: self.maybe(|r| r.dice()), improved_smite: self.maybe(|r| r.dice()), hit_die: self.maybe(|r| r.dice()), deflect: self.maybe(|r| r.dice()),
+            save_adv: self.bits(), save_stat_adv: self.bits(), regen: self.int(), regen_stop: self.bits(), hurt_only: self.yes(), ki_dash: self.yes(), wide_aura: self.yes(), relentless_rage: self.yes(), aim: self.yes(), devotion: self.yes(), frenzy: self.int(), absorb: self.int(), own_luck: self.maybe(|r| r.dice()), hurl: self.maybe(|r| (r.num() as u16, r.dice())), sneak: self.maybe(|r| r.dice()), martial: self.maybe(|r| r.dice()), improved_smite: self.maybe(|r| r.dice()), hit_die: self.maybe(|r| r.dice()), deflect: self.maybe(|r| r.dice()),
             divine_strike: self.maybe(|r| r.dmg()), retaliate: self.maybe(|r| r.dmg()), stone: self.maybe(|r| (r.dice(), r.int())),
             burst: self.maybe(|r| { let radius = r.int(); let mut a = blank(); a.key = r.num() as u16; a.dmg = r.dmgs(); a.has_dmg = true; a.magical = true; a.save = Some(r.save()); a.status = r.maybe(|r| r.status()); (radius, a) }),
             pools: self.list(|r| (r.len(), r.int())), abilities: self.list(|r| r.ability()), used: self.len(), oas: self.list(|r| r.len()), rx: (0..13).map(|_| self.list(|r| r.len())).collect(), always: self.list(|r| r.status()), innate: self.list(|r| r.zone()),
@@ -208,7 +217,7 @@ fn blank() -> Ability {
     Ability { cost: Cost::Action, multi: false, attack: None, weapon: false, melee: false, covered: false, passive: false, side: Side::Foe, spell: None, slot: 0, grows: false, daily: false, range: 5, long: 0, avg: 0.0, magical: false, finesse: false, vs_grappled: false, innate: false, conc: false, follow: false, not_self: false,
         needs: None, key: 0, limit: Limit::None, count: 1, targets: 1, has_dmg: false, dmg: vec![], parts: vec![], ranges: vec![5], alt: None, adv_dmg: None, crit_dmg: None, charge: None, rider: None, combo: None, save: None, status: None, heal: None, up_dmg: None, up_heal: None, up_zone: None, up_targets: 0, up_count: 0,
         area: None, zone: None, grants: None, special: Special::None, pool: None, destroy: -1.0, eager: 0.0, lifesteal: 0.0, corrode: false, half_at: false, held: 0, teleport: 0, leave: None, cure: 0, die: None, bonus: 0, any: false, ally: false, far_only: false, own: false, near: 0, only: false, halves: false, take: false, dire: false, types: 0, counter: false, modifier: 0,
-        legend: 1, once_round: false, step: 0.0, step_feet: 0, step_safe: false, after: 0.0, dash: 0.0, forms: vec![], summon: None }
+        legend: 1, once_round: false, step: 0.0, step_feet: 0, step_safe: false, after: 0.0, dash: 0.0, raise: false, slay: 0, mine: false, sure: false, forms: vec![], summon: None }
 }
 fn common() -> Common {
     let m = Mods { speed: -1.0, dmg_type: 99, ..Mods::default() };
@@ -220,6 +229,8 @@ fn common() -> Common {
         shield: StatusDef::plain(4, 0, 1, None, Mods { ac: 5, ..m }),
         stunned: StatusDef::plain(5, 1 << 9, 1, Some(Until::SrcStart), m),
         hurled: StatusDef::plain(7, 1 << 3, 1, Some(Until::SrcStart), m),
+        lethargic: StatusDef::plain(8, 1 << 3 | 1 << 14, 1, Some(Until::TgtEnd), m),
+        aiming: StatusDef { once: true, ..StatusDef::plain(9, 0, 1, None, Mods { adv_atk: 2, ..m }) },
     }
 }
 
@@ -228,7 +239,7 @@ pub fn slot(n: i32, fly: bool) -> usize { (n as usize - 1) * 2 + fly as usize }
 impl Setup {
     pub fn read(v: &[f64]) -> Option<Setup> {
         let mut r = Reader { v, i: 0, bad: false };
-        if r.int() != 6 { return None; }
+        if r.int() != 7 { return None; }
         let (w, h, light) = (r.int(), r.int(), r.int());
         if !(1..=180).contains(&w) || !(1..=180).contains(&h) { return None; }
         let hazard = r.dmg();

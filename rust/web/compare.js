@@ -58,7 +58,7 @@ const Compare = (() => {
     }
     return out.join("\n");
   }
-  const RARE = ["burns away", "to counter", "loses concentration", "stands", "Blink", "answers with", "Second", "falls asleep", "drifts", "breaks free", " calls ", " raises ", "disappears", "turns into", "turns back (beaten", "legendary resistance", "legendary action to move", "through hell", "Rage keeps it standing"];
+  const RARE = ["burns away", "to counter", "loses concentration", "stands", "Blink", "answers with", "Second", "falls asleep", "drifts", "breaks free", " calls ", " raises ", "disappears", "turns into", "turns back (beaten", "legendary resistance", "legendary action to move", "through hell", "Rage keeps it standing", " pushes ", "lethargic", "turning to stone", "petrified", "lies helpless", ": banished", "is dispelled", "returns to life", "loses the turn (commanded)", "mirror image", "gave itself away", "patron's luck", "Power Word Kill", "Volley", "casts Lesser Restoration", "takes aim"];
   /* A result without the things the Rust engine leaves out. */
   const lean = f => Object.assign({}, f, { log: null, units: (f.units || []).map(u => { const S = Object.assign({}, u.S); delete S.slots; delete S.did; delete S.called; return Object.assign({}, u, { S }); }) });
   /* The first place where two results differ. */

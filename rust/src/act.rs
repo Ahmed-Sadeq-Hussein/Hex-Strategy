@@ -85,7 +85,7 @@ impl<'a> Fight<'a> {
         let (d, src, up, conc, innate): (&'a ZoneDef, usize, _, _, _) = (q.def, q.src, q.up, q.conc, q.innate);
         if let Some(s) = &d.status { if !d.has_dmg && (self.immune(u, s, None) || self.has_key(u, s.key)) { return; } }
         let conds = d.status.as_ref().map_or(0, |s| s.conds);
-        let ok = d.save.map_or(false, |s| self.save(u, s.stat, s.dc, SaveBy { magic: !innate, conds, severe: conds & cond::NO_ACT != 0, ..SaveBy::default() }));
+        let ok = !self.u[u].down && d.save.map_or(false, |s| self.save(u, s.stat, s.dc, SaveBy { magic: !innate, conds, severe: conds & cond::NO_ACT != 0, ..SaveBy::default() }));
         if d.has_dmg && (!ok || d.half) {
             let parts: Vec<(i32, u8)> = d.dmg.iter().enumerate().map(|(i, &(q, ty))| {
                 let mut n = self.r.roll(q, false);
@@ -96,10 +96,10 @@ impl<'a> Fight<'a> {
             if self.z[z].pool != 0 { self.z[z].pool -= lost; if self.z[z].pool <= 0 { if let Some(k) = self.zones.iter().position(|&q| q == z) { self.drop_zone(k); } } }
         }
         if ok && d.immune_on_save && !self.z[z].memo.contains(&u) { self.z[z].memo.push(u); }
-        if let Some(s) = &d.status { if !ok && self.on(u) && self.add_status(src, u, s, conc, d.save.map(|s| s.stat), d.save.map_or(0, |s| s.dc)) { self.say(Ev::Cond, u); } }
+        if let Some(s) = &d.status { if !ok && self.on(u) && self.add_status(src, u, s, conc, d.save.map(|s| s.stat), d.save.map_or(0, |s| s.dc), !innate) { self.say(Ev::Cond, u); } }
     }
     /// Everyone standing in a new or moved area feels it at once.
-    fn bite_all(&mut self, z: usize, fresh: bool) { for t in 0..self.u.len() { if self.on(t) && self.zone_hits(z, t) && (fresh || self.z[z].hit[t] != self.tick) && self.zone_on(z, t) { self.zone_bite(z, t); } } }
+    fn bite_all(&mut self, z: usize, fresh: bool) { for t in 0..self.u.len() { if (self.on(t) || (fresh && self.u[t].down && self.z[z].def.has_dmg)) && self.zone_hits(z, t) && (fresh || self.z[z].hit[t] != self.tick) && self.zone_on(z, t) { self.zone_bite(z, t); } } }
     fn shift(&mut self, z: usize, c: usize) {
         let (x, y) = self.xy(c);
         if let Some(a) = self.z[z].area { self.z[z].cells = Some(Rc::new(self.area_cells(&a, x as f64, y as f64, 0.0, 0.0))); }
@@ -254,7 +254,7 @@ impl<'a> Fight<'a> {
         if f.iter().any(|&e| self.sees(e, u) != 1) { return; }
         self.u[u].bon = false;
         let sneak = self.r.die(20) + self.sh(u).stealth;
-        if f.iter().all(|&e| sneak >= self.sh(e).passive) { self.add_status(u, u, &self.m.common.hidden, 0, None, 0); }
+        if f.iter().all(|&e| sneak >= self.sh(e).passive) { self.add_status(u, u, &self.m.common.hidden, 0, None, 0, false); }
         self.say(Ev::Buff, u);
     }
     /// Walks toward the nearest enemy that can be reached at all.
@@ -313,7 +313,7 @@ impl<'a> Fight<'a> {
         let mut l: Vec<usize> = (0..self.u.len()).filter(|&t| {
             if self.u[t].dead { return false; }
             let inside = match cells { Some(c) => self.inside(c, t), None => t != u && self.ud(u, t) <= a.size && self.see(x, y, n, self.body(t), THROUGH) != 1 };
-            inside && if self.u[t].team == self.u[u].team { !a.selective } else { !self.u[t].down }
+            inside && if self.u[t].team == self.u[u].team { !a.selective } else { !self.u[t].down || (ab.has_dmg && a.max == 0) }   // a blast hurts the dying as well
         }).collect();
         if a.max > 0 && l.len() > a.max as usize {
             let mut v: Vec<(f64, usize)> = l.iter().map(|&t| (self.v_single(u, t, ab, slot, 30, 2), t)).collect();
@@ -343,15 +343,18 @@ impl<'a> Fight<'a> {
             self.ev(Ev::Cast, u, o.t, 0, n, &[]);
         }
         if self.counter(u, ab, if o.slot > 0 { o.slot } else { ab.spell.unwrap_or(0) }) { return; }
+        if ab.spell.is_some() { self.reveal(u); }
         let mut conc = 0;
-        if ab.conc { self.drop_conc(u); self.sid += 1; conc = self.sid; self.u[u].conc = Some((conc, ab.key)); }
-        if let Some(g) = &ab.grants { self.add_status(u, u, g, conc, None, 0); }
+        if ab.conc { self.drop_conc(u); self.sid += 1; conc = self.sid; self.u[u].conc = Some((conc, ab.key)); self.u[u].conc_level = match ab.spell { Some(l) if l > 0 => if o.slot > 0 { o.slot } else { l }, _ => 0 }; }
+        if let Some(g) = &ab.grants { self.add_status(u, u, g, conc, None, 0, false); }
         if o.form != NONE { self.become_form(u, o.form); return; }
+        if ab.special == Special::Dispel { if let Some(q) = o.undo { self.dispel(u, ab, if o.slot > 0 { o.slot } else { ab.spell.unwrap_or(0) }, o.t, q); } return; }
         if ab.summon.is_some() { self.summon(u, ab, if o.slot > 0 { o.slot } else { ab.slot }, conc); self.end_conc(u, conc); return; }
         if ab.side != Side::Foe {
             for t in o.ts {
+                if ab.raise { if self.u[t].dead { self.revive(t); } continue; }
                 if let Some(q) = ab.heal { let mut n = self.r.roll(q, false); if let Some(e) = ab.up_heal { n += self.r.rolls(e, up); } self.heal(u, t, n); }
-                if let Some(s) = &ab.status { self.add_status(u, t, s, conc, None, 0); }
+                if let Some(s) = &ab.status { self.add_status(u, t, s, conc, None, 0, false); }
                 if ab.cure != 0 { self.remove_where(t, |_, s| s.def.conds & ab.cure != 0); }
             }
             if ab.status.is_some() { self.say(Ev::Buff, u); }
@@ -365,7 +368,7 @@ impl<'a> Fight<'a> {
             let mut l = self.targets_in(u, ab, o.cells.as_deref(), o.slot);
             l.retain(|&t| t != u && self.on(t) && !self.immune(t, st, None) && !self.has_key(t, st.key));
             l.sort_by_key(|&t| self.u[t].hp);
-            for t in l { if self.u[t].hp > pool { break; } pool -= self.u[t].hp; self.add_status(u, t, st, 0, None, 0); self.say(Ev::Cond, t); }
+            for t in l { if self.u[t].hp > pool { break; } pool -= self.u[t].hp; self.add_status(u, t, st, 0, None, 0, false); self.say(Ev::Cond, t); }
             return;
         }
         if let Some(d) = &ab.zone {
@@ -380,10 +383,11 @@ impl<'a> Fight<'a> {
         if let Some(a) = &ab.area {
             if ab.dmg.iter().any(|q| q.1 == FIRE) && self.zones.iter().any(|&z| self.z[z].def.burns) { let c = o.cells.clone().unwrap_or_else(|| Rc::new(self.aura_cells(u, a.size))); self.scorch(&c); }
             let hits = self.targets_in(u, ab, o.cells.as_deref(), o.slot);
-            let n = hits.iter().filter(|&&t| self.u[t].team != self.u[u].team).count() as i32;
+            let n = hits.iter().filter(|&&t| self.u[t].team != self.u[u].team && self.on(t)).count() as i32;
             { let s = &mut self.s[u]; s.aoe_casts += 1; s.aoe_hits += n; }
             let rolled = self.roll_cast(ab, up);
-            for t in hits { self.resolve_save(u, t, ab, &rolled, conc); }
+            let from = if !a.own && o.c >= 0 { let (x, y) = self.xy(o.c as usize); Some((x, y, 1)) } else { None };
+            for t in hits { if ab.attack.is_some() { if self.on(u) && self.on(t) { self.strike(u, t, ab, 0, false); } } else { self.resolve_save(u, t, ab, &rolled, conc, from, 0); } }
         } else if ab.attack.is_some() {
             for _ in 0..ab.count + up * ab.up_count {
                 if !self.on(u) { break; }
@@ -395,11 +399,29 @@ impl<'a> Fight<'a> {
                 }
                 self.strike(u, t, ab, up, false);
             }
+        } else if ab.slay > 0 {
+            let v = &self.u[o.t];
+            if v.hp <= ab.slay { let n = v.hp + v.temp; self.hurt(u, o.t, &[(n, FORCE)], Blow { raw: true, ..magic(ab.key) }); if !self.u[o.t].dead { self.die(o.t); } } else { self.say_to(Ev::Miss, u, o.t); }
+            return;
         } else {
             let rolled = self.roll_cast(ab, up);
-            self.resolve_save(u, o.t, ab, &rolled, conc);
+            let (x, y) = (self.u[u].x, self.u[u].y);
+            let others = self.also(u, ab, o.slot, o.t, x, y);
+            self.resolve_save(u, o.t, ab, &rolled, conc, None, if ab.darts > 0 { ab.darts + up } else { 0 });
+            for (_, t) in others { if self.on(t) { self.resolve_save(u, t, ab, &rolled, conc, None, 0); } }
         }
         self.end_conc(u, conc);
+    }
+    /// Dispel Magic: `q` is the concentration to end, who holds it, and the area to clear if it is not on a creature.
+    fn dispel(&mut self, u: usize, ab: &Ability, slot: i32, t: usize, q: (i32, usize, usize)) {
+        let (id, by, z) = q;
+        let l = if self.u[by].conc.map_or(false, |c| c.0 == id) { self.u[by].conc_level } else { 0 };
+        if l == 0 { return; }
+        let ok = ab.sure || slot >= l || self.r.die(20) + ab.modifier >= 10 + l;
+        if !ok { self.say(Ev::Miss, u); return; }
+        if z != NONE { if let Some(k) = self.zones.iter().position(|&i| i == z) { self.drop_zone(k); } } else { self.remove_where(t, |_, s| s.conc == id); }
+        self.end_conc(by, id);
+        self.say(Ev::Conc, by);
     }
     /// The best enemy for one attack of several, and where to make it from.
     fn hunt(&mut self, u: usize, p: &Ability) -> Option<(usize, usize)> {
@@ -436,7 +458,7 @@ impl<'a> Fight<'a> {
             } else {
                 self.say_to(Ev::Cast, u, t);
                 let rolled = self.roll_all(p, 0);
-                self.resolve_save(u, t, p, &rolled, 0);
+                self.resolve_save(u, t, p, &rolled, 0, None, 0);
             }
         }
     }
@@ -463,7 +485,7 @@ impl<'a> Fight<'a> {
     fn quick_hit(&mut self, u: usize) -> Option<(&'a Ability, usize, usize)> {
         let (sh, mut b, mut bs) = (self.sh(u), None, 0.0);
         for a in &sh.abilities {
-            if !a.weapon || a.multi || a.cost != Cost::Action || a.daily { continue; }
+            if !a.weapon || a.area.is_some() || a.multi || a.cost != Cost::Action || a.daily { continue; }
             for e in self.foes(u) {
                 let at = self.body(e);
                 let Some(s) = self.spot(u, at, a.range) else { continue };
@@ -477,7 +499,7 @@ impl<'a> Fight<'a> {
     fn escape_option(&self, u: usize, a: Option<&Opt>) -> Option<(i32, f64)> {
         let s = self.u[u].st.iter().find(|s| s.def.escape != 0 && (s.def.dot.is_some() || s.def.conds & cond::NO_MOVE != 0))?;
         let sh = self.sh(u);
-        let m = sh.str_mod.max(sh.dex_mod) as f64 + sh.prof as f64 * 0.5;
+        let m = (if s.def.brute { sh.str_mod } else { sh.str_mod.max(sh.dex_mod) }) as f64 + sh.prof as f64 * 0.5;
         let p = clamp(((21 - s.def.escape) as f64 + m) / 20.0, 0.05, 0.95);
         if a.map_or(true, |a| a.score < sh.threat * 0.45 * p) { Some((s.id, p)) } else { None }
     }
@@ -562,10 +584,75 @@ impl<'a> Fight<'a> {
         self.u[l].safe = safe;
     }
     /// The rest of a turn. `first` is a move already decided on.
+    /// Would Sneak Attack work with this attack from that square?
+    fn surprises(&self, u: usize, o: &Opt) -> bool {
+        let (ab, (x, y), v) = (self.ab(u, o.ab), self.xy(o.p), &self.u[o.t]);
+        let q = if ab.multi { match ab.parts.first() { Some(&i) => self.ab(u, i), None => return false } } else { ab };
+        if !q.finesse { return false; }
+        let e = self.edge(u, o.t, q, Self::dist(x, y, self.u[u].n, v.x, v.y, v.n));
+        e > 0 || (e == 0 && self.flank_mate(u, o.t))
+    }
+    /// Before attacking: slip out of everyone's sight and hide, with the movement left to step out and strike with advantage.
+    /// Only for those who live off Sneak Attack, and only when nothing else would set one up.
+    fn stalk(&mut self, u: usize) {
+        let sh = self.sh(u);
+        let hidden = self.m.common.hidden.key;
+        if sh.sneak.is_none() || !sh.nimble || !self.u[u].bon || !self.u[u].plan.map_or(false, |b| b.hide) || self.has(u, cond::NO_MOVE | cond::INVISIBLE) || self.u[u].st.iter().any(|s| s.def.key == hidden) { return; }
+        self.u[u].slip = false;
+        self.look(u);
+        let (f, a, here, n) = (self.foes(u), self.best(u, Cost::Action, |_| true), self.here(u), self.u[u].n);
+        let far = sh.abilities.iter().filter(|q| q.weapon && q.finesse && q.attack.is_some()).map(|q| q.range).max().unwrap_or(0);
+        if f.is_empty() || far == 0 || a.map_or(false, |a| a.t != NONE && self.surprises(u, &a)) { self.u[u].slip = true; return; }
+        let (mut b, mut bs) = (None, self.place(u, here) - 4.0);
+        for k in 0..self.reach.len() {
+            let p = self.reach[k] as usize;
+            let s = self.place(u, p);
+            if s <= bs { continue; }
+            let ((x, y), left) = (self.xy(p), self.u[u].mv - self.cost[p] as i32);
+            if left < 1 || f.iter().any(|&e| self.see_unit(x, y, n, e) != 1) { continue; }
+            let out = self.reach.iter().any(|&q| {
+                let (qx, qy) = self.xy(q as usize);
+                (qx - x).abs().max((qy - y).abs()) <= left && f.iter().any(|&e| { let v = &self.u[e]; Self::dist(qx, qy, n, v.x, v.y, v.n) <= far && self.see_unit(qx, qy, n, e) != 1 })
+            });
+            if out { b = Some(p); bs = s; }
+        }
+        if let Some(p) = b {
+            if p != here { self.walk(u, p); }
+            if self.on(u) { if let Some(plan) = self.u[u].plan { self.hide(u, plan); } }
+        }
+        self.u[u].slip = true;
+    }
+    /// Take Aim: stand still and spend the bonus action for advantage on the next attack.
+    fn take_aim(&mut self, u: usize, a: Option<&Opt>) -> bool {
+        let sh = self.sh(u);
+        if !sh.aim || !self.u[u].bon || self.u[u].plan.is_none() || self.u[u].mv < self.speed(u) || self.u[u].st.iter().any(|s| s.def.m.adv_atk != 0) { return false; }
+        if a.map_or(false, |a| a.t != NONE && self.surprises(u, a)) { return false; }
+        let keep = self.u[u].mv;
+        self.u[u].mv = 0;
+        self.look(u);
+        let (mut b, sneak, f) = (0f64, sh.sneak.map_or(0.0, |q| q.avg()), self.foes(u));
+        for q in sh.abilities.iter().filter(|q| q.weapon && q.finesse && q.attack.is_some() && q.cost == Cost::Action) {
+            for &t in &f {
+                let d = self.ud(u, t);
+                let c = if d <= q.range { self.sees(u, t) } else { 1 };
+                if c == 1 || self.edge(u, t, q, d) != 0 { continue; }
+                let h = self.hit_chance(u, t, q, d, c);
+                b = b.max((self.u[t].hp as f64 + 5.0).min(q.avg + sneak) * (1.0 - (1.0 - h) * (1.0 - h)));
+            }
+        }
+        if b <= a.map_or(0.0, |a| a.score) { self.u[u].mv = keep; return false; }
+        self.u[u].bon = false;
+        self.u[u].slip = false;
+        self.add_status(u, u, &self.m.common.aiming, 0, None, 0, false);
+        self.say(Ev::Buff, u);
+        true
+    }
     pub(crate) fn carry_on(&mut self, u: usize, left: Rest, first: Option<Opt>) {
         let (mut act, Rest { mut more, mut quick, mut surge, mut dashed }) = (true, left);
         let slowed = self.mod_any(u, |m| m.one_attack);
+        let fresh = first.is_none();
         if let Some(o) = first { act = false; if self.ab(u, o.ab).side != Side::Own { self.u[u].fought = true; } self.use_option(u, o); }
+        if act && fresh && !self.trial { self.stalk(u); }
         for _ in 0..10 {
             if !self.on(u) || self.over() || self.has(u, cond::NO_ACT) { break; }
             if !act && more > 0 { more -= 1; act = true; dashed = 0.0; }
@@ -576,6 +663,8 @@ impl<'a> Fight<'a> {
             if b.as_ref().map_or(false, |b| { let a = self.ab(u, b.ab); a.side != Side::Foe || a.status.is_some() || !act }) { self.u[u].bon = false; self.use_option(u, b.take().unwrap()); continue; }
             if act {
                 let a = self.best(u, Cost::Action, |_| true);
+                if !self.trial && self.take_aim(u, a.as_ref()) { continue; }
+                self.look(u);
                 let w = self.wake_option(u);
                 let x = self.escape_option(u, a.as_ref());
                 // One big spell, or a bonus-action attack spell plus something that needs no slot? Only one levelled spell fits in a turn.
@@ -619,7 +708,7 @@ impl<'a> Fight<'a> {
             if let Some(r) = self.wait_for(u) { self.u[u].readied = Some(r); self.say(Ev::Buff, u); self.u[u].mv = 0; continue; }
             self.u[u].mv = extra;
             if self.approach(u, extra) { self.say(Ev::Dash, u); }
-            else if !sh.ranged && sh.int > 4 { self.add_status(u, u, &self.m.common.dodging, 0, None, 0); self.say(Ev::Buff, u); }
+            else if !sh.ranged && sh.int > 4 { self.add_status(u, u, &self.m.common.dodging, 0, None, 0, false); self.say(Ev::Buff, u); }
             self.u[u].mv = 0;
         }
         if !self.on(u) { return; }

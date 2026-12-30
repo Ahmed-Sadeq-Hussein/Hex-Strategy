@@ -39,11 +39,12 @@ impl<'a> Fight<'a> {
             let (c, m) = (s.def.conds, &s.def.m);
             if c & cond::EASY_TO_HIT != 0 || m.adv_against { adv = true; }
             if c & cond::INVISIBLE != 0 || m.dis_against { dis = true; }
-            if c & cond::PRONE != 0 { if near { adv = true; } else { dis = true; } }
+            if c & (cond::PRONE | cond::UNCONSCIOUS) != 0 { if near { adv = true; } else { dis = true; } }
         }
         if self.u[t].down && near { adv = true; }
         let (a, b) = (self.sh(u), self.sh(t));
         if a.pack && self.flank_mate(u, t) { adv = true; }
+        if a.frenzy != 0 && self.u[t].hp < self.u[t].max && (ab.melee || a.frenzy > 1) { adv = true; }
         if ab.vs_grappled && self.has(t, cond::GRAPPLED) { adv = true; }
         if !ab.melee && (0..self.u.len()).any(|v| self.u[v].team != self.u[u].team && self.sh(v).reach > 0 && self.ud(v, u) <= 5 && self.can_act(v)) { dis = true; }
         if ab.long > 0 && d > ab.range { dis = true; }
@@ -66,7 +67,7 @@ impl<'a> Fight<'a> {
             for s in ts { if s.def.m.adv_against { who = (s.src, s.id); } }
         } else if edge < 0 {
             for s in us { if s.def.conds & cond::ATTACKS_BADLY != 0 { who = (s.src, s.id); } }
-            for s in ts { if s.def.conds & cond::INVISIBLE != 0 || (!near && s.def.conds & cond::PRONE != 0) { who = (s.src, s.id); } }
+            for s in ts { if s.def.conds & cond::INVISIBLE != 0 || (!near && s.def.conds & (cond::PRONE | cond::UNCONSCIOUS) != 0) { who = (s.src, s.id); } }
             for s in us { if s.def.m.dis_atk { who = (s.src, s.id); } }
             for s in ts { if s.def.m.dis_against { who = (s.src, s.id); } }
         }
@@ -122,7 +123,7 @@ impl<'a> Fight<'a> {
             self.spend(v, a, if a.special == Special::Cut { 0 } else { slot });
             self.u[v].react -= 1;
             return match a.special {
-                Special::Shield => { self.add_status(v, v, &self.m.common.shield, 0, None, 0); self.say(Ev::Cast, v); 5 }
+                Special::Shield => { self.add_status(v, v, &self.m.common.shield, 0, None, 0, false); self.say(Ev::Cast, v); 5 }
                 Special::Parry => { self.say(Ev::Cast, v); if a.counter && v == t { self.u[t].counter = true; } a.bonus }
                 _ => { let x = a.die.map_or(0, |q| self.r.roll(q, false)); self.say(Ev::Cast, v); x }
             };
@@ -246,7 +247,7 @@ impl<'a> Fight<'a> {
                     let up = if slot > a.slot { slot - a.slot } else { 0 };
                     self.took(t, k, slot, u);
                     let rolled = self.roll_all(a, up);
-                    if a.attack.is_some() { self.strike(t, u, a, 0, true); } else { self.resolve_save(t, u, a, &rolled, 0); }
+                    if a.attack.is_some() { self.strike(t, u, a, 0, true); } else { self.resolve_save(t, u, a, &rolled, 0, None, 0); }
                 }
             }
         }
@@ -295,7 +296,7 @@ impl<'a> Fight<'a> {
         if !self.on(u) || d > self.sh(t).reach { return; }
         self.took(t, k, 0, u);
         let a = self.ab(t, k);
-        if a.save.is_some() { self.resolve_save(t, u, a, &[], 0); } else { self.strike(t, u, self.ab(t, w), 0, true); }
+        if a.save.is_some() { self.resolve_save(t, u, a, &[], 0, None, 0); } else { self.strike(t, u, self.ab(t, w), 0, true); }
     }
     /// Somebody casts a spell next to a creature trained to punish it.
     pub(crate) fn punish(&mut self, u: usize) {
@@ -314,7 +315,7 @@ impl<'a> Fight<'a> {
         for e in 0..self.u.len() {
             if self.u[e].team == self.u[u].team || !self.can_react(e) { continue; }
             let Some(k) = self.sh(e).abilities.iter().position(|a| a.special == Special::Counterspell) else { continue };
-            if slot < 2 || self.ud(e, u) > 60 || self.sees(e, u) == 1 { continue; }
+            if slot < 2 || self.ud(e, u) > 60 || self.sees(e, u) == 1 || (self.has(e, cond::BLINDED) && self.sh(e).blind == 0) { continue; }
             let Some(sl) = self.pick_slot(e, k) else { continue };
             self.u[e].react -= 1;
             self.spend(e, self.ab(e, k), sl);
@@ -337,14 +338,24 @@ impl<'a> Fight<'a> {
         if let Some(v) = self.warded(u, t, ab, e) { e -= 1; lift = (NONE, 0); drag = if e < 0 { v } else { NONE }; }
         let hidden = self.m.common.hidden.key;
         if let Some(i) = self.u[u].st.iter().position(|s| s.def.key == hidden) { self.u[u].st.remove(i); } // attacking gives it away
+        self.reveal(u);
         let (r1, r2) = (self.d20(u), self.d20(u));
         let die = if e > 0 { r1.max(r2) } else if e < 0 { r1.min(r2) } else { r1 };
         self.u[t].st.retain(|s| !(s.def.once && s.def.m.adv_against));
-        self.u[u].st.retain(|s| !(s.def.once && s.def.m.dis_atk));
+        self.u[u].st.retain(|s| !(s.def.once && (s.def.m.dis_atk || (s.def.m.adv_atk != 0 && s.def.m.dmg.is_none()))));
         let mut b = ab.attack.unwrap_or(0) + self.mod_sum(u, |m| m.atk);
         let ac = self.ac(t) + if cov == 3 { 2 } else { 0 } + if ts.multi_defense && self.u[t].hit_by == (u, tick) { 4 } else { 0 };
         let mut helper = NONE;
         for i in 0..self.u[u].st.len() { let d = self.u[u].st[i].def; if let (Some(q), false) = (d.m.atk_dice, d.once) { let x = self.r.roll(q, false); if x > 0 && die + b < ac && die + b + x >= ac { helper = self.u[u].st[i].src; } b += x; } }
+        if let Some(i) = self.u[t].st.iter().position(|s| s.images > 0) { // Mirror Image: the blow may land on a copy
+            let n = self.u[t].st[i].images;
+            if s.blind == 0 && !self.has(u, cond::BLINDED) && self.r.die(20) >= [11, 8, 6][n as usize - 1] {
+                if die == 20 || (die != 1 && die + b >= 10 + ts.dex_mod) { self.u[t].st[i].images -= 1; }
+                self.say_to(Ev::Miss, u, t);
+                if self.u[t].st[i].images == 0 { let id = self.u[t].st[i].id; self.remove(t, id); }
+                return false;
+            }
+        }
         let mut heavy = 0; // trading accuracy for weight, when the numbers favour it
         if ab.weapon && if ab.melee { s.heavy_swing && !ab.finesse } else { s.long_shot } {
             let p = clamp((21 + b - ac) as f64 / 20.0, 0.05, 0.95);
@@ -403,14 +414,14 @@ impl<'a> Fight<'a> {
             if self.u[u].moved >= 2 && self.u[u].once_tag != tick {
                 self.u[u].once_tag = tick;
                 parts.push((self.r.roll(q, crit), ab.dmg.first().map_or(BLUDGEONING, |d| d.1)));
-                if !self.save(t, STR, dc, SaveBy::default()) { self.add_status(u, t, &self.m.common.prone, 0, None, 0); }
+                if !self.save(t, STR, dc, SaveBy::default()) { self.add_status(u, t, &self.m.common.prone, 0, None, 0, false); }
             }
         }
         // Knocking somebody down again makes it the attacker's doing.
         let lift = self.u[t].st.iter().chain(&self.u[u].st).find(|s| s.id == lift.1).map_or(lift.0, |s| s.src);
         if ts.plate > 0 && ab.weapon && !ab.magical { if let Some(p) = parts.iter_mut().find(|p| 1u32 << p.1 & PIERCING_SLASHING_BLUDGEONING != 0) { p.0 = 0.max(p.0 - ts.plate); } }
         self.soak(u, t, ab, &mut parts);
-        let dealt = self.hurt(u, t, &parts, Blow { magical: ab.magic(), weapon: ab.weapon || ab.spell.is_none(), crit, raw: false, name: ab.key as u32 });
+        let dealt = self.hurt(u, t, &parts, Blow { magical: ab.magic(), weapon: ab.weapon || ab.spell.is_none(), crit, raw: false, name: ab.key as u32, darts: 0 });
         if helper != NONE && helper != u { self.s[helper].assist += dealt as f64; }
         else if lift != NONE && lift != u && self.u[lift].team == self.u[u].team && r1.min(r2) != 20 && r1 + b < ac { self.s[lift].assist += dealt as f64; }
         let ts = self.sh(t);                                                // it may have been beaten out of its shape
@@ -419,7 +430,7 @@ impl<'a> Fight<'a> {
         if ab.corrode && ts.metal && self.ac(t) > 10 && !self.u[t].dead { self.u[t].ac_loss += 1; self.say(Ev::Cond, t); }
         if !self.u[t].dead {
             if let Some(r) = &ab.rider { self.ride(u, t, r, ab.key); }
-            else if let Some(st) = &ab.status { if !self.u[t].down { let c = if ab.conc { self.u[u].conc.map_or(0, |c| c.0) } else { 0 }; self.add_status(u, t, st, c, None, 0); } }
+            else if let Some(st) = &ab.status { if !self.u[t].down { let c = if ab.conc { self.u[u].conc.map_or(0, |c| c.0) } else { 0 }; self.add_status(u, t, st, c, None, 0, ab.magic()); } }
         }
         self.answer(u, t, ab.melee || d <= 5);
         if s.cleave && (crit || !self.on(t)) && ab.melee && u == self.cur && self.u[u].bon && self.on(u) && !rx {
@@ -434,7 +445,7 @@ impl<'a> Fight<'a> {
                 self.say(Ev::Cast, u);
                 let n = self.r.roll(q, false);
                 self.hurt(u, t, &[(n, PSYCHIC)], Blow { name: k as u32, ..MAGIC });
-                if self.on(t) { self.add_status(u, t, &self.m.common.hurled, 0, None, 0); }
+                if self.on(t) { self.add_status(u, t, &self.m.common.hurled, 0, None, 0, false); }
                 if !self.on(u) { return true; }
             }
         }
@@ -442,7 +453,7 @@ impl<'a> Fight<'a> {
         if s.stun_strike > 0 && ab.melee && ab.weapon && self.on(t) && self.u[u].pools[KI] > 0 && !self.has(t, cond::NO_ACT) && self.u[u].stun_tag != tick && ts.threat > 6.0 {
             self.u[u].pools[KI] -= 1;
             self.u[u].stun_tag = tick;
-            if !self.save(t, CON, s.stun_strike, SaveBy { severe: true, conds: cond::STUNNED, ..SaveBy::default() }) && self.add_status(u, t, &self.m.common.stunned, 0, None, 0) { self.say(Ev::Cond, t); }
+            if !self.save(t, CON, s.stun_strike, SaveBy { severe: true, conds: cond::STUNNED, ..SaveBy::default() }) && self.add_status(u, t, &self.m.common.stunned, 0, None, 0, false) { self.say(Ev::Cond, t); }
         }
         true
     }
@@ -455,17 +466,34 @@ impl<'a> Fight<'a> {
             let parts: Vec<(i32, u8)> = r.dmg.iter().map(|&(q, ty)| ((self.r.roll(q, false) as f64 * if ok { 0.5 } else { 1.0 }).floor() as i32, ty)).collect();
             self.hurt(u, t, &parts, magic(key));
         }
-        if let Some(st) = &r.status { if !ok && self.on(t) && self.add_status(u, t, st, 0, r.save.map(|s| s.stat), r.save.map_or(0, |s| s.dc)) { self.say(Ev::Cond, t); } }
+        if let Some(st) = &r.status { if !ok && self.on(t) && self.add_status(u, t, st, 0, r.save.map(|s| s.stat), r.save.map_or(0, |s| s.dc), false) { self.say(Ev::Cond, t); } }
+    }
+    /// Pushed straight away, until something is in the way.
+    fn shove(&mut self, u: usize, t: usize, squares: i32) {
+        let ((x0, y0, n), (ux, uy, un)) = (self.body(t), self.body(u));
+        let (dx, dy) = (x0 as f64 + (n - 1) as f64 / 2.0 - ux as f64 - (un - 1) as f64 / 2.0, y0 as f64 + (n - 1) as f64 / 2.0 - uy as f64 - (un - 1) as f64 / 2.0);
+        let l = dx.abs().max(dy.abs());
+        if l == 0.0 { return; }
+        for i in 1..=squares {
+            let (x, y) = (round(x0 as f64 + dx / l * i as f64), round(y0 as f64 + dy / l * i as f64));
+            if !self.fits(t, x, y) || !self.free(t, x, y) { break; }
+            self.u[t].x = x; self.u[t].y = y;
+        }
+        if self.u[t].x != x0 || self.u[t].y != y0 { self.say(Ev::Move, t); self.enter(t); }
     }
     /// An ability that calls for a saving throw, or that simply works. The damage has been rolled already.
-    pub(crate) fn resolve_save(&mut self, u: usize, t: usize, ab: &'a Ability, rolled: &[(i32, u8)], conc: i32) {
+    /// `from` is where it comes from, for cover: the caster (None), or the point an area spreads from.
+    pub(crate) fn resolve_save(&mut self, u: usize, t: usize, ab: &'a Ability, rolled: &[(i32, u8)], conc: i32, from: Option<(i32, i32, i32)>, darts: i32) {
         let (base, conds) = (sum(rolled), ab.conds());
         if let Some(st) = &ab.status { if !ab.has_dmg && self.immune(t, st, Some(u)) { self.say_to(Ev::Miss, u, t); return; } }
         let mut ok = false;
         if let Some(s) = ab.save {
             let v = &self.u[t];
             let severe = conds & cond::NO_ACT != 0 || ab.status.as_ref().map_or(false, |s| s.m.one_attack) || base as f64 > v.max as f64 * 0.25 || (base > 0 && base >= v.hp + v.temp);
-            ok = !v.down && self.save(t, s.stat, s.dc, SaveBy { magic: ab.magic(), conds, severe, worth: base as f64 / 2.0, ..SaveBy::default() });
+            let down = v.down;
+            let mut cover = 0;
+            if s.stat == DEX && !ab.no_cover && t != u { let (x, y, n) = from.unwrap_or(self.body(u)); if self.see(x, y, n, self.body(t), THROUGH) == 3 { cover = 2; } }   // half cover
+            ok = !down && self.save(t, s.stat, s.dc, SaveBy { cover, magic: ab.magic(), conds, severe, worth: base as f64 / 2.0, ..SaveBy::default() });
             self.say(Ev::Save, t);
             if let (true, Some(st)) = (ok, &ab.status) { if st.shrug { self.u[t].proof.push((u, st.key)); } }
         }
@@ -476,12 +504,13 @@ impl<'a> Fight<'a> {
             if ts.evasion && ab.save.map_or(false, |s| s.half && s.stat == DEX) { k = if ok { 0.0 } else { 0.5 }; }
             if k > 0.0 {
                 let parts: Vec<(i32, u8)> = rolled.iter().map(|&(v, ty)| ((v as f64 * k).floor() as i32, ty)).collect();
-                self.hurt(u, t, &parts, magic(ab.key));
+                self.hurt(u, t, &parts, Blow { darts, ..magic(ab.key) });
                 let ts = self.sh(t);
                 if self.u[u].team != self.u[t].team && base > 0 && !(ts.rx(When::Rebuke).is_empty() && ts.rx(When::Slip).is_empty()) { self.answer(u, t, false); }
             }
         }
-        if let Some(st) = &ab.status { if !ok && self.on(t) && self.add_status(u, t, st, conc, ab.save.map(|s| s.stat), ab.save.map_or(0, |s| s.dc)) { self.say(Ev::Cond, t); } }
+        if ab.push > 0 && !ok && self.on(t) { self.shove(u, t, ab.push); }
+        if let Some(st) = &ab.status { if !ok && self.on(t) && self.add_status(u, t, st, conc, ab.save.map(|s| s.stat), ab.save.map_or(0, |s| s.dc), ab.magic()) { self.say(Ev::Cond, t); } }
         if ab.lifesteal > 0.0 && !ok { self.heal(u, u, (base as f64 * ab.lifesteal).floor() as i32); }
     }
 }

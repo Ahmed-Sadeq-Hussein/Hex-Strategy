@@ -6,23 +6,23 @@
 function RustBridgeFactory(Engine) {
   "use strict";
   const TYPES = ["bludgeoning", "piercing", "slashing", "acid", "cold", "fire", "force", "lightning", "necrotic", "poison", "psychic", "radiant", "thunder", "nonmagical", "all"];
-  const CONDS = ["blinded", "charmed", "grappled", "incapacitated", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious", "frightened", "invisible", "fleeing", "stuck"];
+  const CONDS = ["blinded", "charmed", "grappled", "incapacitated", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious", "frightened", "invisible", "fleeing", "stuck", "halted", "banished"];
   const STATS = ["str", "dex", "con", "int", "wis", "cha"];
   const EVENTS = ["round", "turn", "move", "hit", "miss", "dmg", "dead", "cond", "heal", "buff", "lost", "dash", "end", "cast", "save", "down", "death", "conc", "zone", "blink", "form", "spawn", "gone"];
   const RANK = { tiny: 0, small: 1, medium: 2, large: 3, huge: 4, gargantuan: 5 };
   const WHEN = ["hit", "swap", "ward", "soak", "guard", "brace", "rebuke", "slip", "avenge", "missed", "breaker", "enter", "counterspell"];
-  const SPECIAL = ["", "sleep", "counterspell", "shield", "parry", "cut"], SHAPES = ["sphere", "cube", "cone", "line", "wall", "aura"], UNTIL = ["srcStart", "stand", "tgtEnd", "hurt", "aura"];
+  const SPECIAL = ["", "sleep", "counterspell", "shield", "parry", "cut", "dispel"], SHAPES = ["sphere", "cube", "cone", "line", "wall", "aura"], UNTIL = ["srcStart", "stand", "tgtEnd", "hurt", "aura"];
   // Fields the Rust engine understands, then fields that never change how a fight plays out.
   const ABILITY = ("cost attack weapon melee range long dmg multi magical finesse avg covered parts ranges rider vsGrappled advDmg critDmg charge use passive side spell slot grows daily innate conc follow notSelf needs count targets alt combo " +
-    "save status heal up area zone grants special pool destroy eager lifesteal corrode halfAt held teleport leave cure when die bonus any ally far self near only half take dire types counter mod summon shape legend once step stepFeet stepSafe after dash id name text desc note src tag plus ammo thrown versatile grown").split(" ");
-  const STATUS = "name conds mods rounds until saveEnds saveHurt saveStat dc endOnDmg shrug wake escape dot once bound temp tempTurn worsen cap maxSize maxHp only not charm aura text".split(" ");
+    "save status heal up area zone grants special pool destroy eager lifesteal corrode halfAt held teleport leave cure when die bonus any ally far self near only half take dire types counter mod summon shape legend push darts noCover once step stepFeet stepSafe after dash raise slay mine sure id name text desc note src tag plus ammo thrown versatile grown").split(" ");
+  const STATUS = "name conds mods rounds until saveEnds saveHurt saveStat dc endOnDmg shrug wake escape dot once bound temp tempTurn worsen cap maxSize maxHp only not charm aura crash deft frail images text".split(" ");
   const MODS = "atk atkDice saves dexSave saveDice ac speed advAtk disAtk advAgainst disAgainst saveAdv dmg dmgType meleeOnly resist mark hasteAct oneAttack noReact noCast noHeal".split(" ");
   const ZONE = "name any late difficult obscure burns ground step startOnly noCast follow immuneOnSave half radius steer drift left pool save dmg status ally look text".split(" ");
   const FLAGS = "packTactics flyby nimble reckless undeadFort relentless magicRes sunlight lucky warCaster dangerSense evasion courage uncanny elusive strokeOfLuck retaliation multiDefense smite quicken pin cleave greatWeapon savage heavySwing longShot prowess noCrit".split(" ");
   const COUNTS = "extraReact extraAct init initAdv surge critRange brutal indomitable second saveAura survivor stunStrike killTemp plate legendary legRes".split(" ");
   const TRAITS = FLAGS.concat(COUNTS, "cunning aggressive saveAdv saveStatAdv regen sneak martialAdv improvedSmite hitDie deflect divineStrike retaliate stoneEndurance deathBurst alert magicWeapons".split(" "));   // alert only matters for surprise; magicWeapons is already part of the attacks
-  // Rules that only builds with format 2 know. An older build refuses anybody who has them, and JavaScript takes over.
-  const NEWER = ["hurtOnly", "kiDash", "wideAura", "relentlessRage"], LATER = NEWER.concat("hurl"); let format = 2;
+  // An older build plays by older rules, so it is not used at all and JavaScript takes over.
+  const FORMAT = 3, NEWER = ["hurtOnly", "kiDash", "wideAura", "relentlessRage", "aim", "devotion"], LATER = NEWER.concat("ownLuck", "hurl", "frenzy", "absorb"); let format = FORMAT;
   class Refused extends Error {}
   const no = why => { throw new Refused(why); };
   const known = (o, list, what) => { for (const k in o) if (o[k] != null && o[k] !== false && !list.includes(k)) no(what + " uses " + k); };
@@ -35,7 +35,7 @@ function RustBridgeFactory(Engine) {
 
   /* One setup being written down. Names become numbers as they turn up. */
   function Writer() {
-    const out = [format > 1 ? 6 : 5], extra = new Map(), queue = [], keys = new Map(["Prone", "Reckless", "Dodging", "Hidden", "Shield", "Stunned", "Rage", "Hurled away"].map((k, i) => [k, i])), pools = new Map([["ki", 10], ["sorcery", 11]]), kinds = new Map();
+    const out = [7], extra = new Map(), queue = [], keys = new Map(["Prone", "Reckless", "Dodging", "Hidden", "Shield", "Stunned", "Rage", "Hurled away", "Lethargic", "Taking Aim"].map((k, i) => [k, i])), pools = new Map([["ki", 10], ["sorcery", 11]]), kinds = new Map();
     const id = (map, k, base) => { if (!map.has(k)) map.set(k, base + map.size); return map.get(k); };
     const key = n => id(keys, n, 0), pool = p => /^slot\d$/.test(p) ? +p[4] : id(pools, p, 10), kind = t => { const i = id(kinds, t, 0); if (i > 29) no("too many kinds of creature"); return i; };
     let own = 0;                                                              // how many sheets are fighting from the start; the others come after them
@@ -61,7 +61,7 @@ function RustBridgeFactory(Engine) {
       put(key(s.name), condMask(s.conds || [], true)); mods(s.mods || {}, at + " " + s.name);
       put(s.rounds || 0, s.until ? 1 : 0, u, ends(s.saveEnds, at), ends(s.saveHurt, at), s.saveStat ? STATS.indexOf(s.saveStat) : -1, s.dc || 0, yes(s.endOnDmg), yes(s.shrug), yes(s.wake), s.escape || 0);
       maybe(s.dot, dmg); put(yes(s.once), yes(s.bound)); maybe(s.temp, dice); put(s.tempTurn || 0); maybe(s.worsen, w => status(w, at));
-      put(s.cap || 0, s.maxSize ? RANK[s.maxSize] : 9, s.maxHp || 0, yes(s.only), (s.only || []).reduce((m, t) => m | 1 << kind(t), 0), (s.not || []).reduce((m, t) => m | 1 << kind(t), 0), yes(s.charm), yes(s.aura));
+      put(s.cap || 0, s.maxSize ? RANK[s.maxSize] : 9, s.maxHp || 0, yes(s.only), (s.only || []).reduce((m, t) => m | 1 << kind(t), 0), (s.not || []).reduce((m, t) => m | 1 << kind(t), 0), yes(s.charm), yes(s.aura), yes(s.crash), yes(Engine.byStrength(s)), yes(s.frail), s.images || 0);
     }
     const saving = s => { put(STATS.indexOf(s.stat), s.dc, yes(s.half)); };
     function zone(z, name, at) {
@@ -78,6 +78,7 @@ function RustBridgeFactory(Engine) {
     function ability(sh, a, used) {
       const at = sh.name + ": " + a.name, cost = ["action", "bonus", "reaction", "legendary"].indexOf(a.cost), side = [undefined, "ally", "self"].indexOf(a.side), special = SPECIAL.indexOf(a.special || "");
       if (cost < 0) no(at + " is a " + a.cost); if (a.dash && a.cost !== "legendary") no(at + " is a dash"); if (a.zone && (a.zone.solid || a.zone.cage)) no(at + " uses solid walls");
+      if (a.shape && a.side === "ally") no(at + " changes a friend's shape");
       known(a, ABILITY, at); if (side < 0) no(at + " is for " + a.side); if (special < 0) no(at + " uses " + a.special);
       put(cost, yes(a.multi), yes(a.attack != null), a.attack || 0, yes(a.weapon), yes(a.melee), yes(a.covered), yes(a.passive), side, a.spell == null ? -1 : a.spell, a.slot || 0, yes(a.grows), yes(a.daily), a.range, a.long || 0, a.avg,
         yes(a.magical), yes(a.finesse), yes(a.vsGrappled), yes(a.innate), yes(a.conc), yes(a.follow), yes(a.notSelf), a.needs ? key(a.needs) : -1, key(a.name));
@@ -90,7 +91,7 @@ function RustBridgeFactory(Engine) {
       maybe(a.area, r => area(r, at)); maybe(a.zone, z => zone(z, a.name, at)); maybe(a.grants, s => status(s, at)); put(special); maybe(a.pool, dice);
       put(a.destroy == null ? -1 : a.destroy, a.eager || 0, a.lifesteal || 0, yes(a.corrode), yes(a.halfAt), a.held || 0, a.teleport || 0); maybe(a.leave, l => { put(l.radius); list(l.dmg, dmg); }); put(condMask(a.cure || [], false));
       maybe(a.die, dice); put(a.bonus || 0, ...["any", "ally", "far", "self"].map(k => yes(a[k])), a.near || 0, ...["only", "half", "take", "dire"].map(k => yes(a[k])), a.types ? typeMask(a.types) : typeMask(["acid", "cold", "fire", "lightning", "thunder"]), yes(a.counter), a.mod || 0);
-      put(a.legend || 1, yes(a.once), a.step || 0, a.stepFeet || 0, yes(a.stepSafe), a.after || 0, a.dash || 0);
+      put(a.legend || 1, yes(a.once), a.step || 0, a.stepFeet || 0, yes(a.stepSafe), a.after || 0, a.dash || 0, a.push || 0, a.darts || 0, yes(a.noCover), yes(a.raise), a.slay || 0, yes(a.mine), yes(a.sure));
       if (a.shape) { known(a.shape, ["pick", "magic", "list"], at + " shape"); if (!a.shape.list) no(at + " has no shapes to take"); }
       list(a.shape ? a.shape.list : [], f => put(later(f, used)));
       maybe(a.summon, m => { known(m, ["pick", "range", "rounds", "corpse", "max", "sheets", "list"], at + " summon"); if (!m.list) no(at + " has nobody to call");
@@ -98,13 +99,13 @@ function RustBridgeFactory(Engine) {
     }
     function sheet(s, used) {
       for (const k of ["startHp", "phase", "role", "lair"]) if (s[k]) no(s.name + " uses " + k);
-      known(s.traits, format > 1 ? TRAITS.concat(LATER) : TRAITS, s.name);
+      known(s.traits, TRAITS.concat(LATER), s.name);
       const T = s.traits, spell = f => yes(s.abilities.some(f)); used = used || new Map();
       put(s.n, s.rank, yes(s.kind === "pc"), s.ac, s.hp, s.temp || 0, s.speed, s.fly || 0, s.reach, s.threat, yes(s.ranged), yes(s.canShoot), yes(s.ranged || s.abilities.some(a => a.heal || a.spell > 0)), yes(s.hasArea), yes(s.metal), yes(s.rusts), yes(s.blinks), s.oneHit, s.attacks,
         spell(a => a.multi), spell(a => a.spell > 0), spell(a => a.spell != null && a.cost !== "reaction"), s.cr == null ? -1 : s.cr, kind(s.type), yes(s.type === "undead"), yes(s.type === "fiend"), yes(s.type === "construct"), s.abil.int, s.mods.str, s.mods.dex, s.prof || 2,
         s.stealth != null ? s.stealth : s.mods.dex + (s.prof || 2) * 2, s.passive || 10 + s.mods.wis, ...STATS.map(k => s.sv[k]), s.dark || 0, s.blind || 0, typeMask(s.res), typeMask(s.imm), typeMask(s.vuln), condMask(s.ci) | (s.ci.includes("frightened") ? 1 << 13 : 0));
       put(yes(T.cunning || T.aggressive), ...FLAGS.map(k => yes(T[k])), ...COUNTS.map(k => T[k] === true ? 1 : T[k] || 0), condMask(T.saveAdv || []), statMask(T.saveStatAdv || []), T.regen ? T.regen.n : 0, T.regen ? typeMask(T.regen.stop) : 0);
-      if (format > 1) { put(...NEWER.map(k => yes(T[k]))); maybe(T.hurl, d => { put(key("Hurl Through Hell")); dice(d); }); }
+      put(...NEWER.map(k => yes(T[k]))); put(T.frenzy || 0, T.absorb ? TYPES.indexOf(T.absorb) : -1); maybe(T.ownLuck, dice); maybe(T.hurl, d => { put(key("Hurl Through Hell")); dice(d); });
       for (const k of ["sneak", "martialAdv", "improvedSmite", "hitDie", "deflect"]) maybe(T[k], dice);
       maybe(T.divineStrike, dmg); maybe(T.retaliate, dmg); maybe(T.stoneEndurance, g => { dice(g[0]); put(g[1]); });
       maybe(T.deathBurst, b => { put(b.radius, key("Death Burst")); list(b.dmg, dmg); saving(Object.assign({}, b.save, { half: b.half })); maybe(b.status, x => status(x, s.name)); });
@@ -122,6 +123,7 @@ function RustBridgeFactory(Engine) {
   }
   function encode(P) {
     try {
+      if (format < FORMAT) no("the Rust engine still plays by older rules");
       const M = P.map, w = Writer(), { put } = w;
       if (M.wet) no("the map has deep water"); if (M.doors.length) no("the map has doors");
       if (P.goal) no("the fight has a goal"); if (P.surprise) no("a side is surprised"); if (P.gap) no("a custom starting distance"); if (P.spots && P.spots.some(s => s && s.some(Boolean))) no("hand-placed creatures");

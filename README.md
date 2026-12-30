@@ -32,7 +32,7 @@ Set up a fight for a fifth edition game, play it hundreds of times on a real gri
 - **Story fights:** a crime lord's den, a vault heist with five endings, and a god-king's last stand. The characters and places are original.
 - **Items and kits:** 194 items, 16 ready-made kits and a kit builder. Attunement and item slots are enforced.
 - **Variants:** 11 ways to change any creature, such as Elite, Minion or Fiery.
-- **Create a character:** 9 races, 12 classes with 7 subclasses each, 10 backgrounds, 45 feats, levels 1 to 20.
+- **Create a character:** 9 races, 12 classes with 8 to 10 subclasses each, 10 backgrounds, 45 feats, levels 1 to 20.
 - **Reactions:** turn a hit aside, soften it, strike back, step in for an ally, punish a spell and more. When you play by hand, the fight stops and asks which reaction to take. You and the computer can both ready an attack.
 
 Everything stays in your browser. Nothing is uploaded.
@@ -88,12 +88,14 @@ Three of the parts (`usage0` to `usage2`) give the computer every distinct abili
 ## What is simplified
 
 - Legendary actions follow the turn order, costs and once-a-round limits. A few unusual ones, such as Elemental Roar, Psychic Drain and Command, are left out. Legendary resistance is saved for serious effects.
-- Druids change shape, but shape-changing monsters and Polymorph are left out. Nobody surrenders. Only weapon attacks can be readied. Flyers can be reached in melee.
+- Druids change shape, but shape-changing monsters are left out, and Polymorph has a short list of beasts. Dispel Magic only ends spells that need concentration. Shove and Grapple use a Strength save instead of an opposed check. Nobody surrenders. Only weapon attacks can be readied. Flyers can be reached in melee.
 - Charmed creatures avoid attacking their charmer but do not otherwise help it, unless they are under its full control.
 - Swallowed creatures escape by struggling, not by cutting their way out.
+- Turning to stone always takes two failed saves, even when the first is missed by 5 or more.
 - Regenerating creatures die at 0 hit points. Subclasses start at level 1.
+- Imps, duergar and other creatures that turn themselves invisible use the Invisibility spell's rules. Blood Frenzy, damage absorption and healing touches are simulated.
 - Each creature's sheet lists its own abilities that are not simulated.
-- The free rules include one subclass per class. The other six, and six of the ten backgrounds, are originals written for this project. So are 101 creatures, most feats and some items, all marked. Original feats have their own names, because most well-known feats are not in the free rules.
+- The free rules include one subclass per class. The other seven to nine in each class, and six of the ten backgrounds, are originals written for this project. So are 101 creatures, most feats and some items, all marked. Original feats have their own names, because most well-known feats are not in the free rules.
 - Walls of fire and blades do not block movement or sight. Wall of Stone, Wall of Force and doors do. Moonbeam stays where it was cast.
 - Loot odds, boss phases and lairs were written for this project.
 - Characters read from a file keep their numbers, but use this app's version of their class.

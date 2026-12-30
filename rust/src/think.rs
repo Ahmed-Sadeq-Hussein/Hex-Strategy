@@ -6,7 +6,9 @@ use std::rc::Rc;
 
 /// Something a creature could do: which ability, with which slot, at whom or where, and from which square.
 #[derive(Clone)]
-pub(crate) struct Opt { pub ab: usize, pub slot: i32, pub t: usize, pub ts: Vec<usize>, pub cells: Option<Rc<Cells>>, pub c: i32, pub p: usize, pub form: usize, pub score: f64 }
+pub(crate) struct Opt { pub ab: usize, pub slot: i32, pub t: usize, pub ts: Vec<usize>, pub cells: Option<Rc<Cells>>, pub c: i32, pub p: usize, pub form: usize, pub score: f64,
+    /// What Dispel Magic would end: a concentration, who holds it, and the area to clear or `NONE`.
+    pub undo: Option<(i32, usize, usize)> }
 
 impl<'a> Fight<'a> {
     /* --- where to stand --- */
@@ -78,6 +80,7 @@ impl<'a> Fight<'a> {
         self.spot_at.fill(0);
         self.score.fill(f64::NAN);
         self.keep = self.wary(i);
+        self.gaze = self.sh(i).innate.iter().filter(|z| z.start_only && z.status.is_some() && z.radius >= 20).map(|z| z.radius).max().unwrap_or(0);
         self.seen_plan = self.u[i].plan;
         let far = self.seen_plan.map_or(0.0, |b| b.far);
         self.seen = (0..self.u.len()).filter(|&e| self.u[e].team != team && self.on(e)).map(|e| {
@@ -99,6 +102,7 @@ impl<'a> Fight<'a> {
         for e in &self.seen {
             let d = Self::dist(x, y, n, e.x, e.y, e.n);
             if d < near { near = d; }
+            if d <= self.gaze { s += 4.0; }                                 // close enough to meet its eyes
             if d <= e.reach { s -= e.pen; } else if d <= e.run { s -= e.pen * self.seen_plan.map_or(0.0, |b| b.far); }
             if e.area && *crowd.get_or_insert_with(|| self.seen_mates.iter().any(|m| Self::dist(x, y, n, m.0, m.1, m.2) <= 10)) { s -= self.seen_plan.map_or(0.25, |b| 0.25 + b.spread); }
         }
@@ -248,6 +252,10 @@ impl<'a> Fight<'a> {
         if m.adv_against { w += 0.45; }
         if m.dis_atk { w += 0.3; }
         if !held && self.has(t, cond::NO_ACT) { w *= 0.15; }
+        if d.conds & cond::BANISHED != 0 { // it only puts the fight off, so it is best while plenty of others are left to beat
+            let x = (self.foes(u).len() as f64 - 1.0) / (0..self.u.len()).filter(|&v| self.u[v].team != self.u[u].team && self.on(v)).count() as f64;
+            w *= (x * x).max(0.05);
+        }
         if w == 0.0 && m.mark.is_none() && d.dot.is_none() { return 0.0; }
         let mut turns = if d.rounds == 1 { 1.0 } else { self.est() };
         if d.save_ends != 0 { turns = turns.min(1.0 / 0.2f64.max(1.0 - p)); }
@@ -261,9 +269,9 @@ impl<'a> Fight<'a> {
         v
     }
     fn v_buff(&self, u: usize, t: usize, d: &StatusDef, held: bool) -> f64 {
-        if !held && self.has_key(t, d.key) { return 0.0; }
+        if !held && (self.banished(t) || self.has_key(t, d.key)) { return 0.0; }
         let (m, s) = (&d.m, self.sh(t));
-        let n = if d.rounds == 1 { 1.0 } else { 1.5f64.max(self.est()) };
+        let n = if d.rounds == 1 || d.frail { 1.0 } else { 1.5f64.max(self.est()) };
         let press = self.foes(u).iter().fold(0.0, |a, &f| a + self.sh(f).threat) / 1.max(self.mates(u)) as f64 * if s.ranged { 0.6 } else { 1.2 };
         let mut v = 0.0;
         if let Some(q) = m.atk_dice { v += q.avg() / 13.0 * s.threat * if d.once { 1.0 } else { n }; }
@@ -272,16 +280,71 @@ impl<'a> Fight<'a> {
         if m.ac != 0 { v += m.ac as f64 * 0.075 * press * n; }
         if let Some(q) = m.dmg { if !(m.melee_only && s.ranged) { v += q.avg() * 0.65 * 1.max(s.attacks) as f64 * n; } }
         if m.resist != 0 { v += 0.4 * press * n * if m.resist & (ANY_TYPE | 1 << BLUDGEONING) != 0 { 1.0 } else { 0.35 }; }
-        if m.adv_atk != 0 { v += 0.3 * s.threat * n; }
-        if m.dis_against || d.conds & cond::INVISIBLE != 0 { v += 0.32 * press * n + if d.conds != 0 { 0.3 * s.threat * n } else { 0.0 }; }
+        if m.adv_atk != 0 && d.once { // Help: only against an enemy beside the helper
+            let far = if s.can_shoot { 30 } else { s.reach + self.speed(t) * 5 };
+            if self.foes(u).iter().any(|&e| self.ud(u, e) <= 5 && self.ud(t, e) <= far) && !self.u[t].st.iter().any(|q| q.def.m.adv_atk != 0) { v += 0.3 * s.one_hit; }
+        }
+        else if m.adv_atk != 0 { v += 0.3 * s.threat * n; }
+        if m.dis_against || d.conds & cond::INVISIBLE != 0 { v += 0.32 * press * n + if d.conds != 0 { 0.3 * s.threat * n } else { 0.0 }; if d.frail { v *= 0.5; } }
         if m.haste { v += if s.one_hit != 0.0 { s.one_hit } else { s.threat * 0.5 } * 0.65 * n; }
         if let Some(q) = d.temp { v += 0f64.max(q.avg() - self.u[t].temp as f64) * 0.7; }
         if d.temp_turn != 0 { v += d.temp_turn as f64 * 0.6 * n; }
+        if d.images > 0 { v += 0.45 * press * n.min(2.0); }
         v
+    }
+    /// What it is worth to be rid of a condition.
+    fn v_cure(&self, u: usize, t: usize, cure: u32) -> f64 {
+        if self.banished(t) { return 0.0; }
+        let mut v = 0.0;
+        for s in &self.u[t].st {
+            if s.def.conds & cure == 0 { continue; }
+            let mut d = s.def.clone();
+            d.rounds = s.left; d.save_ends = s.save.is_some() as i32; d.save_hurt = 0; d.dot = None;
+            v += self.v_status(u, t, &d, 1.0, true);
+        }
+        v
+    }
+    /// Some spells reach more creatures with a bigger slot: the best others in range.
+    pub(crate) fn also(&self, u: usize, ab: &Ability, slot: i32, t: usize, x: i32, y: i32) -> Vec<(f64, usize)> {
+        let n = ab.targets + if slot > ab.slot { (slot - ab.slot) * ab.up_targets } else { 0 } - 1;
+        if n < 1 || ab.attack.is_some() || ab.multi || ab.area.is_some() { return vec![]; }
+        let (un, blind) = (self.u[u].n, self.sh(u).blind);
+        let mut l: Vec<(f64, usize)> = self.foes(u).into_iter().filter(|&e| e != t && self.from(x, y, un, e) <= ab.range && self.see(x, y, un, self.body(e), blind) != 1).map(|e| (self.v_single(u, e, ab, slot, ab.range, 2), e)).filter(|q| q.0 > 0.0).collect();
+        l.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
+        l.truncate(n as usize);
+        l
+    }
+    /// Dispel Magic: the enemy concentration spell most worth ending, as (worth, what to end, on whom, from where).
+    fn undo(&mut self, u: usize, ab: &Ability, slot: i32) -> Option<(f64, (i32, usize, usize), usize, usize)> {
+        let mut b: Option<(f64, (i32, usize, usize), usize, usize)> = None;
+        for e in 0..self.u.len() {
+            if self.u[e].team == self.u[u].team || !self.on(e) { continue; }
+            let (Some((id, _)), l) = (self.u[e].conc, self.u[e].conc_level) else { continue };
+            if l == 0 || self.u.iter().any(|v| v.from == id && !v.dead) { continue; }
+            let zones: Vec<usize> = self.zones.iter().copied().filter(|&z| self.z[z].conc == id).collect();
+            let has = |me: &Self, t: usize| me.u[t].st.iter().any(|s| s.conc == id);
+            let n = (0..self.u.len()).filter(|&t| has(self, t)).count() + zones.len();
+            let on: Vec<usize> = (0..self.u.len()).filter(|&t| self.on(t) && !self.banished(t) && (!ab.mine || self.u[t].team == self.u[u].team) && has(self, t)).collect();
+            let v = self.held_worth(e) / n.max(1) as f64 * if ab.sure || slot >= l { 1.0 } else { clamp((11 + ab.modifier - l) as f64 / 20.0, 0.0, 1.0) };
+            let mut places: Vec<(usize, usize, Option<(i32, i32, i32)>)> = on.into_iter().map(|t| (t, NONE, if t == u { None } else { Some(self.body(t)) })).collect();
+            if !ab.mine {
+                for z in zones {
+                    let q = &self.z[z];
+                    if q.def.follow { if !self.banished(e) { places.push((e, z, Some(self.body(e)))); } }
+                    else if q.c >= 0 { let (x, y) = self.xy(q.c as usize); places.push((NONE, z, Some((x, y, 1)))); }
+                }
+            }
+            for (t, z, at) in places {
+                let (p, s) = match at { None => (self.here(u), 0.0), Some(at) => match self.spot(u, at, ab.range) { Some(s) => (s.p, s.s), None => continue } };
+                let w = v + 0f64.min(s);
+                if w > b.as_ref().map_or(0.01, |b| b.0) { b = Some((w, (id, e, z), t, p)); }
+            }
+        }
+        b
     }
     fn v_heal(&self, t: usize, amt: f64) -> f64 {
         let (v, max) = (&self.u[t], self.u[t].max as f64);
-        if v.dead { return 0.0; }
+        if v.dead || self.banished(t) { return 0.0; }
         if v.down { return self.sh(t).threat * 1.6 + 8.0 + v.df as f64 * 6.0 + amt.min(max) * 0.3; }
         let (h, hp) = (amt.min(max - v.hp as f64), v.hp as f64);
         if h < 4.0 { 0.0 } else { h * if hp < max * 0.35 { 0.95 } else if hp < max * 0.6 { 0.5 } else { 0.12 } }
@@ -290,7 +353,8 @@ impl<'a> Fight<'a> {
     fn exp_hit(&self, u: usize, t: usize, ab: &Ability, d: i32, cov: u8) -> f64 {
         let (mut x, s, ts) = (0.0, self.sh(u), self.sh(t));
         for &(q, ty) in &ab.dmg { x += q.avg() * self.factor(t, ty, ab.magic(), ab.weapon || ab.spell.is_none()); }
-        for (q, ty, ..) in self.extra_dice(u, t, ab, 0) { x += q.avg() * self.factor(t, ty, ab.magical, true); }
+        let edge = if ab.weapon && (s.sneak.is_some() || ab.adv_dmg.is_some()) { self.edge(u, t, ab, d) } else { 0 };
+        for (q, ty, ..) in self.extra_dice(u, t, ab, edge) { x += q.avg() * self.factor(t, ty, ab.magical, true); }
         if ab.melee && ab.weapon && s.metal && ts.rusts { x -= 3.0; }
         let back = match ts.retaliate { Some((q, ty)) if ab.melee && d <= 5 => q.avg() * self.factor(u, ty, true, false) * 0.8, _ => 0.0 };
         0f64.max(x - back) * if ab.attack.is_some() { self.hit_chance(u, t, ab, d, cov) } else { self.landed(t, ab, true) }
@@ -304,6 +368,7 @@ impl<'a> Fight<'a> {
     fn fails(&self, t: usize, s: Option<Save>) -> f64 { s.map_or(1.0, |s| 1.0 - self.save_chance(t, s.stat, s.dc, SaveBy::default())) }
     pub(crate) fn range_of(&self, u: usize, ab: &Ability) -> i32 { if self.u[u].far { ab.far() } else { ab.range } }
     pub(crate) fn v_single(&self, u: usize, t: usize, ab: &Ability, slot: i32, d: i32, cov: u8) -> f64 {
+        if ab.slay > 0 { return if self.u[t].hp > ab.slay { 0.0 } else { self.v_dmg(u, t, (self.u[t].hp + self.u[t].temp) as f64) }; }
         // Swallowing needs a creature already held.
         if ab.held != 0 && !self.u[t].st.iter().any(|s| s.src == u && s.def.conds & cond::GRAPPLED != 0) && !(ab.held == 2 && self.has(t, cond::RESTRAINED | cond::NO_ACT)) { return 0.0; }
         let (lost, hp) = ((self.u[u].max - self.u[u].hp) as f64, (self.u[t].hp, self.u[t].temp));
@@ -400,6 +465,8 @@ impl<'a> Fight<'a> {
     }
     /// The best thing to do with an action or a bonus action, among the abilities that pass `only`.
     pub(crate) fn best(&mut self, u: usize, cost: Cost, only: impl Fn(&Ability) -> bool) -> Option<Opt> { self.options(u, cost, only, false).pop() }
+    /// A spell aimed at one enemy needs to see it.
+    fn sightless(&self, u: usize, ab: &Ability) -> bool { ab.spell.is_some() && ab.attack.is_none() && ab.area.is_none() && ab.zone.is_none() && ab.side == Side::Foe && self.has(u, cond::BLINDED) && self.sh(u).blind == 0 }
     /// The best option on its own, or with `all` every one that is worth anything, in the order they were found.
     fn options(&mut self, u: usize, cost: Cost, only: impl Fn(&Ability) -> bool, all_of_them: bool) -> Vec<Opt> {
         self.aim(u);
@@ -416,7 +483,7 @@ impl<'a> Fight<'a> {
         };
         let put = |top: &mut Vec<Opt>, o: Opt| { if !all_of_them { top.clear(); } top.push(o); };
         for (i, ab) in sh.abilities.iter().enumerate() {
-            if ab.cost != cost || ab.passive || (ab.covered && cost == Cost::Action) || ab.teleport > 0 || ab.dash > 0.0 || !only(ab) || (mute && ab.spell.is_some() && !ab.innate) { continue; }
+            if ab.cost != cost || ab.passive || (ab.covered && cost == Cost::Action) || ab.teleport > 0 || ab.dash > 0.0 || self.sightless(u, ab) || !only(ab) || (mute && ab.spell.is_some() && !ab.innate) { continue; }
             if cost == Cost::Legendary && (ab.legend > self.u[u].leg || (ab.once_round && self.u[u].leg_done.contains(&i))) { continue; }
             if !ab.forms.is_empty() {
                 if self.u[u].base.is_some() || self.pick_slot(u, i).is_none() { continue; }
@@ -424,7 +491,7 @@ impl<'a> Fight<'a> {
                     let f = &self.m.sheets[k];
                     let v = self.v_form(u, f);
                     if v <= 0.0 || self.room(u, f.n).is_none() { continue; }
-                    if let Some(score) = better(self, ab, here, v - Self::price(ab, 0), &top) { put(&mut top, Opt { ab: i, slot: 0, t: NONE, ts: vec![], cells: None, c: -1, p: here, form: k, score }); }
+                    if let Some(score) = better(self, ab, here, v - Self::price(ab, 0), &top) { put(&mut top, Opt { ab: i, slot: 0, t: NONE, ts: vec![], cells: None, c: -1, p: here, form: k, score, undo: None }); }
                 }
                 continue;
             }
@@ -440,16 +507,20 @@ impl<'a> Fight<'a> {
             for &slot in &slots[..if hi == lo { 1 } else { 2 }] {
                 let pr = Self::price(ab, slot) + if busy { held } else { 0.0 };
                 let up = if ab.slot > 0 && slot > ab.slot { slot - ab.slot } else { 0 };
-                let opt = |score: f64, p: usize| Opt { ab: i, slot, t: NONE, ts: vec![], cells: None, c: -1, p, form: NONE, score };
+                let opt = |score: f64, p: usize| Opt { ab: i, slot, t: NONE, ts: vec![], cells: None, c: -1, p, form: NONE, score, undo: None };
                 if ab.summon.is_some() {
                     if let Some((_, _, v)) = self.pick_summon(u, ab, if slot > 0 { slot } else { ab.slot }) { if let Some(s) = better(self, ab, here, v - pr, &top) { put(&mut top, opt(s, here)); } }
                     continue;
                 }
+                if ab.special == Special::Dispel {
+                    if let Some((v, q, t, p)) = self.undo(u, ab, slot) { if let Some(s) = better(self, ab, p, v - pr, &top) { put(&mut top, Opt { t, undo: Some(q), ..opt(s, p) }); } }
+                    continue;
+                }
                 if ab.side != Side::Foe {
                     let amt = ab.heal.map(|q| q.avg() + if up > 0 { ab.up_heal.map_or(0.0, |e| e.avg() * up as f64) } else { 0.0 });
-                    let own = [u];
-                    let pool: &[usize] = if ab.side == Side::Own { &own } else if amt.is_some() { &all } else { &my };
-                    let mut l: Vec<(f64, usize)> = pool.iter().filter(|&&t| !(ab.not_self && t == u)).map(|&t| (match (amt, &ab.status) { (Some(a), _) => self.v_heal(t, a), (None, Some(d)) => self.v_buff(u, t, d, false), _ => 0.0 }, t)).filter(|q| q.0 > 0.0).collect();
+                    let (own, dead) = ([u], if ab.raise { self.fallen(u) } else { vec![] });
+                    let pool: &[usize] = if ab.side == Side::Own { &own } else if ab.raise { &dead } else if amt.is_some() { &all } else { &my };
+                    let mut l: Vec<(f64, usize)> = pool.iter().filter(|&&t| !(ab.not_self && t == u)).map(|&t| (if ab.raise { self.sh(t).threat * 1.6 + 10.0 } else if amt.is_none() && ab.cure != 0 { self.v_cure(u, t, ab.cure) } else { match (amt, &ab.status) { (Some(a), _) => self.v_heal(t, a), (None, Some(d)) => self.v_buff(u, t, d, false), _ => 0.0 } }, t)).filter(|q| q.0 > 0.0).collect();
                     if l.is_empty() { continue; }
                     l.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap());
                     if ab.side == Side::Own { if let Some(s) = better(self, ab, here, l[0].0 - pr, &top) { put(&mut top, Opt { ts: vec![u], ..opt(s, here) }); } continue; }
@@ -514,8 +585,10 @@ impl<'a> Fight<'a> {
                 for &range in ranges { for &e in &f { // one enemy
                     let at = self.body(e);
                     let Some(s) = self.spot(u, at, range) else { continue };
-                    let v = self.v_single(u, e, ab, slot, s.d, s.cov);
+                    let mut v = self.v_single(u, e, ab, slot, s.d, s.cov);
                     if v <= 0.0 { continue; }
+                    let (x, y) = self.xy(s.p);
+                    for q in self.also(u, ab, slot, e, x, y) { v += q.0; }
                     let lazy = if sh.int <= 4 { -(self.ud(u, e) as f64) * 0.05 } else { 0.0 }; // simple creatures go for whoever is close
                     if let Some(v) = better(self, ab, s.p, v + 0f64.min(s.s) + 0f64.max(s.s) * 0.2 + lazy - pr, &top) { put(&mut top, Opt { t: e, ..opt(v, s.p) }); }
                 } }

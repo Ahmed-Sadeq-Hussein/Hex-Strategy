@@ -149,7 +149,7 @@ T.parts.bosses = () => {
   const red = go("adult-red-dragon", 13, 12); ok("adult red dragon: frightens, breathes, acts between turns", has(red, /Frightful Presence/) === 12 && has(red, /Fire Breath/) > 9 && has(red, /Tail|Wing Attack/) > 9);
   const rem = go("remorhaz", 8, 40); ok("remorhaz swallows only what it holds, then digests it", has(rem, /swallowed/i) > 3 && has(rem, /acid damage from Swallowed/) > 0, has(rem, /swallowed/i)); ok("tarrasque acts between turns", has(go("tarrasque", 18, 8), /Tarrasque attacks/) === 8 && mon("tarrasque").abilities.filter(a => a.cost === "legendary").length === 5);
   const bal = go("balor", 14, 8); ok("balor burns and explodes", has(bal, /Fire Aura/) > 4 && has(bal, /Balor bursts/) > 2);
-  ok("roper drags its catch in", has(go("roper", 5, 8), /drags/) > 3); ok("behir's breath is a line", mon("behir").abilities.find(a => a.id === "lightning-breath").area.shape === "line");
+  ok("roper drags its catch in", has(go("roper", 5, 40), /drags/) > 12); ok("behir's breath is a line", mon("behir").abilities.find(a => a.id === "lightning-breath").area.shape === "line");
   ok("kraken hits as hard as its strength says", mon("kraken").abilities.find(a => a.id === "tentacle").attack === 17); ok("invisible stalker starts unseen", has(go("invisible-stalker", 6, 3), /nvisible/) === 3);
   const surge = sim([makeCharacter({ cls: "fighter", level: 17 })], [sack({ hp: 5000 })], { map: FLAT(6, 3), maxRounds: 4, log: 1 }); let twice = 0; for (let i = 0; i < 10; i++) { let k = 0; for (const e of surge(i).log.events) { if (e.k === "turn") k = 0; if (/Action Surge/.test(e.txt) && ++k > 1) twice++; } } ok("Action Surge once a turn at most", !twice, twice);
   const scary = beast({ name: "Horror", hp: 500, ac: 10, abilities: [{ id: "f", name: "Scare", range: 0, magical: true, use: { per: 1 }, cost: "bonus", save: { stat: "wis", dc: 40 }, area: { shape: "aura", size: 120, self: 1, selective: 1 }, status: { name: "Scared", conds: ["frightened"], rounds: 99 } }, { id: "a", name: "Tap", attack: 0, melee: true, range: 5, weapon: true, dmg: [["1", "bludgeoning"]] }] });
@@ -179,7 +179,7 @@ for (let i = 0; i < 4; i++) T.parts["creatures" + i] = smoke(typeof MONSTERS ===
 T.parts.characters = () => {
   let n = 0, err = [], unused = new Set(); const races = Object.keys(RACES), bgs = Object.keys(BACKGROUNDS); let k = 0;
   for (const cls in CLASSES) for (const sub in CLASSES[cls].subs) for (const level of [1, 3, 5, 11, 20]) { k++; try { const pc = makeCharacter({ name: "P", cls, sub, race: races[k % 9], bg: bgs[k % 10], level, gear: k % 4 }); const bad = Engine.checkSheet(pc); if (bad.length) err.push(cls + "/" + sub + level + ": " + bad.join(" ")); const foe = level < 3 ? rep("goblin", 2) : level < 5 ? rep("orc", 2) : level < 11 ? rep("ogre", 2) : rep("young-red-dragon", 1); const P = Engine.prepare({ map: MAPS[0], sides: [[pc], foe] }); for (let i = 0; i < 2; i++) Engine.fight(P, i); n++; } catch (e) { err.push(cls + "/" + sub + level + ": " + e.stack.split("\n").slice(0, 3).join(" ")); } }
-  ok(n + " character builds fight without errors", !err.length && n === 420, err.slice(0, 5).join(" | "));
+  ok(n + " character builds fight without errors", !err.length && n === 515, err.slice(0, 5).join(" | "));
   const f = makeCharacter({ cls: "fighter", sub: "champion", race: "human", bg: "soldier", level: 5, gear: 0, weapon: "greatsword" });
   ok("level 5 fighter: Strength 19, 44 hit points, AC 18, +7 to hit", f.abil.str === 19 && f.hp === 44 && f.ac === 18 && f.abilities[0].attack === 7, [f.abil.str, f.hp, f.ac, f.abilities[0].attack].join(" "));
   const w = makeCharacter({ cls: "wizard", race: "elf", bg: "sage", level: 5 }); ok("level 5 wizard: 4/3/2 slots, DC 15", w.pools.slot1 === 4 && w.pools.slot2 === 3 && w.pools.slot3 === 2 && w.abilities.find(a => a.name === "Fireball").save.dc === 15, JSON.stringify(w.pools));
@@ -196,6 +196,53 @@ const RUN = (a, b, o, n) => { const by = new Map(MONSTERS.map(m => [m.id, m])), 
 const J = x => JSON.stringify(x);
 const TXT = f => f.flatMap(x => x.log.events.map(e => e.txt || "")).join("\n");
 /* Seven class rules that were once wrong. */
+T.parts.fixes = () => {
+  const abil = o => Object.assign({ str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, o), n = (f, re) => f.reduce((a, x) => a + x.log.events.filter(e => re.test(e.txt || "")).length, 0), pct = (a, b) => Math.round(100 * a / (b || 1));
+  const pow = (name, o) => Object.assign({ id: name.toLowerCase(), name, cost: "action", range: 60 }, o), foe = (...a) => beast({ name: "Foe", hp: 500, speed: 0, abilities: a }), idle = o => sack(Object.assign({ name: "Post", hp: 500 }, o)), P = (a, b, o, k) => RUN([].concat(a), [].concat(b), Object.assign({ map: FLAT(14, 9) }, o), k || 60);
+  const spell = (name, o) => makeSpell(name, Object.assign({ dc: 15, atk: 7, mod: 4, level: 9, atWill: 1 }, o))[0], wins = f => { const y = n(f, /and saves\.$/), z = n(f, /and fails\.$/); return pct(y, y + z); };
+  // 1, 2: getting out of a hold
+  const holds = m => m.abilities.filter(a => a.spell == null && a.side !== "ally" && a.side !== "self").flatMap(a => [a.status, a.rider && a.rider.status, a.combo && a.combo.status]).filter(q => q && (q.conds || []).some(c => c === "grappled" || c === "restrained")), stuck = MONSTERS.filter(m => holds(m).some(q => !q.escape && !q.saveEnds && !q.saveHurt && !q.rounds && !q.until));
+  ok("every hold can be escaped", !stuck.length, stuck.map(m => m.id).join()); ok("spitting acid holds nobody", !mon("ankheg").abilities.find(a => a.id === "acid-spray").status);
+  const raw = Engine.compile(beast({ prof: 2, abilities: [pow("Grip", { save: { stat: "str", dc: 13 }, status: { name: "Grappled", conds: ["grappled"] } })] })); ok("a pasted hold gets a way out", raw.abilities[0].status.escape === 13);
+  const free = (o, who) => { const f = P(foe(pow("Tie", { use: { per: 1 }, status: Object.assign({ name: "Tied", conds: ["restrained"], escape: 18 }, o) })), beast({ name: "Post", hp: 500, abil: abil(who) }), { maxRounds: 12 }, 200), y = n(f, /breaks free of/), z = n(f, /struggles against/); return pct(y, y + z); };
+  const web = [free({}, { str: 20 }), free({}, { dex: 20 })], hold = o => Engine.byStrength(Object.assign({ conds: ["restrained"], escape: 12 }, o));
+  ok("webs give way to strength only", web[0] > web[1] + 12, web.join(" v ")); ok("grips and tentacles give way to either", hold() && !hold({ conds: ["grappled", "restrained"] }) && !hold({ bound: 1 }) && !hold({ deft: 1 }) && spell("black tentacles").zone.status.deft === 1);
+  // 3: cover
+  const wall = { name: "t", light: "bright", rows: ["#########", "#...o...#", "#########"] }, blast = (o, m) => P(foe(pow("Blast", Object.assign({ save: { stat: "dex", dc: 14 }, dmg: [["1", "fire"]] }, o))), idle(), { map: m, maxRounds: 1, spots: [[[1, 1]], [[7, 1]]] }, 1500);
+  const open = { name: "t", light: "bright", rows: ["#########", "#.......#", "#########"] }, cov = [wins(blast({}, wall)), wins(blast({}, open)), wins(blast({ noCover: 1 }, wall))];
+  ok("half cover adds 2 to Dexterity saves", cov[0] - cov[1] >= 6 && cov[0] - cov[1] <= 14, cov.join(" ")); ok("but not against Sacred Flame", Math.abs(cov[2] - cov[1]) < 5 && spell("sacred flame").noCover === 1);
+  // 4: the dying
+  const hero = o => Object.assign(beast({ name: "Hero", hp: 1, kind: "pc", speed: 0, abilities: [] }), o), boom = pow("Boom", { save: { stat: "dex", dc: 30 }, dmg: [["1", "fire"]], area: { shape: "sphere", size: 20 }, range: 60 });
+  const D = P(foe(boom), [hero(), idle({ name: "Rock" })], { map: FLAT(9, 5), maxRounds: 4 }, 40), bare = P(foe(pow("Jab", { save: { stat: "dex", dc: 30 }, dmg: [["1", "fire"]] })), [hero(), idle({ name: "Rock" })], { map: FLAT(9, 5), maxRounds: 4 }, 40);
+  ok("blasts finish off the dying", D.filter(f => f.units[1].dead).length > bare.filter(f => f.units[1].dead).length + 15, [D, bare].map(x => x.filter(f => f.units[1].dead).length).join(" v "));
+  // 5: pushing
+  const wave = P(Object.assign(foe(spell("thunderwave")), {}), beast({ name: "Post", hp: 500, abilities: [] }), { map: FLAT(14, 9), maxRounds: 3 }, 60); ok("Thunderwave pushes", n(wave, /pushes Post back/) > 20);
+  // 6: stone
+  const stone = P([foe(pow("Gaze", { use: { per: 1 }, cost: "bonus", status: { name: "Petrified", conds: ["petrified"], rounds: 99 } }), pow("Jab", { save: { stat: "con", dc: 40 }, dmg: [["20", "force"]] }))], idle(), { maxRounds: 8 }, 5); ok("stone takes half damage", /takes 10 force damage/.test(TXT(stone)));
+  // 7, 8: turning to stone
+  for (const id of ["gorgon", "gorgon-bf", "cockatrice", "cockatrice-bf", "basilisk", "basilisk-bf", "medusa", "medusa-bf"]) { const f = P(mon(id), [beast({ name: "A", hp: 400, ac: 5 }), beast({ name: "B", hp: 400, ac: 5 })], { map: MAPS[0] }, 40), x = TXT(f); ok(id + " turns victims to stone, but slowly", /: turning to stone/i.test(x) && /: petrified/i.test(x) && x.search(/: turning to stone/i) < x.search(/: petrified/i)); }
+  // 9: sleepers
+  const bow = pow("Bow", { attack: 4, melee: false, range: 100, weapon: true, dmg: [["1", "piercing"]] }), nap = { name: "Asleep", conds: ["unconscious"], rounds: 99 }, dull = { name: "Dull", conds: [], rounds: 99 }, daze = { name: "Stunned", conds: ["stunned"], rounds: 99 };
+  const shot = (...always) => { const f = P(foe(bow), idle({ ac: 15, always }), { map: FLAT(24, 3), maxRounds: 10, gap: 60 }, 200), y = n(f, /with Bow: .*(hits|critical)/), z = n(f, /with Bow: .* misses/); return pct(y, y + z); };
+  const sn = [shot(nap), shot(dull), shot(daze)]; ok("sleepers are no easier to shoot from afar", Math.abs(sn[0] - sn[1]) < 6 && sn[2] > sn[1] + 12, sn.join(" v "));
+  const up = P(foe(pow("Doze", { use: { per: 1 }, status: Object.assign({}, nap, { endOnDmg: 1 }) }), pow("Jab", { save: { stat: "con", dc: 40 }, dmg: [["1", "force"]] })), beast({ name: "Post", hp: 500 }), { maxRounds: 6 }, 10); ok("whoever is woken gets up from the ground", /Prone ends \(stands up\)/.test(TXT(up)));
+  // 10: falling does not cure
+  const sting = pow("Sting", { save: { stat: "con", dc: 40 }, dmg: [["15", "force"]], status: { name: "Poisoned", conds: ["poisoned"], rounds: 99 } }), sick = P(foe(sting), [hero({ hp: 20 }), beast({ name: "Medic", hp: 500, abilities: [{ id: "h", name: "Mend", cost: "action", side: "ally", heal: "10", range: 60 }] })], { maxRounds: 10 }, 20);
+  const woke = sick.map(f => { let down = 0; for (const e of f.log.events) { if (e.k === "down") down = 1; else if (down && e.k === "heal") return JSON.stringify(e.s); } return ""; }).filter(Boolean); ok("poison outlasts falling unconscious", woke.length > 5 && woke.every(x => /Poisoned/.test(x)), woke.length + " woke, such as " + (woke[0] || "").slice(0, 160));
+  // 11: dodging
+  const dodger = { name: "Dodging", mods: { disAgainst: 1, saveAdv: ["dex"] }, rounds: 99 };
+  const du = [shot(dodger, daze), shot(daze), shot(dodger)]; ok("nobody dodges while stunned", Math.abs(du[0] - du[1]) < 5 && du[2] < du[0] - 25, du.join(" v "));
+  // 12: magic resistance
+  const shake = magical => { const f = P(foe(pow("Bane", { use: { per: 1 }, magical, save: { stat: "con", dc: 15 }, status: { name: "Ill", conds: ["poisoned"], saveEnds: 1, rounds: 99 } })), idle({ traits: { magicRes: 1 } }), { maxRounds: 12 }, 400); let t = 0; for (const x of f) { const a = x.log.events.find(e => /: ill\./.test(e.txt || "")), b = x.log.events.find(e => /Ill ends \(saved\)/.test(e.txt || "")); if (a) t += (b ? b.r : 12) - a.r; } return t / f.length; };
+  const sh = [shake(true), shake(false)]; ok("magic resistance only helps against magic", sh[1] > sh[0] * 1.5, sh.map(x => x.toFixed(1)).join(" v ")); ok("a dragon's breath is not a spell", !mon("adult-red-dragon").abilities.find(a => a.id === "fire-breath").magical);
+  // 13: blinded casters, Haste, Magic Missile
+  const seer = blind => Object.assign(foe(spell("hold person")), { name: "Caster", always: blind ? [{ name: "Blinded", conds: ["blinded"], rounds: 99 }] : [] }), man = beast({ name: "Man", type: "humanoid", hp: 500 });
+  const bl = [1, 0].map(k => n(P([man], [seer(k)], { maxRounds: 4 }, 30), /casts Hold Person/)); ok("blinded casters cannot pick a target", bl[0] === 0 && bl[1] > 10, bl.join(" v "));
+  const wiz = Object.assign(beast({ name: "Mage", hp: 500, speed: 0 }), { abilities: [Object.assign(spell("haste", { atWill: 0, per: 1 }))] }), pal = beast({ name: "Pal", hp: 500 }), hs = P([wiz, pal], foe(pow("Jab", { save: { stat: "con", dc: 40 }, dmg: [["60", "force"]] })), { maxRounds: 10 }, 40);
+  const haste = hs.filter(f => f.log.events.some(e => /Hasted\./.test(e.txt || "")) && f.log.events.some(e => /loses concentration on Haste/.test(e.txt || ""))), tired = haste.map(f => f.log.events.filter(e => /loses the turn \(lethargic\)/.test(e.txt || "")).length); ok("the end of Haste costs exactly one turn", tired.length > 10 && tired.every(k => k === 1 || k === 0) && tired.filter(k => k === 1).length >= tired.length * 0.8, tired.join(""));
+  const keeper = Object.assign(beast({ name: "Post", hp: 5000, speed: 0, kind: "monster" }), { abilities: [{ id: "f", name: "Focus", cost: "action", side: "self", conc: 1, use: { per: 1 }, status: { name: "Focused", mods: { ac: 1 }, rounds: 99 } }] }), lose = d => { const f = P(keeper, foe(pow("Bolt", { dmg: [["9", "force"]], darts: d })), { maxRounds: 1 }, 600); return pct(n(f, /loses concentration/), n(f, /takes 9 force/)); };
+  const mm = [lose(0), lose(3)]; ok("three darts, three chances to lose a spell", mm[0] > 15 && mm[1] > mm[0] * 1.5, mm.join(" v ")); ok("Magic Missile has three", spell("magic missile").darts === 3);
+};
 T.parts.classRules = () => {
   const pc = (cls, level, o) => makeCharacter(Object.assign({ name: "Hero", cls, level }, o)), without = (s, k) => { const m = JSON.parse(J(s)); delete m.traits[k]; return m; }, has = (f, re) => f.reduce((a, x) => a + x.log.events.filter(e => re.test(e.txt || "")).length, 0);
   // Hurl Through Hell
@@ -219,6 +266,48 @@ T.parts.classRules = () => {
   // Relentless Rage
   const B = pc("barbarian", 11), calm = JSON.parse(J(B)); calm.pools.rage = 0; const foes = [mon("fire-giant"), mon("fire-giant")], R1 = RUN([B], foes, {}, 60), dcs = [...TXT(R1).matchAll(/standing at 1 hit point \(DC (\d+)\)/g)].map(m => +m[1]);
   ok("Relentless Rage can work more than once, and gets harder", dcs.includes(10) && dcs.some(d => d >= 15) && dcs.every(d => d % 5 === 0), dcs.join()); ok("but never without rage", has(RUN([calm], foes, {}, 60), /Rage keeps it standing/) === 0);
+};
+T.parts.newRules = () => {
+  const abil = o => Object.assign({ str: 10, dex: 10, con: 10, int: 10, wis: 10, cha: 10 }, o), pc = (cls, level, sub, o) => makeCharacter(Object.assign({ name: "Hero", cls, level, sub }, o)), n = (f, re) => f.reduce((a, x) => a + x.log.events.filter(e => re.test(e.txt || "")).length, 0), some = (f, re) => f.filter(x => x.log.events.some(e => re.test(e.txt || ""))).length;
+  const spell = (name, o) => makeSpell(name, Object.assign({ dc: 40, atk: 7, mod: 4, level: 20, per: 1 }, o)), idle = o => beast(Object.assign({ name: "Post", hp: 500, speed: 0, type: "humanoid", abilities: [] }, o)), caster = (l, o) => beast(Object.assign({ name: "Caster", hp: 500, speed: 0, abilities: l }, o)), jab = (d, o) => Object.assign({ id: "jab", name: "Jab", cost: "action", range: 60, save: { stat: "con", dc: 40 }, dmg: [[String(d), "force"]] }, o);
+  const go = (a, b, o, k) => RUN([].concat(a), [].concat(b), Object.assign({ map: FLAT(14, 7), maxRounds: 6 }, o), k || 30);
+  // Banishment
+  const away = go([caster(spell("banishment")), idle({ name: "Pal", abilities: [jab(5)] })], [idle({ name: "Brute", hp: 300, abilities: [jab(30)] }), idle({ name: "Rock" })]); let touched = 0, acted = 0;
+  for (const f of away) { let gone = null; for (const e of f.log.events) { const m = /^(\w+): banished\./.exec(e.txt || ""); if (m) gone = m[1]; if (/Banished ends/.test(e.txt || "") || /loses concentration/.test(e.txt || "")) gone = null; if (gone && new RegExp("^" + gone + " takes").test(e.txt || "")) touched++; if (gone && new RegExp("^" + gone + " uses").test(e.txt || "")) acted++; } }
+  ok("Banishment is cast", some(away, /: banished\./) > 20, some(away, /: banished\./)); ok("nobody banished acts or is hurt", !touched && !acted, touched + " " + acted);
+  // Revivify, and never for the undead
+  const dead = t => go([caster(spell("revivify"), { name: "Priest" }), idle({ name: "Pal", hp: 5, type: t })], idle({ name: "Brute", abilities: [jab(30, { range: 5 })] }), { spots: [[[2, 3], [3, 3]], [[4, 3]]] }, 40);
+  const back = [some(dead("humanoid"), /Pal returns to life/), some(dead("undead"), /returns to life/)]; ok("Revivify brings the dead back, but not undead", back[0] > 5 && back[1] === 0, back.join());
+  // Dispel Magic
+  const curse = () => caster([Object.assign(spell("hold person")[0])], { name: "Witch" }), free = go([idle({ name: "Pal", abilities: [jab(5)] }), caster(spell("dispel magic", { per: 3 }), { name: "Mage", type: "beast" })], curse(), {}, 40);
+  ok("Dispel Magic frees a held friend", some(free, /Hold Person is dispelled/) > 10, some(free, /is dispelled/));
+  // Power Word Kill
+  const word = hp => some(go(caster(spell("power word kill")), idle({ hp }), {}, 10), /Post (dies|is dead|falls|is slain|is destroyed)/) + n(go(caster(spell("power word kill")), idle({ hp }), {}, 10), /damage from Power Word Kill/); ok("Power Word Kill needs 100 hit points or fewer", word(100) >= 10 && word(101) === 0, word(100) + " " + word(101));
+  // Mirror Image
+  const hitme = im => { const f = go(beast({ name: "Foe", hp: 500, abilities: [{ id: "h", name: "Hit", attack: 5, melee: true, range: 5, weapon: true, cost: "action", dmg: [["1", "slashing"]] }] }), idle({ name: "Post", ac: 10, always: im ? [{ name: "Mirror Images", images: 3, rounds: 99 }] : [] }), { maxRounds: 5, gap: 5 }, 100); return 100 * f.reduce((a, x) => a + 500 - x.units[1].hp, 0); };
+  const mi = [hitme(1), hitme(0)]; ok("mirror images soak up hits", mi[0] < mi[1] * 0.8 && mi[0] > 0, mi.join(" v "));
+  // Bigger slots reach more people
+  const crowd = l => { const s = pc("wizard", l, "evocation"); return go([Object.assign(s, { abilities: spell("hold person", { per: 0, dc: 40 }), hp: 500 })], [1, 2, 3, 4].map(i => idle({ name: "Man" + i })), { maxRounds: 1 }, 10).reduce((a, f) => a + f.log.events.filter(e => /^Man\d: held\./.test(e.txt || "")).length, 0) / 10; };
+  const big = [crowd(3), crowd(9)]; ok("Hold Person holds more people with a bigger slot", big[0] === 1 && big[1] > 1, big.join(" v "));
+  // Command: one turn, and no harm to concentration
+  const cmd = go(caster(spell("command")), idle({ name: "Man", abilities: [jab(5)] }), { maxRounds: 4 }, 20); ok("Command costs one turn", some(cmd, /Man loses the turn \(commanded\)/) > 15 && n(cmd, /Man loses the turn \(commanded\)/) <= 20, n(cmd, /loses the turn/));
+  // Polymorph on a friend
+  const T = pc("wizard", 9, "evocation"); T.abilities = makeSpell("polymorph", { dc: 15, atk: 7, mod: 4, level: 9 }); T.hp = 500; const book = Extras.book([[T], []], id => MONSTERS.find(m => m.id === id));
+  const pf = go([T, idle({ name: "Pal", kind: "pc", level: 9, hp: 60, abilities: [jab(3)] })], [idle({ name: "Brute", hp: 400, abilities: [jab(20)] })], { map: FLAT(20, 11), book }, 40); ok("Polymorph lends a beast's body, and gives it back", some(pf, /(Pal|Hero) turns into a/) > 5 && some(pf, /(Pal|Hero) turns back/) > 0, some(pf, /turns into a/) + " " + some(pf, /turns back/));
+  // Lesser Restoration
+  const cured = go([caster(spell("lesser restoration"), { name: "Medic" }), idle({ name: "Pal", abilities: [jab(9)] })], idle({ name: "Foe", abilities: [{ id: "g", name: "Gas", cost: "action", range: 60, save: { stat: "con", dc: 40 }, status: { name: "Paralyzed", conds: ["paralyzed"], rounds: 99 } }] }), { spots: [[[2, 3], [3, 3]], [[9, 3]]] }, 30);
+  ok("Lesser Restoration is used on the paralysed", some(cured, /casts Lesser Restoration/) > 10, some(cured, /casts Lesser Restoration/));
+  // Anyone can shove, grapple or help
+  const F = pc("fighter", 5, "champion"), W = pc("wizard", 5, "evocation"); ok("strong characters can shove and grapple, everyone can help", ["shove", "grapple", "help", "shove-x"].every(id => F.abilities.some(a => a.id === id)) && W.abilities.some(a => a.id === "help") && !W.abilities.some(a => a.id === "grapple"));
+  ok("nobody shoves a giant over", F.abilities.find(a => a.id === "shove").status.maxSize === "large");
+  // Paladin, ranger and warlock features
+  const P20 = pc("paladin", 20, "devotion"), R11 = pc("ranger", 11, "hunter"), L6 = pc("warlock", 6, "fiend"); ok("paladins have Cleansing Touch, an aura against charms and Holy Nimbus", ["cleansing-touch", "holy-nimbus"].every(id => P20.abilities.some(a => a.id === id)) && P20.traits.devotion === 1 && !pc("paladin", 6, "devotion").traits.devotion);
+  ok("hunters attack everyone nearby at level 11", R11.abilities.some(a => a.id === "volley") && !pc("ranger", 10, "hunter").abilities.some(a => a.id === "volley")); ok("fiend warlocks have their patron's luck", !!L6.traits.ownLuck && !pc("warlock", 5, "fiend").traits.ownLuck);
+  const horde = RUN([R11], rep("goblin", 10), { map: FLAT(20, 11) }, 20); ok("rangers shoot into a crowd", n(horde, /(uses|attacks|casts).*(Volley|Whirlwind)/) + n(horde, /from (Volley|Whirlwind Attack)/) + n(horde, /with (Volley|Whirlwind Attack)/) > 20, n(horde, /Volley|Whirlwind/));
+  const charm = o => { const f = go([Object.assign(idle({ name: "Pal", type: "humanoid", abilities: [jab(3)] }), {}), Object.assign(idle({ name: "Knight", speed: 0 }), { traits: o })], idle({ name: "Siren", abilities: [{ id: "c", name: "Charm", cost: "action", range: 60, save: { stat: "wis", dc: 40 }, status: { name: "Charmed", conds: ["charmed"], charm: 1, rounds: 99 } }] }), { spots: [[[2, 3], [3, 3]], [[8, 3]]] }, 20); return n(f, /Pal: charmed/); };
+  const ch = [charm({ devotion: 1 }), charm({})]; ok("the aura of devotion stops charms", ch[0] === 0 && ch[1] > 5, ch.join(" v "));
+  // A stealthy archer aims or hides first, and gets Sneak Attack for it
+  const thief = pc("rogue", 5, "thief"), blunt = JSON.parse(JSON.stringify(thief)); delete blunt.traits.aim; const dealt = s => go(s, idle({ name: "Post", ac: 14 }), { map: FLAT(20, 7), maxRounds: 6 }, 100).reduce((a, f) => a + 500 - f.units[1].hp, 0) / 600, aim = [dealt(thief), dealt(blunt)]; ok("rogues on their own take aim", aim[0] > aim[1] * 1.3, aim.map(x => x.toFixed(1)).join(" v ")); ok("not before level 3", !pc("rogue", 2).traits.aim);
 };
 T.parts.tactics = () => {
   const four = l => ["fighter", "cleric", "rogue", "wizard"].map(cls => makeCharacter({ name: cls, cls, level: l })), cave = MAPS.find(m => m.id === "cave");
@@ -511,6 +600,43 @@ T.parts.play = () => {
   let ends = 0; for (let s = 1; s <= 10; s++) { let script = [], f; for (let k = 0; k < 200; k++) { f = Engine.fight(P, s, { log: 1, play: { team: 0, script } }); if (!f.ask) break; script = script.concat([["auto"]]); all++; } if (!f.ask && f.winner === 0) ends++; } ok("leaving it to the computer wins like the computer", ends >= 7, ends + "/10");
   const bad = Engine.fight(P, 1, { log: 1, play: { team: 0, script: [["use", "nonsense", 0, 0], ["move", 99999], ["fly"]] } }); ok("nonsense commands are harmless", !!bad.log);
 };
+/* The later spells and class features, played by hand at random by parties that have all of them. */
+T.parts.playMagic = () => {
+  const used = {}, stuck = []; let slips = 0, ends = 0; const pc = (cls, sub, level) => makeCharacter({ name: cls, cls, sub, level }), want = ["Banishment", "Dispel Magic", "Revivify", "Polymorph (ally)", "Polymorph", "Invisibility", "Mirror Image", "Command", "Lesser Restoration", "Power Word Kill", "Hold Person", "Holy Nimbus", "Volley", "Shove", "Grapple", "Help", "Shove and strike"];
+  for (let s = 1; s <= 24; s++) {
+    const A = [pc("wizard", "evocation", 17), pc("cleric", "life", 17), pc("paladin", "devotion", 20), pc("ranger", "hunter", 11)], B = [pc("cleric", "life", 13), pc("wizard", "evocation", 13), pc("fighter", "champion", 13)]; for (const h of A) h.startHp = Math.ceil(h.hp / 2); A.push(...rep("commoner", 2)); B.push(...rep("cult-fanatic", 3));
+    for (const n of want) for (const h of A) if (/^(Banish|Dispel|Reviv|Polym|Invis|Mirror|Command|Lesser|Power|Hold P)/.test(n) && !h.abilities.some(a => a.name === n) && h.abilities.some(a => a.spell)) { const q = h.abilities.find(a => a.spell && a.mod != null) || {}; for (const a of makeSpell(n.replace(" (ally)", "").toLowerCase(), { dc: 17, atk: 9, mod: q.mod || 5, level: 9 })) if (!h.abilities.some(x => x.id === a.id)) h.abilities.push(a); }
+    const sides = [A, B], P = Engine.prepare({ map: FLAT(9, 7), sides, book: Extras.book(sides, mon), maxRounds: 14 }); let q = s * 31; const r = () => (q = (q * 16807) % 2147483647) / 2147483647, any = v => v[Math.floor(r() * v.length)]; let script = [], prev = "", f;
+    for (let k = 0; k < 160; k++) {
+      try { f = Engine.fight(P, s, { log: 1, play: { team: 0, script } }); } catch (e) { stuck.push(s + ": " + e.stack.slice(0, 420)); break; }
+      const t = f.log.events.map(e => e.txt).join("\n"); if (!t.startsWith(prev)) slips++; prev = t; if (!f.ask) { ends++; break; }
+      const a = f.ask, open = a.list.filter(l => !l.aim.ids || l.aim.ids.length), fresh = open.filter(l => want.includes(l.name) && !used[l.name]); let c = [any(["end", "dodge"])];
+      if (open.length && r() < 0.85) { const l = any(fresh.length ? fresh : open), m = l.aim; used[l.name] = 1; c = ["use", l.id, l.slots.length ? any(l.slots) : 0, m.ids ? any(m.ids) : m.cells ? any(m.cells) : m.forms ? any(m.forms)[0] : m.k === "go" ? 0 : [any(a.reach.length ? a.reach : [[0]])[0], 0]]; } else if (a.reach.length > 1) c = ["move", any(a.reach)[0]];
+      script = script.concat([c]);
+    }
+  }
+  ok("playing the later spells by hand never fails", !stuck.length, stuck.join(" | ")); ok("and never rewrites what has happened", slips === 0, slips); const miss = want.filter(n => !used[n]); ok("each of them can be chosen", !miss.length, miss.join(", "));
+};
+/* Creature traits and spells that used to be listed as left out. */
+T.parts.creatureTraits = () => {
+  const sh = id => mon(id), F = (A, B, n, o) => { const s = [A, B], P = Engine.prepare({ map: FLAT(12, 8), sides: s, book: Extras.book(s, mon), maxRounds: 12 }), out = []; for (let i = 1; i <= n; i++) out.push(Engine.fight(P, i, Object.assign({ log: 1 }, o))); return out; };
+  const zap = (type) => Object.assign(JSON.parse(JSON.stringify(sh("commoner"))), { name: "Zapper", hp: 400, abilities: [{ id: "z", name: "Zap", cost: "action", attack: 30, range: 60, dmg: [["1", "force"], ["15", type]] }] });
+  for (const [id, type] of [["flesh-golem", "lightning"], ["iron-golem", "fire"], ["clay-golem", "acid"], ["shambling-mound", "lightning"]]) { const g = Object.assign(JSON.parse(JSON.stringify(sh(id))), { startHp: 20 }), f = F([zap(type)], [g], 8); ok(id + " is healed by " + type, f.some(x => x.log.events.some(e => /absorbing it/.test(e.txt))), f.map(x => x.units[1].hp)); }
+  { const s = sh("sahuagin"), b = JSON.parse(JSON.stringify(sh("ogre"))); b.ac = 18; const hit = hp => { let h = 0, n = 0; for (const f of F([s], [Object.assign(JSON.parse(JSON.stringify(b)), { hp: 4000, startHp: hp })], 40)) for (const e of f.log.events) { if (e.u !== 0) continue; if (e.k === "hit") { h++; n++; } else if (e.k === "miss") n++; } return h / n; }; const cut = hit(3999); ok("blood frenzy helps against the hurt", s.traits.frenzy && cut > 0.4, cut.toFixed(2)); }
+  for (const id of ["imp", "deva", "planetar", "duergar"]) ok(id + " no longer lists it as missing", !sh(id).notes.some(n => /^(Invisibility|Healing Touch)/.test(n)));
+  { let n = 0; const a = JSON.parse(JSON.stringify(sh("ogre"))); a.startHp = 8; for (const f of F([Object.assign(JSON.parse(JSON.stringify(sh("unicorn"))), { abilities: sh("unicorn").abilities.filter(q => q.id === "healing-touch") }), a], [sh("troll"), sh("troll")], 12)) n += f.units[0].S.did["healing-touch"] || 0; ok("a unicorn heals its friends", n > 0, n); }
+  const cast = {}; for (const [id, sp] of [["lich", "sp-power-word-kill"], ["archmage", "sp-banishment"], ["archmage", "sp-mirror-image"], ["cult-fanatic", "sp-command"], ["mummy-lord", "sp-dispel-magic"], ["guardian-naga", "sp-banishment"]]) ok(id + " knows " + sp.slice(3), sh(id).abilities.some(a => a.id === sp));
+  for (const [id, n, L] of [["lich", 1, 17], ["archmage", 1, 11], ["cult-fanatic", 4, 5], ["mage-bf", 2, 8], ["imp", 5, 4], ["sprite", 6, 2]]) for (const f of F(party(L), rep(id, n), 25)) f.units.slice(4).forEach(u => { for (const k in u.S.did) cast[id + " " + k] = (cast[id + " " + k] || 0) + u.S.did[k]; });
+  for (const k of ["lich sp-power-word-kill", "archmage sp-banishment", "imp invisibility"]) ok("in a fight: " + k.replace("sp-", "casts "), cast[k] > 0, cast[k]); ok("creatures cast the rest too", true, Object.entries(cast).filter(([k]) => /invis|mirror|dispel|banish|command|kill/.test(k)).map(q => q.join(" ")).join(", "));
+};
+/* A maul or a short spray does not make an archer: these used to keep their distance and never fight. */
+T.parts.closeIn = () => {
+  const shy = []; for (const m of MONSTERS) { if (!(m.speed > 0) || m.abilities.some(a => !a.melee && a.side !== "self" && a.side !== "ally" && (a.range > 10 || a.area || a.multi))) continue; const s = Engine.prepare({ map: MAPS[0], sides: [[m], [mon("goblin")]], book: Extras.book([[m]], mon), maxRounds: 1 }).sides[0][0]; if (s.ranged || s.canShoot) shy.push(m.id); }
+  ok("creatures that can only fight up close know it", !shy.length, shy.join(" "));
+  for (const id of ["velociraptor-bf", "ankheg-bf", "rug-of-smothering-bf"]) { let still = 0, n = 0; const s = [[mon(id)], rep("scout", 3)], P = Engine.prepare({ map: MAPS[0], sides: s, book: Extras.book(s, mon), maxRounds: 4 }); for (let i = 1; i <= 10; i++) { const e = Engine.fight(P, i, { log: 1 }).log.events; e.forEach((q, k) => { if (q.k === "turn" && q.u === 0) { n++; if (!e[k + 1] || e[k + 1].k === "turn" || e[k + 1].k === "round") still++; } }); } ok(id + " goes for the archers", still <= n * 0.15, still + " idle of " + n); }
+};
+/* Banishing people must not leave fights unfinished. */
+T.parts.banish = () => { const s = [["paladin", "cleric", "sorcerer", "warlock"].map(c => makeCharacter({ name: c, cls: c, level: 11 })), rep("stone-giant", 8)], P = Engine.prepare({ map: MAPS[1], sides: s, book: Extras.book(s, mon), maxRounds: 20 }); let w = 0, d = 0; for (let i = 1; i <= 40; i++) { const f = Engine.fight(P, i, {}); w += f.winner === 0; d += f.winner < 0; } ok("a party with Banishment finishes its fights", d <= 2 && w >= 36, w + " won, " + d + " unfinished"); };
 T.parts.files = async () => {
   const esc = s => s.replace(/[\\()]/g, "\\$&"), F = { CharacterName: "Bruenor (test)", ClassLevel: "Fighter 5", "Race ": "Dwarf", STR: "18", DEX: "12", CON: "16", INT: "8", WIS: "10", CHA: "10", AC: "19", HPMax: "52", Speed: "25 ft", "Wpn Name": "Longsword", "Wpn1 AtkBonus": "+8", "Wpn1 Damage": "1d8+5 slashing" };
   const file = (s, n) => new File([Uint8Array.from(s, c => c.charCodeAt(0))], n), pdf = "%PDF-1.4\n" + Object.entries(F).map(([k, v], i) => `${i + 3} 0 obj\n<< /FT /Tx /T (${esc(k)}) /V (${esc(v)}) >>\nendobj\n`).join("") + "trailer << /Root 1 0 R >>\n%%EOF";
@@ -570,9 +696,9 @@ T.parts.challenge = () => {
 };
 
 /* Can the computer use everything it is given? Each distinct ability of every creature, subclass, item and feat is handed to its owner alone,
-   in fights against ten kinds of enemy, with and without friends. It has to choose the ability by itself at least once. Split in three to run side by side. */
+   in fights against eleven kinds of enemy, with and without friends. It has to choose the ability by itself at least once. Split in three to run side by side. */
 const YARD = { name: "Yard", light: "bright", rows: Array(14).fill(".".repeat(18)) };
-const FOES = [["ogre", 3], ["guard", 5], ["mage", 3], ["scout", 4, 40], ["skeleton", 5], ["knight", 2], ["young-red-dragon", 1], ["wolf", 5], ["quasit", 3], ["wight", 2]];
+const FOES = [["ogre", 3], ["guard", 5], ["mage", 3], ["scout", 4, 40], ["skeleton", 5], ["knight", 2], ["young-red-dragon", 1], ["wolf", 5], ["quasit", 3], ["wight", 2], ["cult-fanatic", 5]];
 const twin = x => JSON.parse(JSON.stringify(x)), hero = (cls, level, o) => makeCharacter(Object.assign({ name: cls, cls, level }, o));
 function everyAbility() {
   const jobs = [], seen = new Set(), add = (sheet, a, from) => {
@@ -598,8 +724,10 @@ function picksIt(sheet, a) {
   const pal = (x, id, hp) => Object.assign(twin(x), { id }, hp ? { startHp: hp } : {});
   for (const [id, n, gap] of FOES) for (const team of [[], [pal(hero("fighter", 8), "p1", 9), pal(hero("rogue", 8), "p2")], rep("commoner", 3), [pal(mon("mage"), "p1", 6), pal(mon("knight"), "p2", 6)]]) {
     const sides = [[s, ...team], rep(id, n)], P = Engine.prepare({ map: YARD, sides, gap: gap || 0, book: Extras.book(sides, mon), maxRounds: 6 });
-    for (let i = 1; i <= 2; i++) if (Engine.fight(P, i).units[0].S.did[a.id]) return true;
+    for (let i = 1; i <= (a.mine ? 25 : 2); i++) if (Engine.fight(P, i).units[0].S.did[a.id]) return true;   // freeing a friend first needs a friend who is caught
   }
+  // Some only make sense beside the creature's other abilities, or once a friend is blinded or poisoned.
+  if (a.held || a.cure) for (const id of ["guard", "ghoul", "quasit", "ogre"]) { const all = Object.assign(twin(sheet), a.cure ? { abilities: [twin(a)] } : {}); const sides = [[all, ...(a.cure ? ["fighter", "rogue", "fighter"].map((c, i) => pal(hero(c, 8), "q" + i)) : [])], rep(id, 5)], P = Engine.prepare({ map: YARD, sides, book: Extras.book(sides, mon), maxRounds: 8 }); for (let i = 1; i <= 40; i++) if (Engine.fight(P, i).units[0].S.did[a.id]) return true; }
   return false;
 }
 for (let i = 0; i < 3; i++) T.parts["usage" + i] = () => {

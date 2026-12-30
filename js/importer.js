@@ -150,7 +150,7 @@ const Importer = (() => {
 
   /* Traits by name. Each returns what the engine needs, or true for "no effect in a fight". */
   const TRAITS = {
-    "pack tactics": () => ({ packTactics: 1 }), "magic resistance": () => ({ magicRes: 1 }), "undead fortitude": () => ({ undeadFort: 1 }),
+    "pack tactics": () => ({ packTactics: 1 }), "blood frenzy": d => ({ frenzy: /melee attack/i.test(d) ? 1 : 2 }), ...Object.fromEntries(["acid", "cold", "fire", "lightning", "poison"].map(t => [t + " absorption", () => ({ absorb: t })])), "magic resistance": () => ({ magicRes: 1 }), "undead fortitude": () => ({ undeadFort: 1 }),
     "nimble escape": () => ({ nimble: 1 }), "aggressive": () => ({ aggressive: 1 }), "flyby": () => ({ flyby: 1 }), "evasion": () => ({ evasion: 1 }),
     "reckless": () => ({ reckless: 1 }), "sunlight sensitivity": () => ({ sunlight: 1 }), "sunlight weakness": () => ({ sunlight: 1 }), "light sensitivity": () => ({ sunlight: 1 }),
     "relentless": d => ({ relentless: 1 }), "cunning action": () => ({ nimble: 1 }), "grappler": () => ({ grappler: 1 }),
@@ -167,6 +167,14 @@ const Importer = (() => {
   for (const [k, re] of [["corrosive form"], ["heated body"], ["fire form"], ["barbed hide"]].map(x => [x[0]])) TRAITS[k] = d => { const x = damageIn(d)[0]; return x ? { retaliate: x } : null; };
   const HARMLESS = /^(keen |amphibious|water breathing|hold breath|false appearance|spider climb|amorphous|web sense|illumination|standing leap|siege monster|echolocation|devil's sight|stone camouflage|underwater camouflage|snow camouflage|speak with|telepathic|limited telepathy|divine awareness|immutable form|brute|shapechanger|incorporeal|air form|water form|mimicry|labyrinthine|beast of burden|rejuvenation|transparent|ooze cube|ice walk|sure-footed|earth glide|tunneler|iron scent|treasure sense|wakeful|ephemeral|variable illumination|web walker|swarm|tail spike|detect$|move$|innate spellcasting|spellcasting|shark telepathy|faultless|running leap|sense magic|freedom of movement|inscrutable|hellish rejuvenation|teleport$|change shape|corrode metal|rust metal|vampire weaknesses|aversion of fire|adhesive|elemental demise|turn resistance|turn defiance|limited amphibiousness|blind senses|probing|heightened |accustomed|undead nature|construct nature|ooze nature|elemental nature|hungry dead nature|immortal nature|[\w ]*resilience$|[\w ]*restoration$|giant attributes|illusory appearance|travel the planes|shape-shift|genie shape|woodland walk|seabird|draft animal|keensense|woods|telepathic bond|carrion sense|blood sense|angelic senses|ethereal sight|training|read thoughts|heart sight|void dweller|quiet wings|cast a spell|hover|jumper|undead restoration|resting place|stake to the heart|vampiric connection|destroy metal|wishes|move$|soul bag)/i;
 
+  /* A healing touch, and turning invisible until it attacks. */
+  function readBoon(e, d) {
+    const id = slug(e.name.replace(/\s*\(.*$/, "")), name = e.name.replace(/\s*\(.*$/, ""), cost = e.kind === "bonus" ? "bonus" : "action", us = useIn(e.name, d, e.usage), h = d.match(/target (?:magically )?regains \d+ \(([^)]+)\) (?:hit points|HP)/i);
+    if (e.kind === "legendary" || saveIn(d) || /construct|object/i.test(d)) return null;
+    if (h) { const a = { id, name, cost, side: "ally", range: 5, heal: h[1].replace(/\s/g, "") }, c = ["blind", "poison"].filter(w => new RegExp(w, "i").test(d)).map(w => w === "blind" ? "blinded" : "poisoned"); if (/another creature/i.test(d)) a.notSelf = 1; if (c.length) a.cure = c; if (us) a.use = us; return a; }
+    if (id === "invisibility" && /turns? invisible until|become invisible until|casts invisibility on itself/i.test(d)) { const a = { id, name, cost, side: "self", range: 0, conc: 1, magical: true, status: { name: "Unseen", conds: ["invisible"], frail: 1 } }; if (us) a.use = us; return a; }
+    return null;
+  }
   /* A teleport. When a bite comes with it, the action stays free for the bite. */
   function readHop(e, d) {
     const m = /teleport|misty|blink|step/i.test(e.name) && !/tree/i.test(e.name) && e.kind !== "legendary" && !saveIn(d) && d.match(/teleports?\b.*?up to (\d+) (?:feet|ft)/i);
@@ -247,7 +255,7 @@ const Importer = (() => {
         const same = s.abilities.find(a => (a.attack != null || a.save) && !a.multi && slug(e.name.replace(/\(.*$/, "").replace(/attack/i, "")) && a.id.startsWith(slug(e.name.replace(/\(.*$/, "").replace(/attack/i, "")).replace(/s$/, "")));
         if (same && !saveIn(d)) { const c = e.name.match(/Costs (\d)/i); add(Object.assign(JSON.parse(JSON.stringify(same)), { id: "leg-" + same.id, cost: "legendary", legend: c ? +c[1] : 1 })); continue; }
       }
-      const hop = readHop(e, d); if (hop) { add(hop); continue; }
+      const hop = readHop(e, d) || readBoon(e, d); if (hop) { add(hop); continue; }
       const calls = readCall(e, e.kind === "bonus" ? "bonus" : "action"); if (calls) { add(calls); continue; }
       const a = readAction(e.name, d, e.usage, e.kind === "legendary" ? "legendary" : e.kind === "bonus" ? "bonus" : "action");
       if (a) { if (e.kind === "legendary") [].concat(a).forEach(x => x.id = "leg-" + x.id); add(a); }
