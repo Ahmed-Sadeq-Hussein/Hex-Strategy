@@ -1247,7 +1247,7 @@ function EngineFactory() {
       for (const t of units) {
         if (!on(t)) continue;
         if (t.from === id) v += t.sh.threat * est() * 0.75;
-        for (const s of t.st) if (s.conc === id) { const st = { key: s.key, conds: s.conds, mods: s.mods, rounds: s.left, saveEnds: !!s.save, endOnDmg: s.endOnDmg, escape: s.escape, tempTurn: s.tempTurn }; v += t.team === u.team ? vBuff(u, t, st, 1) : vStatus(u, t, st, 1, 1); }
+        for (const s of t.st) if (s.conc === id) { const st = { key: s.key, conds: s.conds, mods: s.mods, rounds: s.left, saveEnds: !!s.save, endOnDmg: s.endOnDmg, escape: s.escape, tempTurn: s.tempTurn, frail: s.frail }; v += t.team === u.team ? vBuff(u, t, st, 1) : vStatus(u, t, st, 1, 1); }
       }
       for (const z of zones) if (z.conc === id) for (const t of foes(u)) if (zoneAt(z, t.x, t.y, t.n) || (z.follow && ud(u, t) <= z.radius + 25)) v += vZone(u, t, z);
       return v;
