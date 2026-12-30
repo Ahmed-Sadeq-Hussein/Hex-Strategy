@@ -1,0 +1,62 @@
+/* A picture for every creature and character: your own if you added one, otherwise the drawn one.
+   The drawings are original. draw.js holds the shapes and portraits.js says which one each creature gets. */
+const Art = (() => {
+  const SIZE = 128, bare = n => String(n || "").replace(/\s*\(.*?\)/g, "").replace(/ \d+$/, "").trim(), low = x => String(x || "").toLowerCase();
+  const find = name => Portraits.LIST.find(([r]) => r.test(bare(name)));
+  /* What decides the picture. Characters go by race and class, creatures by name, and unknown ones by type. */
+  function kind(s) {
+    const cls = s.level && Object.keys(Portraits.DRESS).find(c => low(s.cls).includes(c));
+    if (cls) return "pc:" + low(s.race) + ":" + cls;
+    if (find(s.name)) return "name:" + bare(s.name);
+    return "type:" + (Object.keys(Portraits.TYPE).find(t => low(s.type).includes(t)) || "humanoid");
+  }
+  const made = new Map();
+  /* The drawing for a sheet, or for as much of one as is known: { id, name, type, race, cls, level }. */
+  function drawing(s) {
+    const k = kind(s);
+    if (!made.has(k)) {
+      const [how, a, cls] = k.split(":"), body = how === "pc" ? Portraits.pc(a, cls) : how === "name" ? find(a)[1](a) : Portraits.TYPE[a]();
+      const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${SIZE}" height="${SIZE}" viewBox="0 0 ${SIZE} ${SIZE}">${body}</svg>`;
+      made.set(k, { kind: k, svg, url: "data:image/svg+xml," + encodeURIComponent(svg), img: null });
+    }
+    return made.get(k);
+  }
+
+  /* Your own pictures. They are kept in this browser, apart from the sheet, so they never travel in a link or a download. */
+  const SAFE = /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/, own = new Map();
+  const key = id => String(id || "").split("+")[0];
+  function put(id, url) { if (!url || !SAFE.test(url)) { own.delete(key(id)); return; } const img = new Image(); img.src = url; own.set(key(id), { url, img }); }
+  const load = all => { own.clear(); for (const [id, url] of Object.entries(all && typeof all === "object" ? all : {})) put(id, url); };
+  const all = () => Object.fromEntries([...own].map(([id, p]) => [id, p.url]));
+  const pic = id => own.get(key(id)) || null;
+  /* Cuts the middle square out of a picture file and shrinks it. */
+  async function shrink(file, size = 160) {
+    const url = URL.createObjectURL(file), img = new Image();
+    try {
+      img.src = url; try { await img.decode(); } catch (e) { throw new Error("That file is not a picture this browser can open."); }
+      const w = img.naturalWidth || size, h = img.naturalHeight || size, m = Math.min(w, h), c = document.createElement("canvas"); c.width = c.height = size;
+      const x = c.getContext("2d"); x.imageSmoothingQuality = "high"; x.drawImage(img, (w - m) / 2, (h - m) / 2, m, m, 0, 0, size, size); return c.toDataURL("image/webp", 0.85);
+    } finally { URL.revokeObjectURL(url); }
+  }
+
+  const face = s => `<img src="${(pic(s.id) || drawing(s)).url}" alt="">`;
+  const token = (s, foe, more) => `<span class="tok ${foe ? "enemy" : ""} ${more || ""}" aria-hidden="true">${face(s)}</span>`;
+  const mini = s => `<span class="mini" aria-hidden="true">${face(s)}</span>`;
+
+  /* On the map: the picture inside a token of radius r, and the number that tells it from others of its kind. */
+  const PALE = "#dfe8f4";
+  function paint(cx, s, name, x, y, r, ink, paper, again) {
+    const p = pic(s.id) || drawing(s), n = (String(name).match(/ (\d+)$/) || [])[1];
+    if (!p.img) { p.img = new Image(); p.img.src = p.url; }
+    cx.save(); cx.beginPath(); cx.arc(x, y, r, 0, 7); cx.fillStyle = PALE; cx.fill();
+    if (p.img.complete && p.img.naturalWidth) { cx.clip(); cx.imageSmoothingQuality = "high"; cx.drawImage(p.img, x - r, y - r, r * 2, r * 2); }
+    else if (!p.img.complete && again) p.img.addEventListener("load", again, { once: true });
+    cx.restore();
+    if (n && r > 7) {
+      const q = Math.max(6.5, Math.min(11, r * 0.46)), bx = x + r * 0.82, by = y + r * 0.78;
+      cx.fillStyle = paper; cx.strokeStyle = ink; cx.lineWidth = 1.5; cx.beginPath(); cx.arc(bx, by, q, 0, 7); cx.fill(); cx.stroke();
+      cx.fillStyle = ink; cx.font = `700 ${q * (n.length > 1 ? 1.15 : 1.45)}px ${Board.css("--head")}`; cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText(n, bx, by + 0.5);
+    }
+  }
+  return { find, kind, drawing, put, load, all, pic, shrink, token, mini, paint, SAFE };
+})();

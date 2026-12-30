@@ -42,7 +42,7 @@ const Picker = (() => {
     if (mode === "monster") rows(); side();
   }
   const cost = id => ctx.price ? ctx.price(id) : null;
-  const row = m => `<button data-p="row" data-v="${esc(m.id)}" aria-pressed="${m.id === sel}"><span><b>${esc(m.name)}</b> <span class="dim small">${esc(m.size)} ${esc(m.type)}${m.src ? ", " + bookName(m) : ""}</span></span><span class="small dim">${cost(m.id) != null ? `<b>${cost(m.id).toLocaleString("en")}</b> credits` : esc(m.hp) + " hp"}</span><span class="small">${m.level ? "Level " + esc(m.level) : "CR " + esc(Describe.crText(m.cr) || "?")}</span></button>`;
+  const row = m => `<button data-p="row" data-v="${esc(m.id)}" aria-pressed="${m.id === sel}"><span>${Art.mini(m)}<b>${esc(m.name)}</b> <span class="dim small">${esc(m.size)} ${esc(m.type)}${m.src ? ", " + bookName(m) : ""}</span></span><span class="small dim">${cost(m.id) != null ? `<b>${cost(m.id).toLocaleString("en")}</b> credits` : esc(m.hp) + " hp"}</span><span class="small">${m.level ? "Level " + esc(m.level) : "CR " + esc(Describe.crText(m.cr) || "?")}</span></button>`;
   function rows() {
     const k = q.trim().toLowerCase(), base = book === "mine" ? ctx.custom().filter(s => !s.level) : MONSTERS.filter(m => !book || bookOf(m) === book), hit = base.filter(m => m.name.toLowerCase().includes(k) && CR[cr][1](m.cr == null ? 0 : m.cr) && (!type || m.type.startsWith(type)) && (!ctx.price || (cost(m.id) != null && cost(m.id) <= ctx.left())));
     if (ctx.price && !k) hit.sort((a, b) => cost(b.id) - cost(a.id)); else hit.sort((a, b) => k ? b.name.toLowerCase().startsWith(k) - a.name.toLowerCase().startsWith(k) : a.cr - b.cr || a.name.localeCompare(b.name));
@@ -76,7 +76,7 @@ function Placement(root, o) {
     for (const u of units) {
       const [x, y] = drag && drag.u === u ? [drag.x, drag.y] : [u.x, u.y], px = (x - view[0] + u.n / 2) * S, py = (y - view[1] + u.n / 2) * S, r = Math.max(6, u.n * S / 2 - 2);
       cx.globalAlpha = drag && drag.u === u ? 0.8 : 1; cx.fillStyle = Board.css("--paper"); cx.beginPath(); cx.arc(px, py, r, 0, 7); cx.fill(); cx.fillStyle = Board.css(u.team ? "--enemyInk" : "--partyInk"); cx.beginPath(); cx.arc(px, py, r - 2, 0, 7); cx.fill();
-      if (r > 8) { cx.fillStyle = Board.css("--paper"); cx.font = `600 ${Math.max(9, r * 0.7)}px ${Board.css("--head")}`; cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText(Board.initials(u.name), px, py + 1); }
+      Art.paint(cx, u.who, u.name, px, py, r - 2, Board.css(u.team ? "--enemyInk" : "--partyInk"), Board.css("--paper"), draw);
       if (u.buffs) { cx.fillStyle = Board.css("--c2"); cx.beginPath(); cx.arc(px + r * 0.7, py - r * 0.7, Math.max(3, S * 0.13), 0, 7); cx.fill(); } cx.globalAlpha = 1;
     }
   }

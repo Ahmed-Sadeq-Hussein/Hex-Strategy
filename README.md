@@ -12,6 +12,7 @@ Set up a fight for a fifth edition game, play it hundreds of times on a real gri
 
 - **Fight:** pick a party, enemies and a map. You get a danger score, win rate, grades for each creature, a fight you can watch move by move, and the same fight again without area attacks, buffs, control, healing or limited-use abilities.
 - **Sandbox:** any creatures or characters against any others. Drag buffs, curses and items onto them, move them on the map, switch house rules on, then watch one fight or run hundreds. Setups can be saved or shared as a link.
+- **Portraits and pictures:** all 1,151 creatures and every character have a portrait on the map and in lists. There are 365 original drawings, made in code from shared shapes, so ten dragons are one design in different colours and horns, and all goblins share a face. A character's face comes from the race and the outfit from the class, which gives 108 looks. You can give a creature or character you made your own picture, which stays in your browser.
 - **Challenge:** a small game. You get credits and a random enemy, buy creatures, characters, buffs and gear, then fight it yourself or let the computer play your side. Prices were learned from tens of thousands of simulated battles. Every challenge has a link.
 - **Adventuring day:** up to eight fights in a row. Hit points, slots, potions and deaths carry over, with rests and loot in between.
 - **Encounter builder:** ask for a kind of enemy and a danger level, and it tests combinations against your party.
@@ -77,6 +78,7 @@ Each creature scores every move it could make this turn and takes the best. A ba
 | `js/importer.js`, `js/sheet-files.js`, `js/specials.js` | Reads sheets, PDFs and Foundry files; hand fixes for odd creatures |
 | `js/day.js`, `js/treasure.js`, `js/builder.js` | Adventuring days, loot, and the encounter builder |
 | `js/play.js`, `js/goals.js`, `js/compare.js`, `js/dm-sheet.js` | Playing by hand, fight goals, comparing setups, the DM sheet |
+| `js/draw.js`, `js/portraits.js`, `js/art.js` | The shapes portraits are drawn from; which portrait each creature gets; showing them, and your own pictures |
 | `js/app.js`, `js/results.js`, `js/replay.js` | The screens |
 
 [ENGINEERING.md](ENGINEERING.md) explains the seeded fights, the look-ahead AI and how the engine got faster.
@@ -113,6 +115,8 @@ This work includes material taken from the System Reference Document 5.1 (“SRD
 This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.
 
 This work includes material taken from the Black Flag Reference Document 0.2 (“BFRD 0.2”) by Kobold Press and available at https://koboldpress.com/Black-Flag-Roleplaying. The BFRD 0.2 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode. Black Flag Roleplaying Reference Document v0.2, © Open Design LLC d/b/a Kobold Press
+
+The creature and character portraits are original drawings, made in code for this project.
 
 Changes made: the text was turned into data for simulation, simplified in places and corrected where noted in the guide. Everything marked Original was written for this app.
 

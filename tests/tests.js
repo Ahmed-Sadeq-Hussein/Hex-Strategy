@@ -807,3 +807,26 @@ T.parts.engines = async () => {
   list.forEach(([name, , rust], i) => { ok("the same results page with " + name, JSON.stringify(Score.summarise(a[i])) === JSON.stringify(Score.summarise(b[i]))); ok(name + (rust ? " run in Rust" : " stay in JavaScript"), a[i].rust === (rust ? 24 : 0) && b[i].rust === 0, a[i].rust + " of 24"); });
   Runner.use("");
 };
+
+T.parts.art = async () => {
+  const of = m => Art.drawing(m).svg, colours = s => s.match(/#[0-9a-f]{3,6}\b/gi).join(), shape = s => s.replace(/#[0-9a-f]{3,6}\b/gi, "#"), read = s => !new DOMParser().parseFromString(s, "image/svg+xml").querySelector("parsererror");
+  const un = MONSTERS.filter(m => !Art.find(m.name)); ok("every creature in the library has its own rule", !un.length, un.slice(0, 5).map(m => m.name));
+  const all = new Set(MONSTERS.map(of)), bad = [...all].filter(s => /NaN|undefined|null|\[object/.test(s) || !read(s)); ok("every drawing is a sound picture", !bad.length && all.size > 300, all.size + " drawings, " + bad.length + " broken");
+  const extra = new Map(), dig = (o, d) => { if (!o || typeof o !== "object" || d > 8) return; for (const q of Object.values((o.summon || {}).sheets || {})) extra.set(q.name, q); for (const k in o) dig(o[k], d + 1); };
+  for (const [c, C] of Object.entries(CLASSES)) for (const sub of Object.keys(C.subs)) dig(makeCharacter({ cls: c, sub, race: "human", bg: "sage", level: 20, name: "q" }), 0);
+  const plain = [...extra.values()].filter(q => !Art.find(q.name)); ok("every spirit and helper a character calls has one", extra.size > 5 && !plain.length, extra.size + " kinds" + (plain.length ? ", missing " + plain.map(q => q.name) : ""));
+  const pcs = new Set(), rough = []; for (const race of Object.keys(RACES)) for (const cls of Object.keys(CLASSES)) { const s = of(makeCharacter({ cls, sub: Object.keys(CLASSES[cls].subs)[0], race, bg: "sage", level: 3, name: "Dragon" })); pcs.add(s); if (/NaN|undefined|null/.test(s) || !read(s)) rough.push(race + " " + cls); }
+  ok("every race and class pair looks different", pcs.size === Object.keys(RACES).length * Object.keys(CLASSES).length && !rough.length, pcs.size + " looks" + rough.join());
+  const D = ["Black", "Blue", "Brass", "Bronze", "Copper", "Gold", "Green", "Red", "Silver", "White"].map(c => of({ name: "Adult " + c + " Dragon" })); ok("the ten dragons differ in colour", new Set(D.map(colours)).size === 10);
+  const one = (what, a, b) => ok(what, of({ name: a }) === of({ name: b }), a + " and " + b), tint = (what, a, b) => ok(what, shape(of({ name: a })) === shape(of({ name: b })) && of({ name: a }) !== of({ name: b }), a + " and " + b);
+  one("a dragon keeps its look at every age", "Red Dragon Wyrmling", "Ancient Red Dragon"); one("goblins share one picture", "Goblin", "Goblin King"); one("kobolds share one picture", "Kobold", "Kobold Dragonsworn"); one("numbers and forms do not matter", "Goblin 3", "Goblin (own)");
+  tint("bears are one drawing in different colours", "Brown Bear", "Polar Bear"); tint("jellies are one drawing in different colours", "Crimson Jelly", "Frost Jelly"); tint("mushrooms are one drawing in different colours", "Mycolid Commoner", "Mushroom Guard");
+  for (const [a, b] of [["Mammoth", "Hush Moth"], ["Hobgoblin", "Goblin"], ["Dragon Turtle", "Green Dragon Wyrmling"], ["Owlbear", "Brown Bear"], ["Adult Dracolich", "Lich"], ["Warhorse Skeleton", "Skeleton"], ["Vampire, Bat Form", "Vampire"], ["Vampire Hare", "Vampire Spawn"], ["Kingpin's Enforcer", "Many-Eyed Kingpin"], ["Wererat, Human Form", "Werewolf, Human Form"]]) ok(a + " is not drawn as " + b, of({ name: a }) !== of({ name: b }));
+  ok("an unknown creature is drawn by type", Art.kind({ name: "Zzyx", type: "undead" }) === "type:undead" && Art.kind({ name: "Zzyx" }) === "type:humanoid");
+  Art.load({ a: "data:image/png;base64,AAAA", b: "javascript:alert(1)", c: "data:image/svg+xml;base64,AAAA", d: 'data:image/png;base64,AA" onerror="x' });
+  ok("only plain pictures are accepted from storage", Object.keys(Art.all()).join() === "a"); ok("a picture stays when buffs are put on", !!Art.pic("a+kit:my-bag"));
+  ok("your picture replaces the drawing in lists", Art.token({ id: "a", name: "Goblin" }).includes("image/png")); Art.load(null); ok("and the drawing comes back without it", Art.token({ id: "a", name: "Goblin" }).includes("image/svg+xml"));
+  const c = document.createElement("canvas"); c.width = 400; c.height = 200; const x = c.getContext("2d"); x.fillStyle = "#f00"; x.fillRect(0, 0, 400, 200);
+  const small = await Art.shrink(await new Promise(r => c.toBlob(r))); ok("a picture file is shrunk to a small one", Art.SAFE.test(small) && small.length < 40000, small.length + " characters");
+  let said = ""; try { await Art.shrink(new Blob(["hello"], { type: "image/png" })); } catch (e) { said = e.message; } ok("a broken picture file gives a plain message", /not a picture/.test(said), said);
+};

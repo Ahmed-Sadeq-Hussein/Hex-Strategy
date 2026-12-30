@@ -43,8 +43,7 @@ const Board = (() => {
     else if (p === "~") { x.moveTo(X + s * 0.15, Y + s / 2); x.bezierCurveTo(X + s * 0.4, Y + s * 0.1, X + s * 0.6, Y + s * 0.9, X + s * 0.85, Y + s / 2); } else if (p === "o") { x.arc(X + s / 2, Y + s / 2, s * 0.22, 0, 7); } else if (p === ".") { x.arc(X + s * 0.35, Y + s * 0.4, s * 0.05, 0, 7); x.moveTo(X + s * 0.73, Y + s * 0.68); x.arc(X + s * 0.68, Y + s * 0.68, s * 0.05, 0, 7); }
     if (p !== "s") x.stroke();
   }
-  const initials = n => { const w = n.replace(/\(.*?\)/g, "").split(/[\s,-]+/).filter(Boolean), d = n.match(/ (\d+)$/); return d ? w[0].slice(0, w[1] && !/^\d/.test(w[1]) ? 1 : 2) + (w[1] && !/^\d/.test(w[1]) ? w[1][0] : "") + d[1] : (w[0] || "?").slice(0, w[1] ? 1 : 2) + (w[1] ? w[1][0] : ""); };
-  return { ground, thumb, css, TINT, initials, look, mark, door };
+  return { ground, thumb, css, TINT, look, mark, door };
 })();
 
 /* live: { cell(c, kind), over(c), paint(cx, S, state, units), ended() } turns the player into a board someone can act on. */
@@ -53,7 +52,7 @@ function Replay(root, fight, map, sheets, live) {
   const esc = Describe.esc, calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
   /* Big maps are seen through a camera that follows the fight, or all at once. */
   const big = W > 40, VW = big ? 34 : W, VH = big ? Math.min(H, 24) : H; let follow = big, cam = null;
-  const base = fight.units.map((u, i) => ({ name: u.name, team: u.team, max: u.max, n: Engine.SIZES[sheets[i].size] }));
+  const base = fight.units.map((u, i) => ({ name: u.name, team: u.team, max: u.max, n: Engine.SIZES[sheets[i].size], who: sheets[i] }));
   root.innerHTML = `<div class="stage"><div class="stack"><canvas role="img" aria-label="Battle map"></canvas>
     <div data-a="panel" class="stack"></div><input type="range" ${live ? "hidden" : ""} min="0" max="${events.length - 1}" value="0" aria-label="Position in the fight">
     <div class="row"><button class="btn main" data-a="play" ${live ? "hidden" : ""}>Play</button><button class="btn" ${live ? "hidden" : ""} data-a="back" aria-label="One step back">Back</button><button class="btn" ${live ? "hidden" : ""} data-a="next" aria-label="One step forward">Next</button><label class="row small" style="display:flex">Speed <select data-a="speed" style="width:auto"><option value="1">Normal</option><option value="2.5">Fast</option><option value="6">Very fast</option></select></label>${big ? `<button class="btn" data-a="cam" aria-pressed="false">Whole map</button>` : ""}<span class="dim small" data-a="round" aria-live="off"></span></div>
@@ -80,7 +79,7 @@ function Replay(root, fight, map, sheets, live) {
     for (let i = 0; i <= to; i++) apply(events[i]);
   }
   function apply(e) {
-    if (e.unit) { units[e.unit.i] = { name: e.unit.name, team: e.unit.team, n: e.unit.n, max: e.unit.max || units[e.resize[0]].max }; if (e.resize) units[e.resize[0]].n = e.resize[1]; }
+    if (e.unit) { units[e.unit.i] = { name: e.unit.name, team: e.unit.team, n: e.unit.n, max: e.unit.max || units[e.resize[0]].max, who: MONSTERS.find(m => m.id === e.unit.id) || { id: e.unit.id, name: e.unit.name } }; if (e.resize) units[e.resize[0]].n = e.resize[1]; }
     for (const k in e.s) state[k] = e.s[k];
     if (e.z) areas = e.z;
     if (e.o) ajar = new Set(e.o);
@@ -142,16 +141,16 @@ function Replay(root, fight, map, sheets, live) {
     for (const i of order) {
       const u = units[i], s = state[i]; let [x, y] = s;
       if (move && move.u === i) { const q = Math.min(1, move.t / move.d) * (move.path.length - 1), k = Math.min(move.path.length - 1, Math.floor(q)), a = move.path[k], b = move.path[Math.min(move.path.length - 1, k + 1)]; x = a[0] + (b[0] - a[0]) * (q - k); y = a[1] + (b[1] - a[1]) * (q - k); }
-      const px = (x + u.n / 2) * S, py = (y + u.n / 2) * S, r = Math.max(u.n * S / 2 - 4, 9 / z), team = Board.css(u.team ? "--enemyInk" : "--partyInk"), ring = Board.css(u.team ? "--enemy" : "--party");
+      const px = (x + u.n / 2) * S, py = (y + u.n / 2) * S, r = Math.max(u.n * S / 2 - 2, 9 / z), team = Board.css(u.team ? "--enemyInk" : "--partyInk"), ring = Board.css(u.team ? "--enemy" : "--party");
       if (s[5] === 3) continue;
       if (s[5] === 2) { cx.strokeStyle = team; cx.globalAlpha = 0.35; cx.lineWidth = 3; cx.beginPath(); cx.moveTo(px - r * 0.4, py - r * 0.4); cx.lineTo(px + r * 0.4, py + r * 0.4); cx.moveTo(px + r * 0.4, py - r * 0.4); cx.lineTo(px - r * 0.4, py + r * 0.4); cx.stroke(); cx.globalAlpha = 1; continue; }
       cx.globalAlpha = s[5] ? 0.4 : s[4].includes("Invisible") ? 0.55 : 1;
       if (i === turn) { cx.fillStyle = ring; cx.globalAlpha *= 0.3; cx.beginPath(); cx.arc(px, py, r + 5, 0, 7); cx.fill(); cx.globalAlpha = s[5] ? 0.4 : 1; }
       const air = map.rows[Math.floor(y + u.n / 2)] && map.rows[Math.floor(y + u.n / 2)][Math.floor(x + u.n / 2)] === "x";
       if (air) { cx.strokeStyle = "#e8f1ff"; cx.lineWidth = 3; cx.lineCap = "round"; for (const d of [-1, 1]) for (const [a, h] of [[0.62, -0.42], [0.5, -0.05]]) { cx.beginPath(); cx.moveTo(px + d * r * 0.95, py + r * (h + 0.35)); cx.quadraticCurveTo(px + d * r * (1 + a * 0.7), py + r * (h - 0.25), px + d * r * (1 + a), py + r * h); cx.stroke(); } cx.lineCap = "butt"; }   // wings: flying over a chasm
-      cx.fillStyle = Board.css("--paper"); cx.beginPath(); cx.arc(px, py, r, 0, 7); cx.fill(); cx.fillStyle = team; cx.beginPath(); cx.arc(px, py, r - 5, 0, 7); cx.fill();
-      cx.strokeStyle = ring; cx.lineWidth = 4; cx.beginPath(); cx.arc(px, py, r - 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, s[2] / u.max)); cx.stroke();
-      cx.fillStyle = Board.css("--paper"); cx.font = `600 ${Math.max(11, r * 0.62)}px ${Board.css("--head")}`; cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText(Board.initials(u.name), px, py + 1);
+      cx.fillStyle = Board.css("--paper"); cx.beginPath(); cx.arc(px, py, r, 0, 7); cx.fill(); cx.fillStyle = team; cx.beginPath(); cx.arc(px, py, r - 4, 0, 7); cx.fill();
+      cx.strokeStyle = ring; cx.lineWidth = 3.5; cx.beginPath(); cx.arc(px, py, r - 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, s[2] / u.max)); cx.stroke();
+      Art.paint(cx, u.shape ? { name: u.shape, type: "beast" } : u.who, u.name, px, py, r - 4, team, Board.css("--paper"), () => draw(0));
       s[4].slice(0, 4).forEach((c, k) => { cx.fillStyle = Board.css("--c2"); cx.strokeStyle = Board.css("--ink"); cx.lineWidth = 1; cx.beginPath(); cx.arc(px - r * 0.6 + k * 9, py + r * 0.85, 3.5, 0, 7); cx.fill(); cx.stroke(); });
       cx.globalAlpha = 1;
     }
