@@ -366,6 +366,9 @@ impl<'a> Fight<'a> {
         let mut total = die + b;
         let mut crit = die >= from;
         let mut hit = crit || (die != 1 && total >= ac);
+        // Foe Slayer: on the attack if that turns a miss into a hit, otherwise on the damage.
+        let mut slay = match s.foe_slayer { Some((n, kinds)) if u == self.cur && !rx && ab.attack.is_some() && self.u[u].slay != tick && kinds >> ts.kind & 1 == 1 => n, _ => 0 };
+        if slay != 0 && !hit && die != 1 && total + slay >= ac { self.u[u].slay = tick; total += slay; slay = 0; hit = true; self.say(Ev::Buff, u); }
         let insp = if !hit && die != 1 { self.u[u].st.iter().find(|s| s.def.once && s.def.m.atk_dice.map_or(false, |q| !q.negative() && total as f64 + q.avg() * 2.0 - 1.0 >= ac as f64)).map(|s| (s.id, s.def.m.atk_dice.unwrap(), s.src)) } else { None };
         if !hit && s.stroke_of_luck && !self.u[u].once.luck { self.u[u].once.luck = true; hit = true; self.say(Ev::Buff, u); }
         if !hit && s.prowess && ab.weapon && self.u[u].prowess != tick { self.u[u].prowess = tick; hit = true; self.say(Ev::Buff, u); }
@@ -399,6 +402,7 @@ impl<'a> Fight<'a> {
             parts[0].0 += heavy;
             if crit && ab.melee && s.brutal > 0 { parts[0].0 += self.r.roll(Dice { n: s.brutal, faces: if q.n == 0 { 4 } else { q.faces }, flat: 0 }, false); }
         }
+        if slay != 0 { if let Some(p) = parts.first_mut() { self.u[u].slay = tick; p.0 += slay; } }
         if ab.half_at && self.u[u].hp * 2 <= self.u[u].max { if let Some(p) = parts.first_mut() { p.0 = p.0.div_euclid(2); } }
         for (q, ty, once, src) in extras { let n = self.r.roll(q, crit); parts.push((n, ty)); if src != NONE && src != u { self.s[src].assist += n as f64; } if once { self.u[u].once_tag = tick; } }
         if let (Some((q, ty)), true) = (ab.crit_dmg, crit && !ts.undead && !ts.construct) { parts.push((self.r.roll(q, crit), ty)); }

@@ -142,7 +142,7 @@ pub(crate) struct Once { pub relentless: bool, pub luck: bool, pub surge: i32, p
 pub(crate) struct Unit<'a> {
     pub team: usize, pub x: i32, pub y: i32, pub n: i32, pub hp: i32, pub max: i32, pub temp: i32, pub ac_loss: i32, pub st: Vec<Status<'a>>, pub pools: [i32; 32], pub used: Vec<i32>, pub react: i32, pub proof: Vec<(usize, u16)>,
     pub down: bool, pub dead: bool, pub ds: i32, pub df: i32, pub stable: bool, pub conc: Option<(i32, u16)>, pub conc_level: i32, pub died: i32, pub stop_regen: bool, pub mv: i32, pub bon: bool, pub slip: bool, pub safe: bool, pub cast: bool, pub struck: bool, pub gave: bool, pub counter: bool,
-    pub hit_tick: i32, pub plan: Option<Plan>, pub once_tag: i32, pub burn: i32, pub moved: i32, pub readied: Option<&'a Ability>, pub asked: i32, pub far: bool, pub fought: bool, pub once: Once, pub stun_tag: i32, pub savage: i32, pub prowess: i32, pub hit_by: (usize, i32), pub init: f64,
+    pub hit_tick: i32, pub plan: Option<Plan>, pub once_tag: i32, pub burn: i32, pub moved: i32, pub readied: Option<&'a Ability>, pub asked: i32, pub far: bool, pub fought: bool, pub once: Once, pub stun_tag: i32, pub savage: i32, pub prowess: i32, pub slay: i32, pub hit_by: (usize, i32), pub init: f64,
     /// Its sheet right now, and the body waiting underneath while it wears another shape.
     pub sh: &'a Sheet, pub base: Option<Body<'a>>,
     /// Legendary actions left, the ones already used since its last turn, and legendary resistances left.
@@ -226,7 +226,7 @@ impl<'a> Fight<'a> {
         Unit {
             team, x: -1, y: -1, n: s.n, hp: s.hp, max: s.hp, temp: s.temp, ac_loss: 0, st: vec![], pools, used: vec![0; used], react: 1, proof: vec![],
             down: false, dead: false, ds: 0, df: 0, stable: false, conc: None, conc_level: 0, died: -99, stop_regen: false, mv: 0, bon: false, slip: false, safe: false, cast: false, struck: false, gave: false, counter: false,
-            hit_tick: -99, plan: if s.int > 4 { m.plans[team] } else { None }, once_tag: -1, burn: -1, moved: 0, readied: None, asked: -1, far: false, fought: false, once: Once::default(), stun_tag: -1, savage: -1, prowess: -1, hit_by: (NONE, -1), init: 0.0,
+            hit_tick: -99, plan: if s.int > 4 { m.plans[team] } else { None }, once_tag: -1, burn: -1, moved: 0, readied: None, asked: -1, far: false, fought: false, once: Once::default(), stun_tag: -1, savage: -1, prowess: -1, slay: -1, hit_by: (NONE, -1), init: 0.0,
             sh: s, base: None, leg: s.legendary, leg_done: vec![], leg_res: s.leg_res, summoner: NONE, by: 0, from: 0, until: 0, wait: -1, gone: false, raised: false, snap: [i32::MIN; 5], snap_keys: vec![],
         }
     }

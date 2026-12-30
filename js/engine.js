@@ -292,7 +292,7 @@ function EngineFactory() {
       const k = {};
       side.forEach((s, i) => { k[s.name] = (k[s.name] || 0) + 1; addUnit(s, t, names[s.name] > 1 ? s.name + " " + k[s.name] : s.name); const u = units[units.length - 1], at = setup.spots && setup.spots[t] && setup.spots[t][i]; if (at) u.at = at; });
     });
-    if (opt.carry) opt.carry.forEach((c, i) => { const u = units[i]; u.hp = Math.max(1, Math.min(u.max, c.hp)); for (const k in c.pools) if (k in u.pools) u.pools[k] = Math.min(u.pools[k], c.pools[k]); u.used = Object.assign({}, c.used); });
+    if (opt.carry) opt.carry.forEach((c, i) => { const u = units[i]; u.hp = Math.max(1, Math.min(u.max, c.hp)); for (const k in c.pools) if (k in u.pools) u.pools[k] = Math.min(u.pools[k], c.pools[k]); u.used = Object.assign({}, c.used); for (const k in u.sh.traits.refill || {}) if (!(u.pools[k] > 0)) u.pools[k] = u.sh.traits.refill[k]; });   // Perfect Self and Superior Inspiration
     const own = units.slice();                                             // everyone who was there from the start
     const on = u => !u.down && !u.dead;
     /* The charmed cannot attack whoever charmed them, so to them that creature is not an enemy. */
@@ -1071,6 +1071,8 @@ function EngineFactory() {
       let heavy = 0;                                                         // trading accuracy for weight, when the numbers favour it
       if (ab.weapon && (ab.melee ? T.heavySwing && !ab.finesse : T.longShot)) { const p = clamp((21 + b - ac) / 20, 0.05, 0.95), q = clamp(p - 0.25, 0.05, 0.95), two = x => e.a > 0 ? 1 - (1 - x) * (1 - x) : e.a < 0 ? x * x : x; if (two(q) * (ab.avg + 10) > two(p) * ab.avg) { heavy = 10; b -= 5; } }
       let total = die + b, crit = die >= (ab.weapon && u.sh.traits.critRange || 20), hit = crit || (die !== 1 && total >= ac);
+      let slay = T.foeSlayer && u === cur && !o.rx && ab.attack != null && u.slayTag !== tick && T.foeSlayer.types.includes(t.sh.type) ? T.foeSlayer.n : 0;   // Foe Slayer: on the attack if that turns a miss into a hit, otherwise on the damage
+      if (slay && !hit && die !== 1 && total + slay >= ac) { u.slayTag = tick; total += slay; slay = 0; hit = true; ev("buff", u, u.name + " knows this enemy, and the miss becomes a hit.", { ts: [u.i] }); }
       const insp = !hit && die !== 1 && u.st.find(s => s.once && s.mods.atkDice && s.mods.atkDice[0] !== "-" && total + dice(s.mods.atkDice).avg * 2 - 1 >= ac);
       if (!hit && u.sh.traits.strokeOfLuck && !u.used.luck && !ablate[u.team].noDaily) { u.used.luck = 1; hit = true; ev("buff", u, u.name + " uses Stroke of Luck.", { ts: [u.i] }); }
       if (!hit && T.prowess && ab.weapon && u.prowess !== tick) { u.prowess = tick; hit = true; ev("buff", u, u.name + " turns the miss into a hit.", { ts: [u.i] }); }
@@ -1099,6 +1101,7 @@ function EngineFactory() {
       for (const [s, ty] of ab.dmg || []) parts.push([roll(R, s, crit, ab.melee && ab.weapon && T.greatWeapon ? 3 : 0), ty]);
       if (T.savage && ab.weapon && u.savage !== tick && parts[0]) { u.savage = tick; parts[0][0] = Math.max(parts[0][0], roll(R, ab.dmg[0][0], crit)); }
       if (heavy && parts[0]) parts[0][0] += heavy;
+      if (slay && parts[0]) { u.slayTag = tick; parts[0][0] += slay; }
       if (crit && rules.bigCrits) for (let i = 0; i < parts.length; i++) parts[i][0] = roll(R, ab.dmg[i][0]) + dice(ab.dmg[i][0]).max;
       if (crit && ab.melee && ab.weapon && u.sh.traits.brutal && parts[0]) parts[0][0] += roll(R, u.sh.traits.brutal + "d" + (/d(\d+)/.exec(ab.dmg[0][0]) || [0, 4])[1]);   // Brutal Critical
       if (ab.halfAt && u.hp <= u.max / 2 && parts[0]) parts[0][0] = Math.floor(parts[0][0] / 2);
@@ -2630,7 +2633,7 @@ function EngineFactory() {
   function rest(party, S, kind, R, patch) {
     const log = [], alive = S.filter(c => !c.out);
     for (const c of alive) if (c.hp < 1) c.hp = 1;                            // the unconscious come round once it is quiet
-    if (kind === "long") { party.forEach((sh, i) => { if (!S[i].out) S[i] = fresh(sh); }); return ["Long rest: everything back."]; }
+    if (kind === "long") { party.forEach((sh, i) => { if (!S[i].out) { const asked = S[i].used["divine-intervention"]; S[i] = fresh(sh); if (asked) S[i].used["divine-intervention"] = asked; } });   /* the gods answer once a week */ return ["Long rest: everything back."]; }
     if (kind === "short") party.forEach((sh, i) => {
       const c = S[i]; if (c.out) return;
       const con = mod(sh.abil.con), was = c.hp; while (c.hd > 0 && c.hp < sh.hp * 0.85) { c.hd--; c.hp = Math.min(sh.hp, c.hp + Math.max(1, 1 + Math.floor(R() * (sh.hd || 8)) + con)); }
@@ -2638,9 +2641,15 @@ function EngineFactory() {
       for (const k of SHORT_POOLS) if (k in sh.pools) c.pools[k] = sh.pools[k];
       if (sh.level >= 5 && "insp" in sh.pools) c.pools.insp = sh.pools.insp;
       if (sh.cls === "Warlock") for (const k in sh.pools) if (k.startsWith("slot")) c.pools[k] = sh.pools[k];
+      if (sh.cls === "Sorcerer" && sh.level >= 20 && "sorcery" in sh.pools) c.pools.sorcery = Math.min(sh.pools.sorcery, c.pools.sorcery + 4);
       for (const k of SHORT_USES) delete c.used[k];
       for (const a of sh.abilities) if (a.use && a.use.short) delete c.used[a.use.group || a.id];
       if (sh.cls === "Wizard" && !c.recovered) { let n = Math.ceil(sh.level / 2); for (let l = 5; l >= 1; l--) while (n >= l && c.pools["slot" + l] < (sh.pools["slot" + l] || 0)) { c.pools["slot" + l]++; n -= l; c.recovered = 1; } }
+    });
+    // Eldritch Master: once a day, a minute's pleading brings the pact slots back. Kept until at least half are gone.
+    party.forEach((sh, i) => {
+      const c = S[i], l = sh.cls === "Warlock" && sh.level >= 20 && !c.out && !c.pleaded ? Object.keys(sh.pools).filter(k => k.startsWith("slot")) : [];
+      if (l.length && l.reduce((a, k) => a + c.pools[k], 0) * 2 <= l.reduce((a, k) => a + sh.pools[k], 0)) { for (const k of l) c.pools[k] = sh.pools[k]; c.pleaded = 1; log.push(sh.name + " pleads with its patron and gets its spell slots back"); }
     });
     // Leftover healing spells between fights, cheapest slots first, only for people who are badly hurt.
     if (patch) party.forEach((sh, i) => {
@@ -2670,6 +2679,6 @@ function EngineFactory() {
     }
     return out;
   }
-  return { wayOut, byStrength, prepareDay, day, RULES, PLANS, houseRules, rng, dice, roll, mod, SIZES, SIZE_RANK, COND, ABIL, checkSheet, compile, compileMap, sight, fight, prepare };
+  return { wayOut, byStrength, prepareDay, day, rest, RULES, PLANS, houseRules, rng, dice, roll, mod, SIZES, SIZE_RANK, COND, ABIL, checkSheet, compile, compileMap, sight, fight, prepare };
 }
 const Engine = EngineFactory();

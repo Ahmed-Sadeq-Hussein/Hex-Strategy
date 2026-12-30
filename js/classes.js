@@ -71,6 +71,7 @@ const CLASSES = {
       b.pool("insp", Math.max(1, b.m("cha"))); b.die = die;
       b.add({ id: "inspiration", name: "Bardic Inspiration", cost: "bonus", side: "ally", range: 60, use: { res: "insp" }, status: { name: "Inspired", mods: { atkDice: die }, once: 1 }, notSelf: 1 });
       b.say("Bardic Inspiration (" + die + ") turns one near miss into a hit.");
+      if (b.L >= 20) { b.t.refill = { insp: 1 }; b.say("Superior Inspiration: starts a fight with one Bardic Inspiration if it had none left."); }
     },
     subs: {
       lore: { name: "College of Lore", text: "Cutting Words: subtracts a die from an attack on you or an ally.", f(b) { b.add({ id: "cutting", name: "Cutting Words", cost: "reaction", special: "cut", range: 60, die: b.die, use: { res: "insp" } }); } },
@@ -84,6 +85,7 @@ const CLASSES = {
     text: "Heals, blesses and stands in the front with holy spirits.",
     f(b) {
       if (b.L >= 2) { b.pool("channel", b.L >= 18 ? 3 : b.L >= 6 ? 2 : 1); b.add({ id: "turn-undead", name: "Turn Undead", cost: "action", range: 0, magical: 1, use: { res: "channel" }, save: { stat: "wis", dc: b.dc }, area: { shape: "aura", size: 30, self: 1, selective: 1 }, status: { name: "Turned", conds: ["frightened", "fleeing"], only: ["undead"], endOnDmg: 1 }, ...(b.L >= 5 ? { destroy: b.L >= 17 ? 4 : b.L >= 14 ? 3 : b.L >= 11 ? 2 : b.L >= 8 ? 1 : 0.5 } : {}) }); b.say(b.L >= 5 ? "Turn Undead, which destroys weaker undead outright." : "Turn Undead."); }
+      if (b.L >= 20) { b.add({ id: "divine-intervention", name: "Divine Intervention", cost: "action", side: "ally", range: 60, targets: 4, magical: 1, use: { per: 1 }, heal: "175" }); b.say("Divine Intervention: once a week the call is always answered, here with a Mass Heal (700 hit points among four allies)."); }
     },
     subs: {
       life: { name: "Life Domain", text: "Stronger healing and heavy armour.", f(b) { b.armour = "heavy"; b.healBonus = 2; if (b.L >= 8) b.t.divineStrike = [b.L >= 14 ? "2d8" : "1d8", "radiant"]; if (b.L >= 2) b.add({ id: "preserve-life", name: "Preserve Life", cost: "action", side: "ally", range: 30, targets: 3, use: { res: "channel" }, heal: String(Math.floor(b.L * 5 / 3)) }); } },
@@ -94,7 +96,7 @@ const CLASSES = {
   druid: {
     name: "Druid", hd: 8, saves: ["int", "wis"], order: ["wis", "con", "dex", "int", "cha", "str"], armour: "medium", weapons: ["quarterstaff"], cast: "full", stat: "wis",
     cantrips: ["produce flame"], spells: ["entangle", "healing word", "faerie fire", "thunderwave", "cure wounds", "moonbeam", "spike growth", "flaming sphere", "fog cloud", "hold person", "sleet storm", "call lightning", "conjure animals", "conjure woodland beings", "wall of fire", "blight", "ice storm", "stoneskin", "insect plague", "wall of stone", "mass cure wounds", "wall of thorns", "heal", "fire storm", "sunburst", "lesser restoration", "dispel magic", "polymorph"],
-    text: "Commands storms, vines and moonlight, or fights as a beast.", f(b) { if (b.L >= 2) { b.wild = b.wild || b.L >= 8 ? "brown-bear giant-spider dire-wolf" : b.L >= 4 ? "black-bear ape crocodile" : "wolf boar panther"; b.say("Wild Shape: " + (b.L >= 8 ? "beasts up to challenge 1" : b.L >= 4 ? "beasts up to challenge 1/2" : "beasts up to challenge 1/4") + ", with their own hit points."); } },
+    text: "Commands storms, vines and moonlight, or fights as a beast.", f(b) { if (b.L >= 2) { b.wild = b.wild || b.L >= 8 ? "brown-bear giant-spider dire-wolf" : b.L >= 4 ? "black-bear ape crocodile" : "wolf boar panther"; b.say("Wild Shape: " + (b.L >= 8 ? "beasts up to challenge 1" : b.L >= 4 ? "beasts up to challenge 1/2" : "beasts up to challenge 1/4") + ", with their own hit points."); } if (b.L >= 20) b.say("Archdruid: changes shape as often as it likes."); },
     subs: {
       land: { name: "Circle of the Land", text: "Extra spells from the wild.", f(b) { b.spells.push("web", "lightning bolt", "stinking cloud", "cone of cold"); if (b.L >= 10) { b.imm.push("poison"); b.ci.push("poisoned"); } } },
       fangs: { name: "Circle of Fangs", own: 1, text: "Changes shape as a bonus action, into stronger beasts.", f(b) {
@@ -135,6 +137,7 @@ const CLASSES = {
       if (b.L >= 10) { b.imm.push("poison"); b.ci.push("poisoned"); b.say("Purity of Body."); }
       if (b.L >= 14) { b.saves = ["str", "dex", "con", "int", "wis", "cha"]; b.say("Diamond Soul: proficient in every save."); }
       if (b.L >= 18) { b.add(self("Empty Body", { conds: ["invisible"], mods: { resist: "acid bludgeoning cold fire lightning necrotic piercing poison psychic radiant slashing thunder".split(" ") }, rounds: 10 }, { use: { res: "ki", n: 4 } })); b.say("Empty Body (ki)."); }
+      if (b.L >= 20) { b.t.refill = { ki: 4 }; b.say("Perfect Self: starts a fight with 4 ki if it had none left."); }
     },
     subs: {
       openhand: { name: "Way of the Open Hand", text: "Flurry blows knock enemies down.", f(b) { const k = JSON.parse(JSON.stringify(b.fist)); Object.assign(k, { id: "open-hand", name: "Open Hand strike", passive: 1, rider: { save: { stat: "dex", dc: b.dc }, status: { name: "Prone", conds: ["prone"], until: "stand", rounds: 99 } } }); b.abilities.push(k); const fl = b.abilities.find(a => a.id === "flurry"); if (fl) fl.multi = ["open-hand", "open-hand"]; } },
@@ -165,7 +168,7 @@ const CLASSES = {
   },
   ranger: {
     name: "Ranger", hd: 10, saves: ["str", "dex"], order: ["dex", "wis", "con", "str", "int", "cha"], armour: "medium", weapons: ["longbow", "shortswords", "rapiershield"], extra: 5, cast: "half", stat: "wis",
-    spells: ["hunter's mark", "cure wounds", "spike growth", "fog cloud", "silence", "conjure animals", "lesser restoration", "stoneskin", "conjure woodland beings"], text: "Marks a target and wears it down from afar.", f(b) { if (b.L >= 2) { b.style = 1; b.say("Fighting Style: +2 to hit with bows."); } },
+    spells: ["hunter's mark", "cure wounds", "spike growth", "fog cloud", "silence", "conjure animals", "lesser restoration", "stoneskin", "conjure woodland beings"], text: "Marks a target and wears it down from afar.", f(b) { if (b.L >= 2) { b.style = 1; b.say("Fighting Style: +2 to hit with bows."); } if (b.L >= 20) { b.t.foeSlayer = { n: Math.max(0, b.m("wis")), types: b.foes }; b.say("Foe Slayer: once on each of its turns, adds its Wisdom bonus to an attack or its damage against " + b.foes.map(k => FOE_KINDS[k]).join(", ") + "."); } },
     subs: {
       hunter: { name: "Hunter", text: "Colossus Slayer: +1d8 damage once a turn against anyone already hurt. Later, hard to hit twice.", f(b) { b.t.hitDie = "1d8"; b.t.hurtOnly = 1; if (b.L >= 11) b.volley = 1; if (b.L >= 7) b.t.multiDefense = 1; if (b.L >= 15) b.t.uncanny = 1; } },
       snare: { name: "Snare Keeper", own: 1, text: "Throws nets and traps that hold a group in place.", f(b) { b.add({ id: "snare", name: "Snare Field", cost: "bonus", range: 60, use: { per: 2 }, save: { stat: "str", dc: b.dc }, area: { shape: "cube", size: 15, selective: 1 }, status: { name: "Snared", conds: ["restrained"], escape: b.dc } }); } },
@@ -185,7 +188,7 @@ const CLASSES = {
   sorcerer: {
     name: "Sorcerer", hd: 6, saves: ["con", "cha"], order: ["cha", "con", "dex", "wis", "int", "str"], armour: "mage", weapons: ["dagger"], cast: "full", stat: "cha",
     cantrips: ["fire bolt"], spells: ["shield", "burning hands", "magic missile", "sleep", "scorching ray", "web", "misty step", "hold person", "fireball", "haste", "counterspell", "slow", "sleet storm", "stinking cloud", "fog cloud", "darkness", "wall of fire", "ice storm", "greater invisibility", "cone of cold", "insect plague", "cloudkill", "wall of stone", "chain lightning", "disintegrate", "fire storm", "incendiary cloud", "sunburst", "meteor swarm", "mirror image", "invisibility", "dispel magic", "banishment", "polymorph", "power word kill"],
-    text: "Born with magic; few spells, thrown hard.", f(b) { b.t.warCaster = 1; if (b.L >= 3) { b.t.quicken = 1; b.pool("sorcery", b.L); b.say("Quickened Spell: a spell and a cantrip in one turn, for 2 of " + b.L + " sorcery points."); } },
+    text: "Born with magic; few spells, thrown hard.", f(b) { b.t.warCaster = 1; if (b.L >= 3) { b.t.quicken = 1; b.pool("sorcery", b.L); b.say("Quickened Spell: a spell and a cantrip in one turn, for 2 of " + b.L + " sorcery points."); } if (b.L >= 20) b.say("Sorcerous Restoration: 4 sorcery points back after a short rest."); },
     subs: {
       draconic: { name: "Draconic Bloodline", text: "Scaly skin, more hit points, hotter fire.", f(b) { b.hpPer += 1; if (b.L >= 6) b.element = ["fire", b.m("cha")]; if (b.L >= 14) b.fly = b.speed; } },
       tempest: { name: "Tempest Blood", own: 1, text: "Thunder and lightning.", f(b) { b.spells.unshift("thunderwave", "shatter", "lightning bolt"); b.res.push("lightning"); if (b.L >= 6) b.element = ["lightning", b.m("cha")]; } },
@@ -195,7 +198,7 @@ const CLASSES = {
   warlock: {
     name: "Warlock", hd: 8, saves: ["wis", "cha"], order: ["cha", "con", "dex", "wis", "int", "str"], armour: "light", weapons: ["dagger"], cast: "pact", stat: "cha",
     cantrips: ["eldritch blast"], spells: ["burning hands", "bane", "hold person", "misty step", "shatter", "scorching ray", "fear", "hypnotic pattern", "counterspell", "darkness", "blight", "hold monster", "hellish rebuke", "mirror image", "invisibility", "dispel magic", "banishment"],
-    text: "Steady force blasts and a few strong spells.", f(b) { if (b.L >= 2) { b.blast = b.m("cha"); b.temp += 8; b.say("Agonizing Blast: adds Charisma to every beam. Fiendish Vigor: 8 temporary hit points."); } if (b.L >= 5) { b.dark = Math.max(b.dark, 120); b.say("Devil's Sight: sees 120 feet in the dark."); } b.arcanum = [[11, "circle of death"], [13, "finger of death"], [15, "power word stun"], [17, "power word kill"]].filter(q => b.L >= q[0]).map(q => q[1]); if (b.arcanum.length) b.say("Mystic Arcanum: " + b.arcanum.map(titleCase).join(", ") + ", once each."); },
+    text: "Steady force blasts and a few strong spells.", f(b) { if (b.L >= 2) { b.blast = b.m("cha"); b.temp += 8; b.say("Agonizing Blast: adds Charisma to every beam. Fiendish Vigor: 8 temporary hit points."); } if (b.L >= 5) { b.dark = Math.max(b.dark, 120); b.say("Devil's Sight: sees 120 feet in the dark."); } b.arcanum = [[11, "circle of death"], [13, "finger of death"], [15, "power word stun"], [17, "power word kill"]].filter(q => b.L >= q[0]).map(q => q[1]); if (b.arcanum.length) b.say("Mystic Arcanum: " + b.arcanum.map(titleCase).join(", ") + ", once each."); if (b.L >= 20) b.say("Eldritch Master: once a day, a minute between fights brings every pact slot back."); },
     subs: {
       fiend: { name: "The Fiend", text: "Kills grant extra hit points. Adds Fireball.", f(b) { b.t.killTemp = b.L + b.m("cha"); b.spells.unshift("fireball"); if (b.L >= 6) { b.t.ownLuck = "1d10"; b.say("Dark One's Own Luck: +1d10 to one dangerous save."); } if (b.L >= 10) b.res.push("fire"); if (b.L >= 14) { b.t.hurl = "10d10"; b.say("Hurl Through Hell: once a day, a hit sends the target away for a turn and deals 10d10 psychic damage. Fiends are immune."); } } },
       drowned: { name: "The Drowned One", own: 1, text: "Cold tentacles hold an enemy still.", f(b) { b.res.push("cold"); b.add({ id: "drowned-grasp", name: "Drowned Grasp", cost: "bonus", range: 60, magical: 1, use: { per: 2 }, save: { stat: "str", dc: b.dc }, dmg: [[(1 + Math.floor(b.L / 5)) + "d8", "cold"]], status: { name: "Grasped", conds: ["restrained"], escape: b.dc } }); } },
@@ -205,7 +208,7 @@ const CLASSES = {
   wizard: {
     name: "Wizard", hd: 6, saves: ["int", "wis"], order: ["int", "con", "dex", "wis", "cha", "str"], armour: "mage", weapons: ["dagger"], cast: "full", stat: "int",
     cantrips: ["fire bolt"], spells: ["shield", "magic missile", "sleep", "burning hands", "thunderwave", "web", "misty step", "shatter", "scorching ray", "blur", "fireball", "hypnotic pattern", "counterspell", "slow", "haste", "lightning bolt", "grease", "fog cloud", "flaming sphere", "stinking cloud", "sleet storm", "darkness", "wall of fire", "black tentacles", "ice storm", "greater invisibility", "cone of cold", "conjure minor elementals", "hold monster", "cloudkill", "animate objects", "wall of force", "wall of stone", "summon dragon", "chain lightning", "disintegrate", "finger of death", "sunburst", "power word stun", "meteor swarm", "mirror image", "invisibility", "dispel magic", "banishment", "polymorph", "power word kill"],
-    text: "The widest choice of area and control spells.", f(b) { },
+    text: "The widest choice of area and control spells.", f(b) { if (b.L >= 20) { b.signature = ["fireball", "hypnotic pattern"]; b.say("Signature Spells: Fireball and Hypnotic Pattern, once each without a spell slot."); } },
     subs: {
       evocation: { name: "School of Evocation", text: "Area spells spare allies.", f(b) { b.sculpt = 1; if (b.L >= 10) b.empower = b.m("int"); } },
       warding: { name: "School of Warding", own: 1, text: "A ward soaks damage first.", f(b) { b.temp += 2 * b.L + b.m("int"); b.acBonus += 1; } },
@@ -214,33 +217,48 @@ const CLASSES = {
   }
 };
 const ARRAY = [15, 14, 13, 12, 10, 8];
+/* What a ranger can choose as a favored enemy. Three by level 14. */
+const FOE_KINDS = { aberration: "aberrations", beast: "beasts", celestial: "celestials", construct: "constructs", dragon: "dragons", elemental: "elementals", fey: "fey", fiend: "fiends", giant: "giants", humanoid: "humanoids", monstrosity: "monstrosities", ooze: "oozes", plant: "plants", undead: "undead" };
+const favored = l => { const q = [...new Set(l || [])].filter(k => FOE_KINDS[k]).slice(0, 3); return q.length ? q : ["dragon", "giant", "undead"]; };
 
 /* Standard array in the class's favourite order, background bonuses, then level-up increases. */
-function autoScores(cls, level, bg, feats, weapon) {
+function autoScores(cls, level, bg, feats, weapon, boon) {
   const c = CLASSES[cls], s = {}, order = c.bowOrder && (WEAPONS[weapon] || {}).range ? c.bowOrder : c.order;
   order.forEach((k, i) => s[k] = ARRAY[i]);
   if (BACKGROUNDS[bg]) { s[BACKGROUNDS[bg].bonus[0]] += 2; s[BACKGROUNDS[bg].bonus[1]] += 1; }
-  return raiseScores(s, order, boostLevels(cls), level, feats);
+  return raiseScores(s, order, boostLevels(cls), level, feats, boon);
 }
 /* Levels that raise ability scores. Fighters and rogues get more of them. */
 const boostLevels = cls => [4, 8, 12, 16, 19].concat((CLASSES[cls] || {}).boosts || []).sort((a, b) => a - b);
-function raiseScores(s, order, boosts, level, feats) {            // the first feat is free, each later one takes the place of +2
+function raiseScores(s, order, boosts, level, feats, boon) {      // the first feat is free, each later one takes the place of +2; so does an epic boon, always
   s = Object.assign({}, s);
-  let pts = Math.max(0, boosts.filter(l => level >= l).length - Math.max(0, (feats || 0) - 1)) * 2;
+  let pts = Math.max(0, boosts.filter(l => level >= l).length - Math.max(0, (feats || 0) - (boon ? 1 : 0) - 1) - (boon ? 1 : 0)) * 2;
   for (const k of order) while (pts > 0 && s[k] < 20) { s[k]++; pts--; }
   return s;
 }
 
-/* o = {name, race, cls, sub, bg, level, weapon, feats (list of ids), gear (0 to 3, or left out to suit the level), scores (optional, final), spells (optional list)} */
+/* An epic boon also adds 1 to an ability score, up to 30: the first important one that is odd, since that raises its bonus, or else the best one. */
+function boonScore(cls, abil, boon) {
+  const l = CLASSES[cls].order.filter(k => !boon.stats || boon.stats.includes(k)), k = l.slice(0, 3).find(k => abil[k] % 2) || l[0];
+  abil[k] = Math.min(30, abil[k] + 1); return k;
+}
+
+/* o = {name, race, cls, sub, bg, level, weapon, feats (list of ids), foes (a ranger's favored enemies), gear (0 to 3, or left out to suit the level), scores (optional, final), spells (optional list)} */
 function makeCharacter(o) {
+  const s = assemble(o); if (!s.featsUnused || o.scores) return s;
+  return Object.assign(assemble(Object.assign({}, o, { feats: s.feats || [] })), { featsUnused: s.featsUnused, built: s.built });   // a feat that was turned down costs no ability points
+}
+function assemble(o) {
   const c = CLASSES[o.cls], race = RACES[o.race] || RACES.human, bg = BACKGROUNDS[o.bg] || { bonus: [] }, L = Math.max(1, Math.min(20, o.level | 0 || 1));
   if (!c) throw new Error("Unknown class: " + o.cls);
-  const abil = o.scores ? Object.assign({}, o.scores) : autoScores(o.cls, L, o.bg, Math.min(featRoom(L, o.cls), (o.feats || []).filter(f => FEATS[f]).length), o.weapon);
+  const boon = L >= 19 && (o.feats || []).map(f => FEATS[f]).find(f => f && f.boon);
+  const abil = o.scores ? Object.assign({}, o.scores) : autoScores(o.cls, L, o.bg, Math.min(featRoom(L, o.cls), (o.feats || []).filter(f => FEATS[f]).length), o.weapon, !!boon);
+  const plus = boon && !o.scores ? boonScore(o.cls, abil, boon) : "";
   const m = k => Engine.mod(abil[k]), pb = 2 + Math.floor((L - 1) / 4), gear = o.gear == null || o.gear === "" ? (L >= 17 ? 3 : L >= 11 ? 2 : L >= 5 ? 1 : 0) : o.gear | 0;
   const b = {
     L, m, pb, gear, abil, t: {}, abilities: [], pools: {}, features: [], res: (race.res || []).slice(), speed: race.speed, dark: race.dark || 0, armour: c.armour, cast: c.cast, stat: c.stat, spells: (c.spells || []).slice(),
     extra: c.extra && L >= c.extra ? 2 : 1, saves: c.saves.slice(), imm: [], ci: [], fly: 0, hpPer: (race.hpPer || 0) + (bg.hpPer || 0), acBonus: bg.ac || 0, temp: 0, riderDmg: [], potions: 1 + (bg.potions || 0), dc: 8 + pb + (c.stat ? m(c.stat) : m(o.cls === "monk" ? "wis" : "dex")),
-    add: a => b.abilities.push(a), pool: (k, n) => b.pools[k] = n, say: t => b.features.push(t), cls: o.cls,
+    add: a => b.abilities.push(a), pool: (k, n) => b.pools[k] = n, say: t => b.features.push(t), cls: o.cls, foes: favored(o.foes),
     react: (id, name, when, more) => b.abilities.push(Object.assign({ id, name, cost: "reaction", when, range: 5 }, more))
   };
   Object.assign(b.t, race.traits, bg.traits);
@@ -259,14 +277,14 @@ function makeCharacter(o) {
   const feats = [], noFeat = [];
   for (const id of [...new Set(o.feats || [])]) {
     const f = FEATS[id]; if (!f) continue;
-    const why = feats.length >= featRoom(L, o.cls) ? "no room at this level" : L < (f.min || 1) ? "needs level " + f.min : f.need ? f.need(b) : "";
+    const why = feats.length >= featRoom(L, o.cls) ? "no room at this level" : L < (f.min || 1) ? "needs level " + f.min : f.boon && feats.some(x => x.boon) ? "only one boon" : f.need ? f.need(b) : "";
     if (why) { noFeat.push([id, why]); continue; }
-    if (f.f) f.f(b); feats.push(f); b.features.push(f.name + ": " + f.text);
+    if (f.f) f.f(b); feats.push(f); b.features.push(f.name + ": " + f.text + (f.boon && plus ? " +1 " + plus.toUpperCase() + "." : ""));
   }
 
   if (o.race === "tiefling" && L >= 3) b.abilities.push(...makeSpell("hellish rebuke", { dc: 8 + pb + m("cha"), atk: 0, mod: m("cha"), level: L, per: 1 }).map(a => Object.assign(a, { id: "race-rebuke", dmg: [["3d10", "fire"]] })));
 
-  if (b.wild) b.abilities.push({ id: "wild-shape", name: "Wild Shape", cost: b.moon ? "bonus" : "action", side: "self", use: { per: 2, short: 1 }, shape: { pick: b.wild.split(" "), ...(b.moon && L >= 6 ? { magic: 1 } : {}) } });
+  if (b.wild) b.abilities.push({ id: "wild-shape", name: "Wild Shape", cost: b.moon ? "bonus" : "action", side: "self", ...(L >= 20 && o.cls === "druid" ? {} : { use: { per: 2, short: 1 } }), shape: { pick: b.wild.split(" "), ...(b.moon && L >= 6 ? { magic: 1 } : {}) } });
 
   // Weapon
   const wk = c.weapons.includes(o.weapon) ? o.weapon : c.weapons[0], w = WEAPONS[wk], style = b.style ? 1 : 0;
@@ -330,7 +348,8 @@ function makeCharacter(o) {
     let known = o.spells ? avail.filter(n => o.spells.includes(n)) : [];
     if (!o.spells) for (let i = 0; known.length < Math.min(limit, avail.length); i++) for (let l = top; l >= 1 && known.length < limit; l--) { const pick = avail.filter(n => SPELLS[n].l === l)[i]; if (pick) known.push(pick); }
     b.known = known; b.avail = avail; b.limit = limit;
-    for (const n of [...(c.cantrips || []), ...known]) for (const a of makeSpell(n, ctx)) {
+    for (const [n, sign] of [...(c.cantrips || []), ...known].map(n => [n]).concat((b.signature || []).map(n => [n, 1]))) for (const a of makeSpell(n, sign ? Object.assign({ per: 1 }, ctx) : ctx)) {
+      if (sign) { a.id = "sign-" + a.id; a.name += " (signature)"; a.use.short = 1; }
       if (n === "eldritch blast" && b.blast) a.dmg = [["1d10+" + b.blast, "force"]];
       if (b.empower && a.dmg && !a.count && /^(fire bolt|ray of frost|burning hands|fireball|lightning bolt|ice storm|cone of cold|chain lightning|sunburst|meteor swarm|shatter|thunderwave)$/.test(n)) a.dmg = a.dmg.map((d, i) => i ? d : [d[0] + "+" + b.empower, d[1]]);
       if (b.element && a.dmg && a.dmg.some(d => d[1] === b.element[0]) && a.cost === "action") a.dmg = a.dmg.map((d, i) => i ? d : [d[0] + "+" + b.element[1], d[1]]);

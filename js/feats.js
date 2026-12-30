@@ -53,11 +53,12 @@ const FEATS = (() => {
   add("thick-plate", "Thick Plate", B, "Heavy armour takes 3 off every hit from a weapon that is not magical.", { need: b => b.armour === "heavy" ? "" : "needs heavy armour", f: b => { b.t.plate = 3; } });
   add("blind-fighter", "Blind Fighter", B, "Senses everything within 10 feet without looking.", { after: s => { s.blind = Math.max(s.blind || 0, 10); } });
 
+  // One at most. It always takes the place of the +2 at level 19, and adds 1 to an ability score (see boonScore).
   const E = "Epic boons (level 19)";
-  const boon = (id, name, text, o) => add(id, name, E, text, Object.assign({ min: 19 }, o));
+  const boon = (id, name, text, o) => add(id, name, E, text, Object.assign({ min: 19, boon: 1 }, o));
   boon("boon-prowess", "Boon of Combat Prowess", "Once a turn, a miss with a weapon becomes a hit.", { own: 0, f: b => { b.t.prowess = 1; } });
   boon("boon-fate", "Boon of Fate", "Reaction: take 2d4 off the attack of an enemy within 60 feet. Twice in a fight here (once per rest in the real rules, which also cover other rolls).", { own: 0, f: b => b.react("feat-fate", "Boon of Fate", "hit", { special: "cut", die: "2d4", range: 60, use: { per: 2 } }) });
-  boon("boon-recall", "Boon of Spell Recall", "Spell slots of level 1 to 4 are sometimes not used up.", { own: 0, need: casts, f: b => { b.t.recall = 1; } });
+  boon("boon-recall", "Boon of Spell Recall", "Spell slots of level 1 to 4 are sometimes not used up.", { own: 0, stats: ["int", "wis", "cha"], need: casts, f: b => { b.t.recall = 1; } });
   boon("boon-truesight", "Boon of Truesight", "Sees through darkness, fog and invisibility within 60 feet.", { own: 0, after: s => { s.blind = Math.max(s.blind || 0, 60); } });
   boon("boon-reflexes", "Boon of Endless Reflexes", "One extra reaction every round.", { f: b => { b.t.extraReact = (b.t.extraReact || 0) + 1; } });
   return L;
