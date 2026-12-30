@@ -217,7 +217,7 @@ fn blank() -> Ability {
     Ability { cost: Cost::Action, multi: false, attack: None, weapon: false, melee: false, covered: false, passive: false, side: Side::Foe, spell: None, slot: 0, grows: false, daily: false, range: 5, long: 0, avg: 0.0, magical: false, finesse: false, vs_grappled: false, innate: false, conc: false, follow: false, not_self: false,
         needs: None, key: 0, limit: Limit::None, count: 1, targets: 1, has_dmg: false, dmg: vec![], parts: vec![], ranges: vec![5], alt: None, adv_dmg: None, crit_dmg: None, charge: None, rider: None, combo: None, save: None, status: None, heal: None, up_dmg: None, up_heal: None, up_zone: None, up_targets: 0, up_count: 0,
         area: None, zone: None, grants: None, special: Special::None, pool: None, destroy: -1.0, eager: 0.0, lifesteal: 0.0, corrode: false, half_at: false, held: 0, teleport: 0, leave: None, cure: 0, die: None, bonus: 0, any: false, ally: false, far_only: false, own: false, near: 0, only: false, halves: false, take: false, dire: false, types: 0, counter: false, modifier: 0,
-        legend: 1, once_round: false, step: 0.0, step_feet: 0, step_safe: false, after: 0.0, dash: 0.0, raise: false, slay: 0, mine: false, sure: false, forms: vec![], summon: None }
+        legend: 1, once_round: false, step: 0.0, step_feet: 0, step_safe: false, after: 0.0, dash: 0.0, push: 0, darts: 0, no_cover: false, raise: false, slay: 0, mine: false, sure: false, forms: vec![], summon: None }
 }
 fn common() -> Common {
     let m = Mods { speed: -1.0, dmg_type: 99, ..Mods::default() };
