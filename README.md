@@ -13,6 +13,8 @@ Set up a fight for a fifth edition game, play it hundreds of times on a real gri
 - **Fight:** pick a party, enemies and a map. You get a danger score, win rate, grades for each creature, a fight you can watch move by move, and the same fight again without area attacks, buffs, control, healing or limited-use abilities.
 - **Sandbox:** any creatures or characters against any others. Drag buffs, curses and items onto them, move them on the map, switch house rules on, then watch one fight or run hundreds. Setups can be saved or shared as a link.
 - **Portraits and pictures:** all 1,151 creatures and every character have a portrait on the map and in lists. There are 365 original drawings, made in code from shared shapes, so ten dragons are one design in different colours and horns, and all goblins share a face. A character's face comes from the race and the outfit from the class, which gives 108 looks. You can give a creature or character you made your own picture, which stays in your browser.
+- **Pixel art:** a switch in the header swaps portraits for full-body pixel sprites, which move while a fight plays. They cover the 12 classes in every race, everyone in the ready-made fights and the most common creatures. The rest keep their portraits for now.
+- **Pixel spell effects:** with pixel art on, spells, shots and blows are animated by what they are: fireballs burst outwards, lightning jumps, clouds drift and fire walls burn. Lasting areas move too. If your device asks for less motion, they are left out.
 - **Challenge:** a small game. You get credits and a random enemy, buy creatures, characters, buffs and gear, then fight it yourself or let the computer play your side. Prices were learned from tens of thousands of simulated battles. Every challenge has a link.
 - **Adventuring day:** up to eight fights in a row. Hit points, slots, potions and deaths carry over, with rests and loot in between.
 - **Encounter builder:** ask for a kind of enemy and a danger level, and it tests combinations against your party.
@@ -78,6 +80,9 @@ Each creature scores every move it could make this turn and takes the best. A ba
 | `js/importer.js`, `js/sheet-files.js`, `js/specials.js` | Reads sheets, PDFs and Foundry files; hand fixes for odd creatures |
 | `js/day.js`, `js/treasure.js`, `js/builder.js` | Adventuring days, loot, and the encounter builder |
 | `js/play.js`, `js/goals.js`, `js/compare.js`, `js/dm-sheet.js` | Playing by hand, fight goals, comparing setups, the DM sheet |
+| `js/sprites.js` | Pixel sprites: the painter, the creature bodies, and characters built from a race and a class |
+| `js/sprites-more.js` | More sprites: giants, undead, pirates, sea creatures, mimics and great beasts |
+| `js/effects.js` | Pixel effects: how each kind of spell, shot, blow and lasting area is painted |
 | `js/draw.js`, `js/portraits.js`, `js/art.js` | The shapes portraits are drawn from; which portrait each creature gets; showing them, and your own pictures |
 | `js/app.js`, `js/results.js`, `js/replay.js` | The screens |
 
@@ -116,7 +121,7 @@ This work includes material from the System Reference Document 5.2.1 (“SRD 5.2
 
 This work includes material taken from the Black Flag Reference Document 0.2 (“BFRD 0.2”) by Kobold Press and available at https://koboldpress.com/Black-Flag-Roleplaying. The BFRD 0.2 is licensed under the Creative Commons Attribution 4.0 International License available at https://creativecommons.org/licenses/by/4.0/legalcode. Black Flag Roleplaying Reference Document v0.2, © Open Design LLC d/b/a Kobold Press
 
-The creature and character portraits are original drawings, made in code for this project.
+The portraits, pixel sprites and spell effects are original drawings, made in code for this project.
 
 Changes made: the text was turned into data for simulation, simplified in places and corrected where noted in the guide. Everything marked Original was written for this app.
 

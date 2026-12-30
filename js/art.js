@@ -1,5 +1,6 @@
 /* A picture for every creature and character: your own if you added one, otherwise the drawn one.
-   The drawings are original. draw.js holds the shapes and portraits.js says which one each creature gets. */
+   The drawings are original. draw.js holds the shapes and portraits.js says which one each creature gets.
+   There are two styles, portraits and pixel sprites (sprites.js). A creature with no sprite yet keeps its portrait. */
 const Art = (() => {
   const SIZE = 128, bare = n => String(n || "").replace(/\s*\(.*?\)/g, "").replace(/ \d+$/, "").trim(), low = x => String(x || "").toLowerCase();
   const find = name => Portraits.LIST.find(([r]) => r.test(bare(name)));
@@ -22,6 +23,27 @@ const Art = (() => {
     return made.get(k);
   }
 
+  /* The sprite for a sheet, or null. Frames are painted once and kept: `whole` is the body and `url` the head, for lists. */
+  let style = "portrait"; const sprites = new Map(), refs = [];
+  function sprite(s) {
+    const k = kind(s); if (sprites.has(k)) return sprites.get(k);
+    const [how, a, cls] = k.split(":"), draw = how === "pc" ? Sprites.pc(a, cls) : how === "name" ? Sprites.find(a) : null, n = Sprites.N; let out = null;
+    if (draw) {
+      const sheet = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }, frames = [0, 1, 2, 3].map(f => { const c = sheet(n, n); c.getContext("2d").putImageData(new ImageData(draw(f), n, n), 0, 0); return c; });
+      const [x, y, w] = how === "pc" ? Sprites.pcHead(a) : Sprites.head(a), c = sheet(w * 2, w * 2), cx = c.getContext("2d"); cx.imageSmoothingEnabled = false; cx.drawImage(frames[0], x, y, w, w, 0, 0, w * 2, w * 2);
+      out = { kind: k, frames, head: c, url: c.toDataURL(), whole: frames[0].toDataURL() };
+    }
+    sprites.set(k, out); return out;
+  }
+  const pixel = s => style === "pixel" && !pic(s.id) ? sprite(s) : null;
+  const src = (s, whole) => { const p = pic(s.id), q = pixel(s); return p ? p.url : q ? (whole ? q.whole : q.url) : drawing(s).url; };
+  /* Changes the style and every picture already on the page. The maps redraw themselves when they hear "artstyle". */
+  function use(name) {
+    style = name === "pixel" ? "pixel" : "portrait"; if (typeof document === "undefined") return;
+    for (const i of document.querySelectorAll("img[data-art]")) { const [s, whole] = refs[i.dataset.art]; i.src = src(s, whole); i.classList.toggle("px", !!pixel(s)); }
+    dispatchEvent(new Event("artstyle"));
+  }
+
   /* Your own pictures. They are kept in this browser, apart from the sheet, so they never travel in a link or a download. */
   const SAFE = /^data:image\/(png|webp|jpeg);base64,[A-Za-z0-9+/=]+$/, own = new Map();
   const key = id => String(id || "").split("+")[0];
@@ -39,24 +61,35 @@ const Art = (() => {
     } finally { URL.revokeObjectURL(url); }
   }
 
-  const face = s => `<img src="${(pic(s.id) || drawing(s)).url}" alt="">`;
-  const token = (s, foe, more) => `<span class="tok ${foe ? "enemy" : ""} ${more || ""}" aria-hidden="true">${face(s)}</span>`;
+  const seen = new Map(), face = (s, whole) => { const who = { id: s.id, name: s.name, type: s.type, race: s.race, cls: s.cls, level: s.level }, k = JSON.stringify([who, !!whole]); if (!seen.has(k)) { seen.set(k, refs.length); refs.push([who, !!whole]); } return `<img data-art="${seen.get(k)}" class="${pixel(s) ? "px" : ""}" src="${src(s, whole)}" alt="">`; };
+  const token = (s, foe, more) => `<span class="tok ${foe ? "enemy" : ""} ${more || ""}" aria-hidden="true">${face(s, /large/.test(more || ""))}</span>`;
   const mini = s => `<span class="mini" aria-hidden="true">${face(s)}</span>`;
 
   /* On the map: the picture inside a token of radius r, and the number that tells it from others of its kind. */
   const PALE = "#dfe8f4";
-  function paint(cx, s, name, x, y, r, ink, paper, again) {
-    const p = pic(s.id) || drawing(s), n = (String(name).match(/ (\d+)$/) || [])[1];
+  function paint(cx, s, name, x, y, r, ink, paper, again, frame = 0) {
+    const q = pixel(s); if (q) { body(cx, q, frame, x, y, r); return badge(cx, name, x, y, r, ink, paper); }
+    const p = pic(s.id) || drawing(s);
     if (!p.img) { p.img = new Image(); p.img.src = p.url; }
     cx.save(); cx.beginPath(); cx.arc(x, y, r, 0, 7); cx.fillStyle = PALE; cx.fill();
     if (p.img.complete && p.img.naturalWidth) { cx.clip(); cx.imageSmoothingQuality = "high"; cx.drawImage(p.img, x - r, y - r, r * 2, r * 2); }
     else if (!p.img.complete && again) p.img.addEventListener("load", again, { once: true });
-    cx.restore();
+    cx.restore(); badge(cx, name, x, y, r, ink, paper);
+  }
+  /* A sprite stands on its token and rises a little above it. Whole pixels stay sharp when large and are blended when small. */
+  function body(cx, q, frame, x, y, r) {
+    cx.save(); cx.beginPath(); cx.arc(x, y, r, 0, 7); cx.fillStyle = PALE; cx.fill(); const w = Math.max(r * 2.3, Math.min(r * 3.1, 42)), real = w * cx.getTransform().a, seen = real * (cx.canvas.clientWidth || cx.canvas.width) / cx.canvas.width;   // seen: its width on the screen, as the page may shrink the map
+    cx.imageSmoothingEnabled = real < Sprites.N * 1.5; cx.imageSmoothingQuality = "high";
+    if (seen < 30) { cx.clip(); cx.drawImage(q.head, x - r, y - r, r * 2, r * 2); }   // too small for a whole body, so show the head
+    else cx.drawImage(q.frames[frame % 4], x - w / 2, y + r * 1.12 - w, w, w); cx.restore();
+  }
+  function badge(cx, name, x, y, r, ink, paper) {
+    const n = (String(name).match(/ (\d+)$/) || [])[1];
     if (n && r > 7) {
       const q = Math.max(6.5, Math.min(11, r * 0.46)), bx = x + r * 0.82, by = y + r * 0.78;
       cx.fillStyle = paper; cx.strokeStyle = ink; cx.lineWidth = 1.5; cx.beginPath(); cx.arc(bx, by, q, 0, 7); cx.fill(); cx.stroke();
       cx.fillStyle = ink; cx.font = `700 ${q * (n.length > 1 ? 1.15 : 1.45)}px ${Board.css("--head")}`; cx.textAlign = "center"; cx.textBaseline = "middle"; cx.fillText(n, bx, by + 0.5);
     }
   }
-  return { find, kind, drawing, put, load, all, pic, shrink, token, mini, paint, SAFE };
+  return { find, kind, drawing, sprite, use, style: () => style, put, load, all, pic, shrink, token, mini, paint, SAFE };
 })();

@@ -7,7 +7,8 @@
   let toastT; function toast(t) { const el = $("#toast"); el.textContent = t; el.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove("on"), 2600); }
   const byId = new Map(MONSTERS.map(m => [m.id, m]));
   const usable = s => { try { return !Engine.checkSheet(s).length; } catch (e) { return false; } };
-  Items.mine = Gear.valid(load("kits", [])); Art.load(load("pics", {}));
+  Items.mine = Gear.valid(load("kits", [])); Art.load(load("pics", {})); Art.use(load("art", "pixel"));
+  { const b = $("#artstyle"), show = () => b.setAttribute("aria-pressed", Art.style() === "pixel"); b.onclick = () => { Art.use(Art.style() === "pixel" ? "portrait" : "pixel"); keep("art", Art.style()); show(); }; show(); }
   let custom = load("custom", []).filter(usable);
   const saveCustom = s => { custom = custom.filter(c => c.id !== s.id).concat(s); keep("custom", custom); };
   const freshId = (base, except) => { let id = base, n = 2; while (id !== except && (byId.has(id) || custom.some(c => c.id === id))) id = base + "-" + n++; return id; };

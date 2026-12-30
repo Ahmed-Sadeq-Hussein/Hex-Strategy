@@ -86,6 +86,7 @@ function Placement(root, o) {
   cv.onpointermove = e => { if (!drag) { const u = hit(e); cv.style.cursor = u ? "grab" : ""; u ? Tip.show(e, `<b>${Describe.esc(u.name)}</b>${u.buffs ? "<br>" + Describe.esc(u.buffs) : ""}`) : Tip.hide(); return; } Tip.hide(); const [x, y] = at(e); drag.x = Math.round(x - drag.dx); drag.y = Math.round(y - drag.dy); draw(); };
   cv.onpointerup = () => { if (!drag) return; const d = drag; drag = null; if (d.x !== d.u.x || d.y !== d.u.y) o.move(d.u, d.x, d.y, units); else draw(); };
   cv.onpointercancel = () => { drag = null; draw(); }; cv.onpointerleave = () => Tip.hide();
+  addEventListener("artstyle", function again() { if (!cv.isConnected) removeEventListener("artstyle", again); else draw(); });
   setup();
   return { redraw: setup, drop: (e, id) => { const u = hit(e); if (u) o.drop(u, id); }, whole: v => { whole = v; setup(); }, big: w > 40 };
 }

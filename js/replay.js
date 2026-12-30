@@ -43,7 +43,7 @@ const Board = (() => {
     else if (p === "~") { x.moveTo(X + s * 0.15, Y + s / 2); x.bezierCurveTo(X + s * 0.4, Y + s * 0.1, X + s * 0.6, Y + s * 0.9, X + s * 0.85, Y + s / 2); } else if (p === "o") { x.arc(X + s / 2, Y + s / 2, s * 0.22, 0, 7); } else if (p === ".") { x.arc(X + s * 0.35, Y + s * 0.4, s * 0.05, 0, 7); x.moveTo(X + s * 0.73, Y + s * 0.68); x.arc(X + s * 0.68, Y + s * 0.68, s * 0.05, 0, 7); }
     if (p !== "s") x.stroke();
   }
-  return { ground, thumb, css, TINT, look, mark, door };
+  return { ground, thumb, css, TINT, look, lookName: z => z.k || BYTYPE[z.ty], mark, door };
 })();
 
 /* live: { cell(c, kind), over(c), paint(cx, S, state, units), ended() } turns the player into a board someone can act on. */
@@ -99,6 +99,7 @@ function Replay(root, fight, map, sheets, live) {
     apply(e); mark();
     if (calm) { wait = 350; return; }
     wait = { move: Math.min(500, 70 * (e.path || []).length), hit: 330, miss: 300, cast: 480, dmg: 260, heal: 320, down: 450, dead: 380, round: 400, turn: 90, save: 160, cond: 220, spawn: 420, blink: 380, buff: 260, door: 260, form: 450, phase: 700, goal: 380 }[e.k] || 40;
+    if (Art.style() === "pixel") { pixels(e); if (from) move = { u: e.u, path: e.path.map(p => [p % W, (p / W) | 0]), t: 0, d: wait }; return; }
     if (from) move = { u: e.u, path: e.path.map(p => [p % W, (p / W) | 0]), t: 0, d: wait };
     if ((e.k === "hit" || e.k === "miss") && e.tg >= 0 && state[e.tg]) fx.push({ k: e.rg || dist(e.u, e.tg) > 1.6 ? "shot" : "slash", a: mid(e.u), b: mid(e.tg), c: Board.TINT[e.ty] || "#888", t: 0, d: 300 });
     if (e.k === "miss" && e.tg >= 0 && state[e.tg]) fx.push({ k: "text", b: mid(e.tg), s: "miss", c: Board.css("--ink2"), t: -120, d: 600 });
@@ -108,6 +109,35 @@ function Replay(root, fight, map, sheets, live) {
     if ((e.k === "form" || e.k === "phase") && state[e.u]) fx.push({ k: "ring", b: mid(e.u), c: e.k === "phase" ? "#f0602c" : "#1fae6b", t: 0, d: 700, r: units[e.u].n + 1 });
     if (e.k === "blink") fx.push({ k: "ring", b: mid(e.u), c: "#8f7ae8", t: 0, d: 500, r: units[e.u].n });
     if (e.k === "buff") for (const t of e.ts || []) if (state[t]) fx.push({ k: "ring", b: mid(t), c: Board.TINT.radiant, t: 0, d: 500, r: units[t].n });
+  }
+  /* The same moments with pixel effects. `t` below zero means it starts a little later. */
+  function pixels(e) {
+    const here = i => i >= 0 && state[i] && units[i] && state[i][5] !== 3 && state[i][0] >= 0, add = (k, ty, o) => fx.push(Object.assign({ k, ty, px: 1, t: 0 }, o)), pop = (i, ty, lag, d) => { if (here(i)) add("burst", ty, { b: mid(i), r: units[i].n, v: i % 3, t: -(lag || 0), d: d || 520 }); };
+    const text = (i, s, c, big, lag) => fx.push({ k: "text", b: mid(i), s, c, t: -(lag || 0), d: big ? 850 : 600, big });
+    if ((e.k === "hit" || e.k === "miss") && here(e.u) && here(e.tg)) {
+      const ty = Effects.kind(e.ty || "", e.a), far = e.rg || dist(e.u, e.tg) > 1.6;
+      if (far) { const d = Math.min(420, 160 + 9 * Math.hypot(mid(e.u)[0] - mid(e.tg)[0], mid(e.u)[1] - mid(e.tg)[1]) / 10); add("shot", ty, { a: mid(e.u), b: mid(e.tg), d }); wait = Math.max(wait, d + 60); if (e.k === "hit") pop(e.tg, ty, d - 20, 420); }
+      else { add("slash", ty, { a: mid(e.u), b: mid(e.tg), r: units[e.tg].n, d: 260 }); if (e.k === "hit" && ty !== "steel") pop(e.tg, ty, 120, 420); }
+      if (e.k === "miss") text(e.tg, "miss", Board.css("--ink2"), 0, 120);
+    }
+    if (e.k === "cast") {
+      const ty = Effects.kind(e.ty || "magic", e.a || String(e.txt).replace((units[e.u] || {}).name || "", "")), next = events[at + 1] || {}, spell = / casts /.test(e.txt);
+      if (e.cells && e.cells.length) {
+        const cs = e.cells.map(c => [c % W, (c / W) | 0]), s = here(e.u) && state[e.u], n = s ? units[e.u].n : 1, c = [0, 1].map(k => cs.reduce((a, p) => a + p[k], 0) / cs.length), close = s && cs.some(p => p[0] >= s[0] - 1 && p[0] <= s[0] + n && p[1] >= s[1] - 1 && p[1] <= s[1] + n);
+        const thrown = s && !close, lag = thrown ? 340 : 0; if (thrown) add("shot", ty, { a: mid(e.u), b: [(c[0] + 0.5) * S, (c[1] + 0.5) * S], d: lag, big: 1 });
+        add("area", ty, { cells: e.cells, from: close ? [s[0] + n / 2 - 0.5, s[1] + n / 2 - 0.5] : c, t: -lag, d: 1000 }); wait = lag + 650;
+      } else if (here(e.tg) && e.tg !== e.u && here(e.u) && units[e.tg].team !== units[e.u].team) {
+        if ((next.k === "hit" || next.k === "miss") && next.u === e.u) { pop(e.u, "magic", 0, 360); wait = 260; }   // the attack itself follows
+        else { add("shot", ty, { a: mid(e.u), b: mid(e.tg), d: 340 }); pop(e.tg, ty, 320); }
+      } else pop(here(e.tg) ? e.tg : e.u, ty === "steel" ? "bless" : ty);
+      if (spell && here(e.u) && (e.cells || e.tg !== e.u)) pop(e.u, "magic", 0, 420);
+    }
+    if (e.k === "dmg" && here(e.u)) text(e.u, "-" + e.d, Board.TINT[e.ty] || Board.css("--bad"), 1);
+    if (e.k === "heal" && here(e.u)) { pop(e.u, "heal", 0, 700); text(e.u, "+" + e.d, Board.TINT.heal, 1); }
+    if (e.k === "form" || e.k === "phase") pop(e.u, e.k === "phase" ? "fire" : "plant", 0, 700);
+    if (e.k === "blink" || e.k === "spawn") pop(e.u, "force", 0, 500);
+    if (e.k === "dead") pop(e.u, "shadow", 0, 600);
+    if (e.k === "buff") for (const t of e.ts || []) pop(t, "bless", 0, 520);
   }
   const dist = (a, b) => { const p = state[a], q = state[b]; return Math.max(Math.abs(p[0] - q[0]), Math.abs(p[1] - q[1])) / Math.max(1, units[a].n, units[b].n); };
   function aim() {
@@ -124,20 +154,23 @@ function Replay(root, fight, map, sheets, live) {
     cx.setTransform(1, 0, 0, 1, 0, 0); cx.fillStyle = Board.css("--wall"); cx.fillRect(0, 0, cv.width, cv.height); cx.setTransform(m, 0, 0, m, -cam[0] * S * m, -cam[1] * S * m); cx.drawImage(bg, 0, 0, W * S, H * S);
     if (map.light === "dark") { cx.fillStyle = "rgb(10 18 40 / .16)"; cx.fillRect(0, 0, W * S, H * S); }
     for (const c of doors) if (ajar.has(c)) Board.door(cx, c % W, (c / W) | 0, S, false);
+    const pixel = Art.style() === "pixel", tick = playing && !calm ? Math.floor(performance.now() / 170) : 0;
     for (const g of areas) {
+      const tile = pixel && !g.w && Effects.GROUND[Board.lookName(g)] ? Board.lookName(g) : "";
       if (g.w) { const [col, p] = Board.look(g); cx.fillStyle = col; cx.strokeStyle = g.w === 3 ? "#fff" : "#3c4654"; cx.lineWidth = 1.6; for (const q of g.c) { cx.globalAlpha = g.w === 3 ? 0.5 : 0.95; cx.fillRect((q % W) * S, ((q / W) | 0) * S, S + 0.5, S + 0.5); cx.globalAlpha = 0.6; Board.mark(cx, p, q % W, (q / W) | 0, S); } cx.globalAlpha = 1; continue; }
       const [col, p] = Board.look(g), dark = p === "s"; cx.fillStyle = col; cx.strokeStyle = col; cx.lineWidth = 1.6;
-      if (g.c) { cx.globalAlpha = dark ? 0.62 : 0.28; for (const q of g.c) cx.fillRect((q % W) * S, ((q / W) | 0) * S, S + 0.5, S + 0.5); cx.globalAlpha = 0.75; if (!dark) for (const q of g.c) Board.mark(cx, p, q % W, (q / W) | 0, S); }
+      if (g.c && tile) { cx.globalAlpha = dark ? 0.4 : 0.16; for (const q of g.c) cx.fillRect((q % W) * S, ((q / W) | 0) * S, S + 0.5, S + 0.5); cx.globalAlpha = dark || tile === "poison" ? 0.7 : 0.95; for (const q of g.c) Effects.floor(cx, tile, q % W, (q / W) | 0, S, tick); }
+      else if (g.c) { cx.globalAlpha = dark ? 0.62 : 0.28; for (const q of g.c) cx.fillRect((q % W) * S, ((q / W) | 0) * S, S + 0.5, S + 0.5); cx.globalAlpha = 0.75; if (!dark) for (const q of g.c) Board.mark(cx, p, q % W, (q / W) | 0, S); }
       else {
         const s = state[g.u], u = units[g.u]; if (!s || !u || s[5] > 0 || s[0] < 0) continue; let x = s[0], y = s[1];
         if (move && move.u === g.u) { const q = Math.min(1, move.t / move.d) * (move.path.length - 1), k = Math.min(move.path.length - 1, Math.floor(q)), a = move.path[k], b = move.path[Math.min(move.path.length - 1, k + 1)]; x = a[0] + (b[0] - a[0]) * (q - k); y = a[1] + (b[1] - a[1]) * (q - k); }
-        const r = g.r / 5, w = (u.n + 2 * r) * S; cx.beginPath(); cx.roundRect ? cx.roundRect((x - r) * S, (y - r) * S, w, w, S * 0.5) : cx.rect((x - r) * S, (y - r) * S, w, w); cx.globalAlpha = dark ? 0.5 : 0.15; cx.fill(); cx.globalAlpha = 0.85; cx.lineWidth = 2.5; cx.setLineDash([9, 6]); cx.stroke(); cx.setLineDash([]);
+        const r = g.r / 5, w = (u.n + 2 * r) * S; cx.beginPath(); cx.roundRect ? cx.roundRect((x - r) * S, (y - r) * S, w, w, S * 0.5) : cx.rect((x - r) * S, (y - r) * S, w, w); cx.globalAlpha = dark ? 0.5 : 0.15; cx.fill(); if (tile) { cx.globalAlpha = dark ? 0.6 : 0.8; const m = Math.round(u.n + 2 * r); for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) Effects.floor(cx, tile, x - r + i, y - r + j, S, tick); } cx.globalAlpha = 0.85; cx.lineWidth = 2.5; cx.setLineDash([9, 6]); cx.stroke(); cx.setLineDash([]);
       }
       cx.globalAlpha = 1;
     }
-    for (const f of fx) if (f.k === "area") { cx.globalAlpha = 0.55 * (1 - Math.max(0, f.t) / f.d); cx.fillStyle = f.c; for (const p of f.cells) cx.fillRect((p % W) * S + 1, ((p / W) | 0) * S + 1, S - 2, S - 2); cx.globalAlpha = 1; }
+    for (const f of fx) if (f.k === "area" && !f.px) { cx.globalAlpha = 0.55 * (1 - Math.max(0, f.t) / f.d); cx.fillStyle = f.c; for (const p of f.cells) cx.fillRect((p % W) * S + 1, ((p / W) | 0) * S + 1, S - 2, S - 2); cx.globalAlpha = 1; }
     if (live && live.paint && !playing) live.paint(cx, S, state, units);
-    const turn = lastTurn(), order = units.map((_, i) => i).filter(i => units[i] && state[i]).sort((a, b) => (state[b][5] - state[a][5]) || units[b].n - units[a].n);
+    const turn = lastTurn(), order = units.map((_, i) => i).filter(i => units[i] && state[i]).sort((a, b) => (state[b][5] - state[a][5]) || units[b].n - units[a].n || state[a][1] - state[b][1]);
     for (const i of order) {
       const u = units[i], s = state[i]; let [x, y] = s;
       if (move && move.u === i) { const q = Math.min(1, move.t / move.d) * (move.path.length - 1), k = Math.min(move.path.length - 1, Math.floor(q)), a = move.path[k], b = move.path[Math.min(move.path.length - 1, k + 1)]; x = a[0] + (b[0] - a[0]) * (q - k); y = a[1] + (b[1] - a[1]) * (q - k); }
@@ -150,12 +183,13 @@ function Replay(root, fight, map, sheets, live) {
       if (air) { cx.strokeStyle = "#e8f1ff"; cx.lineWidth = 3; cx.lineCap = "round"; for (const d of [-1, 1]) for (const [a, h] of [[0.62, -0.42], [0.5, -0.05]]) { cx.beginPath(); cx.moveTo(px + d * r * 0.95, py + r * (h + 0.35)); cx.quadraticCurveTo(px + d * r * (1 + a * 0.7), py + r * (h - 0.25), px + d * r * (1 + a), py + r * h); cx.stroke(); } cx.lineCap = "butt"; }   // wings: flying over a chasm
       cx.fillStyle = Board.css("--paper"); cx.beginPath(); cx.arc(px, py, r, 0, 7); cx.fill(); cx.fillStyle = team; cx.beginPath(); cx.arc(px, py, r - 4, 0, 7); cx.fill();
       cx.strokeStyle = ring; cx.lineWidth = 3.5; cx.beginPath(); cx.arc(px, py, r - 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, s[2] / u.max)); cx.stroke();
-      Art.paint(cx, u.shape ? { name: u.shape, type: "beast" } : u.who, u.name, px, py, r - 4, team, Board.css("--paper"), () => draw(0));
+      Art.paint(cx, u.shape ? { name: u.shape, type: "beast" } : u.who, u.name, px, py, r - 4, team, Board.css("--paper"), () => draw(0), playing && !calm && !s[5] ? Math.floor(performance.now() / 190) + i : 0);
       s[4].slice(0, 4).forEach((c, k) => { cx.fillStyle = Board.css("--c2"); cx.strokeStyle = Board.css("--ink"); cx.lineWidth = 1; cx.beginPath(); cx.arc(px - r * 0.6 + k * 9, py + r * 0.85, 3.5, 0, 7); cx.fill(); cx.stroke(); });
       cx.globalAlpha = 1;
     }
     for (const f of fx) {
-      f.t += dt; if (f.t < 0 || f.k === "area") continue;
+      if (f.k === "area") { if (f.px) Effects.area(cx, f, W, S); continue; }
+      f.t += dt; if (f.t < 0 || (f.px && Effects.draw(cx, f, S))) continue;
       const q = Math.min(1, f.t / f.d);
       if (f.k === "shot") { const k = Math.min(1, q * 1.4), x = f.a[0] + (f.b[0] - f.a[0]) * k, y = f.a[1] + (f.b[1] - f.a[1]) * k; cx.strokeStyle = f.c; cx.lineWidth = 3; cx.globalAlpha = 1 - q; cx.beginPath(); cx.moveTo(x - (f.b[0] - f.a[0]) * 0.12, y - (f.b[1] - f.a[1]) * 0.12); cx.lineTo(x, y); cx.stroke(); cx.fillStyle = f.c; cx.beginPath(); cx.arc(x, y, 5, 0, 7); cx.fill(); }
       if (f.k === "slash") { cx.strokeStyle = f.c; cx.lineWidth = 4; cx.globalAlpha = 1 - q; const g = Math.atan2(f.b[1] - f.a[1], f.b[0] - f.a[0]); cx.beginPath(); cx.arc((f.a[0] + f.b[0]) / 2, (f.a[1] + f.b[1]) / 2, 17, g - 1 + q, g + 0.3 + q); cx.stroke(); }
@@ -176,6 +210,7 @@ function Replay(root, fight, map, sheets, live) {
     draw(dt);
     if (playing || fx.length || move) raf = requestAnimationFrame(loop); else raf = 0;
   }
+  addEventListener("artstyle", function again() { if (dead || !root.isConnected) removeEventListener("artstyle", again); else if (!raf) draw(0); });
   const kick = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(loop); } };
   function go(i) { cam = null; at = Math.max(0, Math.min(events.length - 1, i)); fx = []; move = null; build(at); mark(); draw(0); }
   function toggle(on) { playing = on; play.textContent = on ? "Pause" : "Play"; wait = 0; kick(); }

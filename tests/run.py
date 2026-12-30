@@ -27,6 +27,12 @@ def start():
     return f"{'PASS' if shown else 'FAIL'} the app opens and one click shows a fight\n{'PASS' if lines > 40 else 'FAIL'} with a full log  [{lines} lines]\n{'FAIL' if clash else 'PASS'} replay buttons do not trigger page buttons  [{' '.join(sorted(clash))}]\nDONE"
 
 
+def ready_made():
+    """The ids of every creature in the app's ready-made fights."""
+    lines = (HERE.parent / "js" / "app.js").read_text("utf-8").split("const PRESETS = ", 1)[1].split("const SHOW", 1)[0]
+    return ",".join(sorted(set(re.findall(r'\["([a-z0-9-]+)", \d+[\],]', lines))))
+
+
 class Hold(BaseHTTPRequestHandler):
     """The browser prints a page as soon as it has loaded, even if a test is still reading a file.
     So the page asks for a picture at /hold, which only answers once the page has asked for /free.
@@ -50,7 +56,7 @@ def run(part):
     if part == "start":
         return part, start()
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
-        cmd = [EXE, "--headless=new", *FLAGS, "--disable-gpu", "--allow-file-access-from-files", f"--user-data-dir={tmp}", "--dump-dom", f"{(HERE / 'index.html').as_uri()}?part={part}" + (f"&hold={server.server_port}" if part in Hold.free else "")]
+        cmd = [EXE, "--headless=new", *FLAGS, "--disable-gpu", "--allow-file-access-from-files", f"--user-data-dir={tmp}", "--dump-dom", f"{(HERE / 'index.html').as_uri()}?part={part}" + (f"&hold={server.server_port}" if part in Hold.free else "") + (f"&fights={ready_made()}" if part == "art" else "")]
         try:
             dom = subprocess.run(cmd, capture_output=True, timeout=240).stdout.decode("utf-8", "replace")
         except subprocess.TimeoutExpired:
