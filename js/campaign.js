@@ -8,7 +8,7 @@ const Campaign = (() => {
   let A, S = null, C = null, busy = 0, now = null, look = { q: "", tier: "" };
   const num = n => Math.round(n).toLocaleString("en"), firstSub = c => Object.keys(CLASSES[c].subs)[0];
   /* Feats sit in the same bag as items, as "feat:alert". */
-  const FEAT = Object.values(FEATS).map(f => ({ id: "feat:" + f.id, name: f.name, text: f.text, rarity: f.boon ? "Epic boon" : "Feat", kind: "Feats", feat: 1 })), GOODS = FEAT.concat(Items.LIST), thing = id => String(id).startsWith("feat:") ? FEAT.find(f => f.id === id) : Items.get(id), token = (id, n) => String(id).startsWith("feat:") ? id : `item:${id}:${n}`;
+  const FEAT = Object.values(FEATS).map(f => ({ id: "feat:" + f.id, name: f.name, text: [f.text, featFor(f)].filter(Boolean).join(" "), rarity: f.boon ? "Epic boon" : "Feat", kind: "Feats", feat: 1 })), GOODS = FEAT.concat(Items.LIST), thing = id => String(id).startsWith("feat:") ? FEAT.find(f => f.id === "feat:" + (FEATS[id.slice(5)] || {}).id) : Items.get(id), token = (id, n) => String(id).startsWith("feat:") ? id : `item:${id}:${n}`;
   /* have: how many steps of an upgrade there are already. Each step costs what a weapon with the bonus it reaches would, so sheet (with everything on) says where the weapon is now. */
   const price = (id, have, sheet) => { const it = thing(id); return !it ? Infinity : it.upgrade ? [COST.Uncommon, COST.Rare, COST["Very rare"]][sheet ? Math.max(0, it.f.at(sheet)) : have || 0] || Infinity : COST[it.rarity]; };
   const ref = (h, level) => `quick:${h.cls}:${level}:${h.sub}:${h.race || ""}`;
@@ -39,6 +39,7 @@ const Campaign = (() => {
   function sound(c, mode) {
     if (!c || c.mode !== mode || !Array.isArray(c.heroes) || c.heroes.length > MOST || !Array.isArray(c.done)) return null;
     if (![c.level, c.points, c.earned, c.flags, c.fights, c.dice].every(Number.isInteger) || c.level < 1 || c.level > 20 || c.points < 0) return null;
+    for (const h of c.heroes) if (h && Array.isArray(h.gear)) { const seen = new Set(); h.gear = h.gear.map(g => Array.isArray(g) && String(g[0]).startsWith("feat:") && thing(g[0]) ? [thing(g[0]).id, 1] : g).filter(g => !Array.isArray(g) || !String(g[0]).startsWith("feat:") || !(seen.has(g[0]) || !seen.add(g[0]))); }   // feats that have a new name now
     return c.heroes.every(h => h && CLASSES[h.cls] && CLASSES[h.cls].subs[h.sub] && (!h.race || RACES[h.race]) && (!h.arms || Array.isArray(h.arms) && h.arms.every(t => Arms.is(t) && Arms.buff(t))) && Array.isArray(h.gear) && h.gear.every(g => Array.isArray(g) && thing(g[0]) && Number.isInteger(g[1]) && g[1] > 0)) ? c : null;
   }
   const save = () => A.keep("campaign", S);

@@ -32,6 +32,7 @@ const Sprites = (() => {
 
   /* ---------- characters ---------- */
   const RACE = {
+    drow: { skin: "#7a6f96", hair: "#e6e4f0", cut: "long", ears: 7, w: -1, eye: "#e58aa0" }, "deep gnome": { skin: "#8f8c94", hair: "#d8d4cc", cut: "wild", d: 11, w: -0.5, ears: 5, nose: 1 },
     human: { skin: "#e8b48c", hair: "#6e3a1c", cut: "short" }, elf: { skin: "#f0cda8", hair: "#e8c868", cut: "long", ears: 7, w: -1 }, "half-elf": { skin: "#e6b690", hair: "#a8602f", cut: "long", ears: 5 }, dwarf: { skin: "#dea078", hair: "#c0602a", cut: "short", beard: 2, d: 7, w: 2.5 },
     halfling: { skin: "#eebd94", hair: "#8a4f28", cut: "wild", d: 11, w: -0.5 }, gnome: { skin: "#e8b08a", hair: "#e8eaf2", cut: "wild", d: 11, w: -0.5, ears: 5, beard: 1, nose: 1 }, goliath: { skin: "#a3adb8", w: 3, d: -2, marks: "#5f7086" }, orc: { skin: "#6f9a68", hair: "#23262c", cut: "knot", ears: 5, tusks: 1, w: 2.5 }, "half-orc": { skin: "#8aa57a", hair: "#23262c", cut: "knot", ears: 4, tusks: 1, w: 2 },
     tiefling: { skin: "#c9545a", hair: "#2a2038", cut: "long", ears: 5, horns: 1, tail: 1, eye: "#ffd23f" }, dragonborn: { skin: "#3f86b8", snout: 1, tail: 1, w: 2, eye: "#ffd23f" }

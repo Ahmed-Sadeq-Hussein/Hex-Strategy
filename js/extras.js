@@ -78,7 +78,7 @@ const Extras = (() => {
   function buff(id) {
     const [k, a, n] = String(id).split(":");
     if (k === "arm") return Arms.buff(id);
-    if (k === "feat") return Object.hasOwn(FEATS, a) && id === "feat:" + a ? { id, name: FEATS[a].name, text: FEATS[a].text, feat: a } : undefined;
+    if (k === "feat") return Object.hasOwn(FEATS, a) && id === "feat:" + a ? { id, name: FEATS[a].name, text: [FEATS[a].text, featFor(FEATS[a])].filter(Boolean).join(" "), feat: FEATS[a].id } : undefined;
     if (k === "item") { const i = Items.get(a), c = Math.max(1, Math.min(20, +n || 1)); return i ? { id, name: (c > 1 ? c + " x " : "") + i.name, text: i.text, items: [[a, c]] } : undefined; }
     if (k === "kit") { const q = Items.kit(a); return q ? { id, name: q.name, text: Items.words(q.items), items: q.items, kit: 1 } : undefined; }
     if (k === "tip") return Tips.buff(id);
@@ -93,7 +93,7 @@ const Extras = (() => {
     if (learnt.length) {
       ids = ids.filter(t => !learnt.includes(t));
       if (!sheet.built) for (const t of learnt) lost.push([t, "only for characters made in this app"]);
-      else { sheet = Object.assign(makeCharacter(Object.assign({}, sheet.built, { bought: learnt.map(t => t.slice(5)) })), { id: sheet.id + "+" + learnt.join("+") }); for (const [f, why] of sheet.featsUnused || []) if (learnt.includes("feat:" + f)) lost.push(["feat:" + f, why]); }
+      else { sheet = Object.assign(makeCharacter(Object.assign({}, sheet.built, { bought: featIds(learnt.map(t => t.slice(5))) })), { id: sheet.id + "+" + learnt.join("+") }); for (const [f, why] of sheet.featsUnused || []) { const t = learnt.find(t => FEATS[t.slice(5)].id === f); if (t) lost.push([t, why]); } }
     }
     // Without magic, a character goes back to what they are without their magic items.
     if (rules && rules.noMagic && sheet.built && (sheet.built.items || []).some(([i]) => (Items.get(i) || {}).magic)) sheet = Object.assign(makeCharacter(Object.assign({}, sheet.built, { items: sheet.built.items.filter(([i]) => !(Items.get(i) || {}).magic) })), { id: sheet.id });

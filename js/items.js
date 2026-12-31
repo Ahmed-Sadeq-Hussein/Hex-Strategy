@@ -281,7 +281,7 @@ const Items = (() => {
   }
   let mine = [];
   const kit = id => KITS.concat(mine).find(k => k.id === id) || null;
-  return { LIST: L, KITS, get: id => byId.get(id), kit, equip, get mine() { return mine; }, set mine(v) { mine = v; }, words: l => l.filter(([i]) => byId.has(i)).map(([i, n]) => (n > 1 ? n + " x " : "") + byId.get(i).name).join(", ") };
+  return { LIST: L, KITS, coat, get: id => byId.get(id), kit, equip, get mine() { return mine; }, set mine(v) { mine = v; }, words: l => l.filter(([i]) => byId.has(i)).map(([i, n]) => (n > 1 ? n + " x " : "") + byId.get(i).name).join(", ") };
 })();
 
 /* Starting kits, three for each class: what is in the hands and what is in the bag. The first is what ready-made characters carry. Everything in them is ordinary gear. */

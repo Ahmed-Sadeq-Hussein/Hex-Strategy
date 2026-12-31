@@ -29,6 +29,7 @@ pub(crate) const DEX: usize = 1;
 pub(crate) const CON: usize = 2;
 pub(crate) const WIS: usize = 4;
 pub(crate) const BLUDGEONING: u8 = 0;
+pub(crate) const PIERCING: u8 = 1;
 pub(crate) const PIERCING_SLASHING_BLUDGEONING: u32 = 0b111;
 pub(crate) const FIRE: u8 = 5;
 pub(crate) const FORCE: u8 = 6;
@@ -59,13 +60,19 @@ impl Rng {
     }
     pub(crate) fn die(&mut self, faces: i32) -> i32 { 1 + (self.next() * faces as f64) as i32 }
     pub(crate) fn roll(&mut self, d: Dice, crit: bool) -> i32 { self.roll_low(d, crit, 0) }
-    /// `low`: every die counts as at least this much.
+    /// `low`: every die counts as at least this much; below 0, a 1 is rolled again, once.
     pub(crate) fn roll_low(&mut self, d: Dice, crit: bool, low: i32) -> i32 {
         let mut t = 0;
-        for _ in 0..d.n.abs() * if crit { 2 } else { 1 } { t += self.die(d.faces).max(low); }
+        for _ in 0..d.n.abs() * if crit { 2 } else { 1 } { let v = self.die(d.faces); t += if low < 0 && v == 1 { self.die(d.faces) } else { v.max(low) }; }
         d.flat + if d.n < 0 { -t } else { t }
     }
-    pub(crate) fn rolls(&mut self, d: Dice, times: i32) -> i32 { (0..times).map(|_| self.roll(d, false)).sum() }
+    /// The same, but the worst die is rolled again when it came up in its lower half.
+    pub(crate) fn roll_best(&mut self, d: Dice, crit: bool, low: i32) -> i32 {
+        let (mut t, mut worst, low) = (d.flat, 0, low.max(1));
+        for _ in 0..d.n * if crit { 2 } else { 1 } { let v = self.die(d.faces).max(low); t += v; if worst == 0 || v < worst { worst = v; } }
+        if worst != 0 && worst * 2 <= d.faces { t - worst + self.die(d.faces).max(low) } else { t }
+    }
+    pub(crate) fn rolls(&mut self, d: Dice, times: i32, low: i32) -> i32 { (0..times).map(|_| self.roll_low(d, false, low)).sum() }
 }
 pub(crate) fn clamp(x: f64, a: f64, b: f64) -> f64 { if x < a { a } else if x > b { b } else { x } }
 /// Math.round: halves go up.
@@ -80,6 +87,9 @@ pub(crate) fn hypot(a: f64, b: f64) -> f64 {
 }
 /// The chance of an event with probability `p` given two tries (or needing both).
 pub(crate) fn twice(p: f64, edge: i32) -> f64 { if edge > 0 { 1.0 - (1.0 - p) * (1.0 - p) } else if edge < 0 { p * p } else { p } }
+
+/// The same, with a third try on an advantage for sharp eyes.
+pub(crate) fn odds(p: f64, edge: i32, keen: bool) -> f64 { if edge > 0 && keen { 1.0 - (1.0 - p) * (1.0 - p) * (1.0 - p) } else { twice(p, edge) } }
 
 /// Where the map keeps the ground for a body like this.
 fn slot_of(s: &Sheet) -> usize { slot(s.n, s.fly > 0) }
@@ -136,13 +146,15 @@ impl Stats {
 /// Damage from touching somebody, which is named after them instead of after an ability.
 pub(crate) const TOUCHING: u32 = 1 << 16;
 #[derive(Clone, Copy, Default)]
-pub(crate) struct Once { pub relentless: bool, pub luck: bool, pub surge: i32, pub stone: i32, pub indomitable: i32, pub second: i32, pub fury: i32, pub hurl: bool, pub own_luck: bool }
+pub(crate) struct Once { pub relentless: bool, pub luck: bool, pub surge: i32, pub stone: i32, pub indomitable: i32, pub second: i32, pub fury: i32, pub hurl: bool, pub own_luck: bool, pub orc_fury: bool, pub fort: i32 }
 
 #[derive(Clone)]
 pub(crate) struct Unit<'a> {
     pub team: usize, pub x: i32, pub y: i32, pub n: i32, pub hp: i32, pub max: i32, pub temp: i32, pub ac_loss: i32, pub st: Vec<Status<'a>>, pub pools: [i32; 32], pub used: Vec<i32>, pub react: i32, pub proof: Vec<(usize, u16)>,
     pub down: bool, pub dead: bool, pub ds: i32, pub df: i32, pub stable: bool, pub conc: Option<(i32, u16)>, pub conc_level: i32, pub died: i32, pub stop_regen: bool, pub mv: i32, pub bon: bool, pub slip: bool, pub safe: bool, pub cast: bool, pub struck: bool, pub gave: bool, pub counter: bool,
     pub hit_tick: i32, pub plan: Option<Plan>, pub once_tag: i32, pub burn: i32, pub moved: i32, pub readied: Option<&'a Ability>, pub asked: i32, pub far: bool, pub fought: bool, pub once: Once, pub stun_tag: i32, pub savage: i32, pub prowess: i32, pub slay: i32, pub hit_by: (usize, i32), pub init: f64,
+    /// Feats: when it last gave its luck away, sharpened a blow, pushed somebody or dashed; whom it will push; who got past it; and whether it is about to strike back.
+    pub dry: i32, pub pierced: i32, pub crushed: i32, pub rushed: i32, pub crush: Option<usize>, pub brushed: (usize, i32), pub spite: bool,
     /// Its sheet right now, and the body waiting underneath while it wears another shape.
     pub sh: &'a Sheet, pub base: Option<Body<'a>>,
     /// Legendary actions left, the ones already used since its last turn, and legendary resistances left.
@@ -163,6 +175,8 @@ pub(crate) struct Spot { pub p: usize, pub s: f64, pub cov: u8, pub d: i32 }
 pub(crate) struct Seen { pub x: i32, pub y: i32, pub n: i32, pub reach: i32, pub run: i32, pub pen: f64, pub area: bool }
 #[derive(Clone, Copy, Default)]
 pub(crate) struct SaveBy { pub magic: bool, pub conds: u32, pub conc: bool, pub severe: bool, pub again: bool,
+    /// Cast from right beside the target; or the one hurting it makes concentrating harder.
+    pub close: bool, pub harry: bool,
     /// Added to the roll for standing behind something.
     pub cover: i32,
     /// Damage that saving avoids, credited to whoever's help made the difference.
@@ -228,7 +242,7 @@ impl<'a> Fight<'a> {
         Unit {
             team, x: -1, y: -1, n: s.n, hp: s.hp, max: s.hp, temp: s.temp, ac_loss: 0, st: vec![], pools, used: vec![0; used], react: 1, proof: vec![],
             down: false, dead: false, ds: 0, df: 0, stable: false, conc: None, conc_level: 0, died: -99, stop_regen: false, mv: 0, bon: false, slip: false, safe: false, cast: false, struck: false, gave: false, counter: false,
-            hit_tick: -99, plan: if s.int > 4 { m.plans[team] } else { None }, once_tag: -1, burn: -1, moved: 0, readied: None, asked: -1, far: false, fought: false, once: Once::default(), stun_tag: -1, savage: -1, prowess: -1, slay: -1, hit_by: (NONE, -1), init: 0.0,
+            hit_tick: -99, plan: if s.int > 4 { m.plans[team] } else { None }, once_tag: -1, burn: -1, moved: 0, readied: None, asked: -1, far: false, fought: false, once: Once::default(), stun_tag: -1, savage: -1, prowess: -1, slay: -1, hit_by: (NONE, -1), init: 0.0, dry: 0, pierced: -1, crushed: -1, rushed: -1, crush: None, brushed: (NONE, -1), spite: false,
             sh: s, base: None, leg: s.legendary, leg_done: vec![], leg_res: s.leg_res, summoner: NONE, by: 0, from: 0, until: 0, wait: -1, gone: false, raised: false, snap: [i32::MIN; 5], snap_keys: vec![],
         }
     }
@@ -281,8 +295,16 @@ impl<'a> Fight<'a> {
         (v / 5.0).floor() as i32
     }
     pub(crate) fn ac(&self, i: usize) -> i32 { self.sh(i).ac - self.u[i].ac_loss + self.mod_sum(i, |m| m.ac) }
-    /// A d20. Lucky creatures reroll a natural 1.
-    pub(crate) fn d20(&mut self, u: usize) -> i32 { let d = self.r.die(20); if d == 1 && self.sh(u).lucky { self.r.die(20) } else { d } }
+    /// A d20. Lucky creatures reroll a natural 1, unless they have just given their luck to a friend.
+    pub(crate) fn d20(&mut self, u: usize) -> i32 {
+        let d = self.r.die(20);
+        if d != 1 { return d; }
+        if self.sh(u).lucky && self.u[u].dry == 0 { return self.r.die(20); }
+        let Some(v) = (0..self.u.len()).find(|&v| v != u && self.u[v].team == self.u[u].team && self.sh(v).bountiful && self.can_react(v) && self.ud(v, u) <= 30) else { return d };
+        self.u[v].react -= 1;
+        self.u[v].dry = self.tick;
+        self.r.die(20)
+    }
     /// Called-in help does not keep a side in the fight on its own.
     pub(crate) fn standing(&self, team: usize) -> bool { (0..self.u.len()).any(|v| self.u[v].team == team && self.u[v].summoner == NONE && self.on(v)) }
     pub(crate) fn over(&self) -> bool { !self.standing(0) || !self.standing(1) }
@@ -598,9 +620,9 @@ impl<'a> Fight<'a> {
         (if s.res & m != 0 || self.u[t].st.iter().any(|q| q.def.m.resist & (m | ANY_TYPE) != 0 || q.def.conds & cond::PETRIFIED != 0) { 0.5 } else { 1.0 }) * if s.vuln & b != 0 { 2.0 } else { 1.0 }
     }
     /// Holding on to a spell through pain. Every dart of a Magic Missile is a hit of its own.
-    fn jolt(&mut self, t: usize, total: i32, darts: i32) {
-        let n = darts.max(1);
-        for _ in 0..n { if self.u[t].conc.is_some() && !self.save(t, CON, 10.max(total / n / 2), SaveBy { conc: true, ..SaveBy::default() }) { self.drop_conc(t); } }
+    fn jolt(&mut self, t: usize, total: i32, darts: i32, src: usize) {
+        let (n, harry) = (darts.max(1), src != NONE && self.u[src].team != self.u[t].team && self.sh(src).mage_slayer);
+        for _ in 0..n { if self.u[t].conc.is_some() && !self.save(t, CON, 10.max(total / n / 2), SaveBy { conc: true, harry, ..SaveBy::default() }) { self.drop_conc(t); } }
     }
     /// Deals damage that has already been rolled. Returns the hit points actually lost.
     pub(crate) fn hurt(&mut self, src: usize, t: usize, parts: &[(i32, u8)], b: Blow) -> i32 {
@@ -612,7 +634,8 @@ impl<'a> Fight<'a> {
         let foe = src != NONE && self.u[src].team != self.u[t].team;
         let (mut total, mut radiant, mut first, mut drink) = (0, false, None, 0);
         for &(amt, ty) in parts {
-            let f = if b.raw { 1.0 } else { self.factor(t, ty, b.magical, b.weapon) };
+            let mut f = if b.raw { 1.0 } else { self.factor(t, ty, b.magical, b.weapon) };
+            if f == 0.5 && src != NONE && !b.weapon && self.sh(src).pierce >> ty & 1 == 1 { f = 1.0; }
             if f == 0.0 && ty as i32 == sh.absorb { drink += amt.max(0); }
             let v = (amt.max(0) as f64 * f).floor() as i32;
             // Protection somebody cast on the target is credited to them instead.
@@ -637,7 +660,7 @@ impl<'a> Fight<'a> {
             if foe { self.u[t].hit_tick = self.tick; let s = &mut self.s[src]; s.dmg += took + soak; s.note(b.name, took + soak); }
             self.ev(Ev::Dmg, t, NONE, total, 0, &[]);
             if self.u[t].hp <= 0 { self.unform(t); self.say(Ev::Form, t); if x > took { self.hurt(src, t, &[(x - took, first.unwrap_or(FORCE))], Blow { raw: true, ..b }); } }
-            if total > 0 && self.on(t) { self.jolt(t, total, b.darts); }
+            if total > 0 && self.on(t) { self.jolt(t, total, b.darts, src); }
             return took;
         }
         let eff = self.u[t].hp.min(total - soak);
@@ -655,7 +678,7 @@ impl<'a> Fight<'a> {
         }
         if self.u[t].hp <= 0 {
             if sh.undead_fort && !radiant && !b.crit && self.r.die(20) + sh.saves[CON] >= 5 + total { self.u[t].hp = 1; self.ev(Ev::Dmg, t, NONE, total, 0, &[]); return eff; }
-            if sh.relentless && !self.u[t].once.relentless { self.u[t].once.relentless = true; self.u[t].hp = 1; self.ev(Ev::Dmg, t, NONE, total, 0, &[]); return eff; }
+            if sh.relentless && !self.u[t].once.relentless { self.u[t].once.relentless = true; self.u[t].hp = 1; if sh.orc_fury { self.u[t].spite = true; } self.ev(Ev::Dmg, t, NONE, total, 0, &[]); return eff; }
             if sh.relentless_rage && -self.u[t].hp < self.u[t].max && self.has_key(t, crate::setup::RAGE) { // harder every time
                 let (was, dc) = (self.u[t].hp, 10 + 5 * self.u[t].once.fury);
                 self.u[t].once.fury += 1;
@@ -671,7 +694,7 @@ impl<'a> Fight<'a> {
             return eff;
         }
         self.ev(Ev::Dmg, t, NONE, total, 0, &[]);
-        if total > 0 { self.jolt(t, total, b.darts); }
+        if total > 0 { self.jolt(t, total, b.darts, src); }
         eff
     }
     /* --- changing shape: a second body with its own hit points. Damage past them carries over. --- */
@@ -847,8 +870,8 @@ impl<'a> Fight<'a> {
     }
     fn save_adv(&self, t: usize, stat: usize, o: SaveBy) -> i32 {
         let s = self.sh(t);
-        let a = (o.magic && s.magic_res) || s.save_adv & o.conds != 0 || (o.conc && s.war_caster) || s.save_stat_adv >> stat & 1 == 1 || self.mod_any(t, |m| m.save_adv >> stat & 1 == 1) || (stat == DEX && s.danger_sense);
-        a as i32 - (stat == DEX && self.has(t, cond::RESTRAINED)) as i32
+        let a = (o.magic && s.magic_res) || s.save_adv & o.conds != 0 || (o.conc && s.war_caster) || s.save_stat_adv >> stat & 1 == 1 || self.mod_any(t, |m| m.save_adv >> stat & 1 == 1) || (stat == DEX && s.danger_sense) || (o.close && s.mage_slayer);
+        a as i32 - o.harry as i32 - (stat == DEX && self.has(t, cond::RESTRAINED)) as i32
     }
     pub(crate) fn save_chance(&self, t: usize, stat: usize, dc: i32, o: SaveBy) -> f64 {
         if (stat == STR || stat == DEX) && self.has(t, cond::HELPLESS) { return 0.0; }
@@ -894,7 +917,7 @@ impl<'a> Fight<'a> {
         self.cur = u;
         self.dawn = true;
         let sh = self.sh(u);
-        { let v = &mut self.u[u]; v.cast = false; v.moved = 0; v.struck = false; v.bon = false; v.slip = false; v.readied = None; v.safe = sh.flyby; v.leg = sh.legendary; v.leg_done.clear(); }
+        { let v = &mut self.u[u]; v.cast = false; v.moved = 0; v.struck = false; v.bon = false; v.slip = false; v.readied = None; v.safe = sh.flyby; v.leg = sh.legendary; v.leg_done.clear(); v.crush = None; v.spite = false; }
         // Effects that last until this creature's turn comes round.
         for v in 0..self.u.len() {
             let ids: Vec<i32> = self.u[v].st.iter().filter(|s| s.src == u && s.def.until == Until::SrcStart && s.born != self.tick).map(|s| s.id).collect();
@@ -941,6 +964,11 @@ impl<'a> Fight<'a> {
         self.on(u)
     }
     fn end_turn(&mut self, u: usize) {
+        if self.u[u].dry != self.tick { self.u[u].dry = 0; }
+        if let Some(c) = self.u[u].crush.take() { // Crusher: one step back, unless a friend is busy with it
+            if self.on(u) && self.on(c) && self.sh(c).rank <= self.sh(u).rank + 1 && !self.u[c].st.iter().any(|s| s.def.bound || s.def.conds & cond::GRAPPLED != 0)
+                && !(0..self.u.len()).any(|v| v != u && self.u[v].team == self.u[u].team && self.on(v) && !self.sh(v).ranged && self.ud(v, c) <= 5) { self.shove(u, c, 1); }
+        }
         if self.sh(u).aim { let k = self.m.common.aiming.key; self.u[u].st.retain(|s| s.def.key != k); }   // an aim that was not used does not last
         for s in self.u[u].st.clone() {
             let Some(i) = self.u[u].st.iter().position(|q| q.id == s.id) else { continue };
@@ -969,7 +997,7 @@ impl<'a> Fight<'a> {
         self.u[u].mv = self.speed(u);
         self.u[u].fought = false;
         self.u[u].gave = false;
-        if self.u[u].mv > 0 { if let Some(id) = self.u[u].st.iter().find(|s| s.def.conds & cond::PRONE != 0).map(|s| s.id) { self.u[u].mv /= 2; self.remove(u, id); } }
+        if self.u[u].mv > 0 { if let Some(id) = self.u[u].st.iter().find(|s| s.def.conds & cond::PRONE != 0).map(|s| s.id) { if sh.athlete { self.u[u].mv -= 1; } else { self.u[u].mv /= 2; } self.remove(u, id); } }
         self.u[u].bon = !self.mod_any(u, |m| m.one_attack);
         self.u[u].slip = sh.nimble;
         if sh.reckless && !sh.ranged { self.add_status(u, u, &self.m.common.reckless, 0, None, 0, false); }
@@ -1116,6 +1144,10 @@ impl<'a> Fight<'a> {
             let mut d = self.r.die(20);
             if sh.init_adv > 0 { d = d.max(self.r.die(20)); }
             self.u[i].init = (d + sh.dex_mod + sh.init) as f64 + self.r.next() * 0.5;
+        }
+        for i in 0..self.u.len() { // Inspiring Leader
+            let (n, mut left) = (self.sh(i).inspire, 6);
+            if n > 0 { for v in 0..self.u.len() { if left > 0 && self.u[v].team == self.u[i].team && self.ud(i, v) <= 30 { left -= 1; self.u[v].temp = self.u[v].temp.max(n); } } }
         }
         self.set_up = true;
         if !self.zones.is_empty() { self.rezone(); }

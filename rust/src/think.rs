@@ -14,7 +14,7 @@ impl<'a> Fight<'a> {
     /* --- where to stand --- */
     /// Can `e` strike `u` when `u` leaves its reach?
     pub(crate) fn guards(&self, e: usize, u: usize) -> bool {
-        self.u[e].team != self.u[u].team && self.u[e].react > 0 && !self.sh(e).oas.is_empty() && !self.fond(e, u) && self.can_react(e) && !(self.has(u, cond::INVISIBLE) && self.sh(e).blind == 0)
+        self.u[e].brushed != (u, self.tick) && self.u[e].team != self.u[u].team && self.u[e].react > 0 && !self.sh(e).oas.is_empty() && !self.fond(e, u) && self.can_react(e) && !(self.has(u, cond::INVISIBLE) && self.sh(e).blind == 0)
     }
     /// The expected cost of opportunity attacks and harmful areas along the route to each square.
     fn dangers(&mut self, i: usize, cells: &[u16]) {
@@ -34,8 +34,10 @@ impl<'a> Fight<'a> {
             }
         }
         let me = &self.u[i];
-        if me.safe || (me.slip && me.bon) { return; }
-        let g: Vec<(i32, i32, i32, i32, f64)> = (0..self.u.len()).filter(|&e| self.u[e].team != me.team && self.ud(e, i) - me.mv * 5 <= self.sh(e).reach && self.guards(e, i)).take(30)
+        let (calm, wing) = (me.safe || (me.slip && me.bon), self.sh(i).flyby);
+        let dog = |e: usize| self.sh(e).dogged && !wing;
+        if calm && !(0..self.u.len()).any(|e| self.u[e].team != me.team && dog(e)) { return; }
+        let g: Vec<(i32, i32, i32, i32, f64)> = (0..self.u.len()).filter(|&e| self.u[e].team != me.team && self.ud(e, i) - me.mv * 5 <= self.sh(e).reach && self.guards(e, i) && (!calm || dog(e))).take(30)
             .map(|e| { let s = self.sh(e); (self.u[e].x, self.u[e].y, self.u[e].n, s.reach, s.abilities[s.oas[0]].avg) }).collect();
         if g.is_empty() { return; }
         let burn: Option<Vec<f64>> = if harm.is_empty() { None } else { Some(cells.iter().map(|&p| self.risk[p as usize]).collect()) };
@@ -56,6 +58,8 @@ impl<'a> Fight<'a> {
         }
         if let Some(b) = burn { for (&p, v) in cells.iter().zip(b) { if self.prev[p as usize] >= 0 { self.risk[p as usize] += v; } } }
     }
+    /// Somebody worth pushing away: next to the one who asks, or to a friend who should not be in melee.
+    fn crowds(&self, u: usize, e: usize, my: &[usize]) -> bool { self.u[e].n <= 3 && !self.has(e, cond::GRAPPLED) && (self.ud(u, e) <= 5 || my.iter().any(|&m| m != u && self.sh(m).soft && self.ud(m, e) <= 5)) }
     /// Who would rather keep their distance.
     pub(crate) fn wary(&self, i: usize) -> bool { let (s, v) = (self.sh(i), &self.u[i]); s.ranged || (s.can_shoot && s.int > 4 && (v.hp as f64) < v.max as f64 * 0.35) }
     /// Works out where `i` can go. Does nothing when nothing that matters has changed since the last look.
@@ -263,6 +267,7 @@ impl<'a> Fight<'a> {
         if d.save_hurt != 0 { turns = turns.min(1.5 / 0.3f64.max(1.0 - p)); }
         if d.escape != 0 { turns = turns.min(2.0); }
         let mut v = p * w * turns * s.threat;
+        if self.sh(u).grip && !held && d.conds & cond::GRAPPLED != 0 && !self.has(t, cond::GRAPPLED) { v += p * 0.35 * turns.min(2.0) * self.sh(u).threat; }   // every attack on it gets better
         if let Some((q, ty)) = d.dot { v += p * (q.avg() * self.factor(t, ty, true, false) * turns.min(3.0)).min(self.u[t].hp as f64) * 0.9; }
         if let Some(q) = m.mark { v += q.avg() * 0.65 * turns * 1.max(self.sh(u).attacks) as f64; }
         if self.u[t].leg_res > 0 && w >= 0.9 { v *= 0.35; }                  // it would simply shrug this off
@@ -628,7 +633,7 @@ impl<'a> Fight<'a> {
                 for &range in ranges { for &e in &f { // one enemy
                     let at = self.body(e);
                     let Some(s) = self.spot(u, at, range) else { continue };
-                    let mut v = self.v_single(u, e, ab, slot, s.d, s.cov);
+                    let mut v = if !ab.crowd { self.v_single(u, e, ab, slot, s.d, s.cov) } else if s.p == here && self.crowds(u, e, &my) { 1.0 + self.sh(e).threat * 0.1 * ab.save.map_or(0.0, |q| 1.0 - self.save_chance(e, q.stat, q.dc, SaveBy::default())) } else { 0.0 };
                     if v <= 0.0 { continue; }
                     let (x, y) = self.xy(s.p);
                     for q in self.also(u, ab, slot, e, x, y) { v += q.0; }

@@ -11,18 +11,18 @@ function RustBridgeFactory(Engine) {
   const EVENTS = ["round", "turn", "move", "hit", "miss", "dmg", "dead", "cond", "heal", "buff", "lost", "dash", "end", "cast", "save", "down", "death", "conc", "zone", "blink", "form", "spawn", "gone", "door"];
   const RANK = { tiny: 0, small: 1, medium: 2, large: 3, huge: 4, gargantuan: 5 };
   const WHEN = ["hit", "swap", "ward", "soak", "guard", "brace", "rebuke", "slip", "avenge", "missed", "breaker", "enter", "counterspell"];
-  const SPECIAL = ["", "sleep", "counterspell", "shield", "parry", "cut", "dispel"], SHAPES = ["sphere", "cube", "cone", "line", "wall", "aura"], UNTIL = ["srcStart", "stand", "tgtEnd", "hurt", "aura"];
+  const SPECIAL = ["", "sleep", "counterspell", "shield", "parry", "cut", "dispel", "reroll", "fade"], SHAPES = ["sphere", "cube", "cone", "line", "wall", "aura"], UNTIL = ["srcStart", "stand", "tgtEnd", "hurt", "aura"];
   // Fields the Rust engine understands, then fields that never change how a fight plays out.
   const ABILITY = ("cost attack weapon melee range long dmg multi magical finesse avg covered parts ranges rider vsGrappled advDmg critDmg charge use passive side spell slot grows daily innate conc follow notSelf needs count targets alt combo " +
-    "save status heal up area zone grants special pool destroy eager lifesteal corrode halfAt held teleport leave cure when die bonus any ally far self near only half take dire types counter mod summon shape legend push darts noCover once step stepFeet stepSafe after dash raise slay mine sure id name text desc note src tag plus ammo thrown versatile grown mastery item").split(" ");
+    "save status heal up area zone grants special pool destroy eager lifesteal corrode halfAt held teleport leave cure when die bonus any ally far self near only half take dire types counter mod summon shape legend push darts noCover once step stepFeet stepSafe after dash raise slay mine sure id name text desc note src tag plus ammo thrown versatile grown mastery item critStatus onDash crowd").split(" ");
   const STATUS = "name conds mods rounds until saveEnds saveHurt saveStat dc endOnDmg shrug wake escape dot once bound temp tempTurn worsen cap maxSize maxHp only not charm aura crash deft frail images text".split(" ");
   const MODS = "atk atkDice saves dexSave saveDice ac speed advAtk disAtk advAgainst disAgainst saveAdv dmg dmgType meleeOnly resist mark hasteAct oneAttack noReact noCast noHeal".split(" ");
   const ZONE = "name any late difficult obscure burns ground step startOnly noCast follow immuneOnSave half radius steer drift left pool solid save dmg status ally look text".split(" ");
-  const FLAGS = "packTactics flyby nimble reckless undeadFort relentless magicRes sunlight lucky warCaster dangerSense evasion courage uncanny elusive strokeOfLuck retaliation multiDefense smite quicken pin cleave greatWeapon savage heavySwing longShot prowess noCrit".split(" ");
-  const COUNTS = "extraReact extraAct init initAdv surge critRange brutal indomitable second saveAura survivor stunStrike killTemp plate legendary legRes".split(" ");
-  const TRAITS = FLAGS.concat(COUNTS, "cunning aggressive saveAdv saveStatAdv regen sneak martialAdv improvedSmite hitDie deflect divineStrike retaliate stoneEndurance deathBurst alert magicWeapons".split(" "));   // alert only matters for surprise; magicWeapons is already part of the attacks
-  // A build older than OLDEST plays by older rules, so it is not used at all and JavaScript takes over. Format 5 added walls of stone, and values Power Word Kill as a kill. Format 6 counts poison and the like when it judges several attacks at once. "refill" matters between fights, never during one.
-  const FORMAT = 6, NEWER = ["hurtOnly", "kiDash", "wideAura", "relentlessRage", "aim", "devotion"], LATER = NEWER.concat("ownLuck", "hurl", "frenzy", "absorb", "foeSlayer", "refill"); const OLDEST = 6; let format = FORMAT;
+  const FLAGS = "packTactics flyby nimble reckless undeadFort relentless magicRes sunlight lucky warCaster dangerSense evasion courage uncanny elusive strokeOfLuck retaliation multiDefense smite quicken pin cleave greatWeapon savage heavySwing longShot prowess noCrit closeShot keenEye bountiful mageSlayer shieldWall mobile crusher piercer watchful athlete skulker squirm hellfire orcFury charmed dogged grip".split(" ");
+  const COUNTS = "extraReact extraAct init initAdv surge critRange brutal indomitable second saveAura survivor stunStrike killTemp plate legendary legRes inspire".split(" ");
+  const TRAITS = FLAGS.concat(COUNTS, "cunning aggressive saveAdv saveStatAdv regen sneak martialAdv improvedSmite hitDie deflect divineStrike retaliate stoneEndurance deathBurst alert magicWeapons pierce fort durable".split(" "));   // alert only matters for surprise, durable only between fights; magicWeapons is already part of the attacks
+  // A build older than OLDEST plays by older rules, so it is not used at all and JavaScript takes over. Format 5 added walls of stone, and values Power Word Kill as a kill. Format 6 counts poison and the like when it judges several attacks at once. Format 7 added the feats. "refill" matters between fights, never during one.
+  const FORMAT = 7, NEWER = ["hurtOnly", "kiDash", "wideAura", "relentlessRage", "aim", "devotion"], LATER = NEWER.concat("ownLuck", "hurl", "frenzy", "absorb", "foeSlayer", "refill"); const OLDEST = 7; let format = FORMAT;
   class Refused extends Error {}
   const no = why => { throw new Refused(why); };
   const known = (o, list, what, also) => { for (const k in o) if (o[k] != null && o[k] !== false && !list.includes(k) && k !== also) no(what + " uses " + k); };
@@ -35,7 +35,7 @@ function RustBridgeFactory(Engine) {
 
   /* One setup being written down. Names become numbers as they turn up. */
   function Writer() {
-    const out = [7], extra = new Map(), queue = [], keys = new Map(["Prone", "Reckless", "Dodging", "Hidden", "Shield", "Stunned", "Rage", "Hurled away", "Lethargic", "Taking Aim"].map((k, i) => [k, i])), pools = new Map([["ki", 10], ["sorcery", 11]]), kinds = new Map();
+    const out = [8], extra = new Map(), queue = [], keys = new Map(["Prone", "Reckless", "Dodging", "Hidden", "Shield", "Stunned", "Rage", "Hurled away", "Lethargic", "Taking Aim", "Hellfire"].map((k, i) => [k, i])), pools = new Map([["ki", 10], ["sorcery", 11]]), kinds = new Map();
     const id = (map, k, base) => { if (!map.has(k)) map.set(k, base + map.size); return map.get(k); };
     const key = n => id(keys, n, 0), pool = p => /^slot\d$/.test(p) ? +p[4] : id(pools, p, 10), kind = t => { const i = id(kinds, t, 0); if (i > 29) no("too many kinds of creature"); return i; };
     let own = 0;                                                              // how many sheets are fighting from the start; the others come after them
@@ -93,7 +93,7 @@ function RustBridgeFactory(Engine) {
       maybe(a.area, r => area(r, at)); maybe(a.zone, z => zone(z, a.name, at)); maybe(a.grants, s => status(s, at)); put(special); maybe(a.pool, dice);
       put(a.destroy == null ? -1 : a.destroy, a.eager || 0, a.lifesteal || 0, yes(a.corrode), yes(a.halfAt), a.held || 0, a.teleport || 0); maybe(a.leave, l => { put(l.radius); list(l.dmg, dmg); }); put(condMask(a.cure || [], false));
       maybe(a.die, dice); put(a.bonus || 0, ...["any", "ally", "far", "self"].map(k => yes(a[k])), a.near || 0, ...["only", "half", "take", "dire"].map(k => yes(a[k])), a.types ? typeMask(a.types) : typeMask(["acid", "cold", "fire", "lightning", "thunder"]), yes(a.counter), a.mod || 0);
-      put(a.legend || 1, yes(a.once), a.step || 0, a.stepFeet || 0, yes(a.stepSafe), a.after || 0, a.dash || 0, a.push || 0, a.darts || 0, yes(a.noCover), yes(a.raise), a.slay || 0, yes(a.mine), yes(a.sure));
+      put(a.legend || 1, yes(a.once), a.step || 0, a.stepFeet || 0, yes(a.stepSafe), a.after || 0, a.dash || 0, a.push || 0, a.darts || 0, yes(a.noCover), yes(a.raise), a.slay || 0, yes(a.mine), yes(a.sure), yes(a.onDash), yes(a.crowd), yes(a.item)); maybe(a.critStatus, s => status(s, at));
       if (a.shape) { known(a.shape, ["pick", "magic", "list"], at + " shape"); if (!a.shape.list) no(at + " has no shapes to take"); }
       list(a.shape ? a.shape.list : [], f => put(later(f, used)));
       maybe(a.summon, m => { known(m, ["pick", "range", "rounds", "corpse", "max", "sheets", "list"], at + " summon"); if (!m.list) no(at + " has nobody to call");
@@ -108,12 +108,12 @@ function RustBridgeFactory(Engine) {
         s.stealth != null ? s.stealth : s.mods.dex + (s.prof || 2) * 2, s.passive || 10 + s.mods.wis, ...STATS.map(k => s.sv[k]), s.dark || 0, s.blind || 0, typeMask(s.res), typeMask(s.imm), typeMask(s.vuln), condMask(s.ci) | (s.ci.includes("frightened") ? 1 << 13 : 0));
       put(yes(T.cunning || T.aggressive), ...FLAGS.map(k => yes(T[k])), ...COUNTS.map(k => T[k] === true ? 1 : T[k] || 0), condMask(T.saveAdv || []), statMask(T.saveStatAdv || []), T.regen ? T.regen.n : 0, T.regen ? typeMask(T.regen.stop) : 0);
       put(...NEWER.map(k => yes(T[k]))); put(T.frenzy || 0, T.absorb ? TYPES.indexOf(T.absorb) : -1); maybe(T.ownLuck, dice); maybe(T.hurl, d => { put(key("Hurl Through Hell")); dice(d); });
-      maybe(T.foeSlayer, f => put(f.n, f.types.reduce((q, t) => q | 1 << kind(t), 0)));
+      maybe(T.foeSlayer, f => put(f.n, f.types.reduce((q, t) => q | 1 << kind(t), 0))); put(typeMask(T.pierce || [])); maybe(T.fort, f => { dice(f[0]); put(f[1]); });
       for (const k of ["sneak", "martialAdv", "improvedSmite", "hitDie", "deflect"]) maybe(T[k], dice);
       maybe(T.divineStrike, dmg); maybe(T.retaliate, dmg); maybe(T.stoneEndurance, g => { dice(g[0]); put(g[1]); });
       maybe(T.deathBurst, b => { put(b.radius, key("Death Burst")); list(b.dmg, dmg); saving(Object.assign({}, b.save, { half: b.half })); maybe(b.status, x => status(x, s.name)); });
       list(Object.keys(s.pools), k => put(pool(k), s.pools[k]));
-      list(s.abilities, a => ability(s, a, used)); put(used.size); list(s.oas, a => put(s.abilities.indexOf(a)));
+      list(s.abilities, a => ability(s, a, used)); put(used.size); list(s.oas, a => put(s.abilities.indexOf(a))); list(s.slips, a => put(s.abilities.indexOf(a)));
       for (const k in s.rx) if (!WHEN.includes(k)) no(s.name + " reacts to " + k);
       for (const k of WHEN) list(s.rx[k], a => put(s.abilities.indexOf(a)));
       list(s.always, x => status(x, s.name)); list(s.innate, z => zone(Object.assign({ left: 999, follow: 1 }, z), "", s.name));

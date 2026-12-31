@@ -14,6 +14,17 @@ const Compare = (() => {
     const m = makeCharacter(Object.assign({ name: CLASSES[cls].name, cls, level, race: BASE[cls][0], bg: BASE[cls][1] }, sub ? { sub } : {}));
     m.id = id; const ok = RustBridge.encode(ready({ map: MAPS[0], sides: [[m], [m]] })).data; made.set(id, ok ? m : null); return made.get(id);
   }
+  /* Somebody with a particular feat, of a race that may have it, and a few more by chance. The weapon is whatever makes the feat useful. */
+  const FEAT = Object.keys(FEATS), known = {};
+  function gifted(n, level, R) {
+    const pick = a => a[Math.floor(R() * a.length)], f = FEAT[n % FEAT.length], F = FEATS[f], races = F.race || Object.keys(RACES), l = Math.max(level, F.min || (F.boon ? 19 : 1));
+    for (let i = 0; i < 200; i++) {
+      const cls = pick(Object.keys(CLASSES)), o = { name: CLASSES[cls].name, cls, level: l, race: pick(races), feats: [f, pick(FEAT), pick(FEAT), pick(FEAT)], sub: pick(Object.keys(CLASSES[cls].subs)) }; if (R() < 0.7) o.weapon = pick(Object.keys(WEAPONS));
+      const m = makeCharacter(o); if (!(m.feats || []).includes(f)) continue;
+      m.id = [cls, l, o.sub, o.race, o.weapon || "usual", m.feats.join("&")].join(":"); if (RustBridge.encode(ready({ map: MAPS[0], sides: [[m], [m]] })).data) { known[f] = 1; return m; }
+    }
+    return null;
+  }
   /* Somebody whose only spells are webs and fire. */
   const webby = h => Object.assign({}, h, { abilities: h.abilities.filter(a => a.spell == null || /^(web|burning hands|fireball|fire bolt)$/i.test(a.name)) });
   /* Somebody whose only big spell is a wall of stone. */
@@ -26,6 +37,10 @@ const Compare = (() => {
     const plan = [pick(plans), pick(plans)]; if (k % 2 === 0) return { map, sides: [side(a), side(b)], plan };
     const level = 1 + Math.floor(R() * 20), all = Object.keys(CLASSES);
     const party = () => { const l = []; for (let n = 2 + Math.floor(R() * 4), i = 0; i < 60 && l.length < n; i++) { const c = pick(all), h = hero(c, level, R() < 0.4 ? null : pick(Object.keys(CLASSES[c].subs))); if (h) l.push(h); } return l; };
+    if (k % 4 === 1) {                                                        // feats, one after another; one time in five against each other
+      const mine = [0, 1, 2].map(i => gifted((k >> 2) * 3 + i, level, R)).filter(Boolean), top = Math.max(...mine.map(m => m.level)); let foe = pick(P); for (let i = 0; i < 40 && (foe.cr > top * 0.9 || foe.cr < top * 0.15); i++) foe = pick(P);
+      return { map, sides: [mine, (k >> 2) % 5 === 4 ? [0, 1, 2].map(i => gifted((k >> 2) * 3 + i + 40, top, R)).filter(Boolean) : side(foe)], plan };
+    }
     if (k % 20 === 7) {                                                       // webs against fire, which chance alone hardly ever brings together
       const l = 3 + Math.floor(R() * 9), hot = P.filter(m => m.cr >= 1 && m.cr <= l && m.abilities.some(a => a.area && (a.dmg || []).some(d => d[1] === "fire")));
       return { map, sides: [[hero("wizard", l), hero("sorcerer", l), hero("fighter", l)].filter(Boolean).map(webby), side(pick(hot))], plan };
@@ -64,7 +79,7 @@ const Compare = (() => {
     }
     return out.join("\n");
   }
-  const RARE = ["burns away", "to counter", "loses concentration", "stands", "Blink", "answers with", "Second", "falls asleep", "drifts", "breaks free", " calls ", " raises ", "disappears", "turns into", "turns back (beaten", "legendary resistance", "legendary action to move", "through hell", "Rage keeps it standing", " pushes ", "lethargic", "turning to stone", "petrified", "lies helpless", ": banished", "is dispelled", "returns to life", "loses the turn (commanded)", "mirror image", "gave itself away", "patron's luck", "Power Word Kill", "Volley", "casts Lesser Restoration", "takes aim", "casts Wall of Stone", "batters the wall", "breaks through the wall"];
+  const RARE = ["shares its luck", "roll again (", "luck point", "in fury", "orcish fury", "Dwarven Fortitude", "ducks behind", "fades from", "Grapple and strike", "Telekinetic", "with Charge", "burns away", "to counter", "loses concentration", "stands", "Blink", "answers with", "Second", "falls asleep", "drifts", "breaks free", " calls ", " raises ", "disappears", "turns into", "turns back (beaten", "legendary resistance", "legendary action to move", "through hell", "Rage keeps it standing", " pushes ", "lethargic", "turning to stone", "petrified", "lies helpless", ": banished", "is dispelled", "returns to life", "loses the turn (commanded)", "mirror image", "gave itself away", "patron's luck", "Power Word Kill", "Volley", "casts Lesser Restoration", "takes aim", "casts Wall of Stone", "batters the wall", "breaks through the wall"];
   /* A result without the things the Rust engine leaves out. */
   const lean = f => Object.assign({}, f, { log: null, units: (f.units || []).map(u => { const S = Object.assign({}, u.S); delete S.slots; delete S.did; delete S.called; return Object.assign({}, u, { S }); }) });
   /* The first place where two results differ. */
@@ -113,5 +128,5 @@ const Compare = (() => {
       return { name, js: mid(J), rust: mid(W), times: mid(J) / mid(W), same };
     });
   }
-  return { fixtures, check, speed, pool, maps, matchup, ready, hero };
+  return { fixtures, check, gifted, speed, pool, maps, matchup, ready, hero };
 })();

@@ -21,16 +21,18 @@ impl<'a> Fight<'a> {
         for i in 1..path.len() {
             let (x, y) = self.xy(path[i] as usize);
             for e in 0..self.u.len() {
-                if self.u[u].safe { break; }
-                if !self.guards(e, u) { continue; }
+                let dog = self.sh(e).dogged && !self.sh(u).flyby;                // a sentinel does not care that you disengaged
+                if (self.u[u].safe && !dog) || !self.guards(e, u) { continue; }
                 let (es, n) = (self.sh(e), self.u[u].n);
                 if self.ud(u, e) <= es.reach && self.from(x, y, n, e) > es.reach && self.sees(e, u) != 1 {
-                    if self.u[u].slip && self.u[u].bon { let v = &mut self.u[u]; v.bon = false; v.slip = false; v.safe = true; self.say(Ev::Buff, u); continue; }
+                    if !dog && self.u[u].slip && self.u[u].bon { let v = &mut self.u[u]; v.bon = false; v.slip = false; v.safe = true; self.say(Ev::Buff, u); continue; }
                     if done != i - 1 || i > 1 { self.ev(Ev::Move, u, NONE, 0, 0, &path[done..i]); done = i - 1; }
                     let gap = self.ud(e, u);
-                    let w = es.oas.iter().copied().find(|&a| es.abilities[a].range >= gap).unwrap_or(es.oas[0]);
+                    let mute = self.mod_any(e, |m| m.no_cast);
+                    let w = es.slips.iter().copied().find(|&a| es.abilities[a].range >= gap && !(mute && es.abilities[a].spell.is_some())).unwrap_or(es.oas[0]);
                     self.u[e].react -= 1;
-                    let landed = self.strike(e, u, &es.abilities[w], 0, false);
+                    let mut landed = false;
+                    for _ in 0..es.abilities[w].count.max(1) { if self.on(u) && self.on(e) { landed |= self.strike(e, u, &es.abilities[w], 0, false); } }
                     if landed && self.sh(e).pin && self.on(u) { self.u[u].mv = 0; self.say(Ev::Cond, u); self.settle(u); return false; }
                     if !self.on(u) || self.has(u, cond::NO_MOVE) { self.settle(u); return false; }
                 }
@@ -89,7 +91,7 @@ impl<'a> Fight<'a> {
         if d.has_dmg && (!ok || d.half) {
             let parts: Vec<(i32, u8)> = d.dmg.iter().enumerate().map(|(i, &(q, ty))| {
                 let mut n = self.r.roll(q, false);
-                if let (0, Some((e, k))) = (i, up) { n += self.r.rolls(e, k); }
+                if let (0, Some((e, k))) = (i, up) { n += self.r.rolls(e, k, 0); }
                 ((n as f64 * if ok { 0.5 } else { 1.0 }).floor() as i32, ty)
             }).collect();
             let lost = self.hurt(src, u, &parts, magic(d.key));
@@ -325,7 +327,9 @@ impl<'a> Fight<'a> {
     fn use_option(&mut self, u: usize, o: Opt) {
         let (ab, sh) = (self.ab(u, o.ab), self.sh(u));
         self.carry_out(u, sh, ab, o);
-        if ab.spell.is_some() && self.on(u) { self.punish(u); }
+        if ab.spell.is_none() || !self.on(u) { return; }
+        if self.sh(u).hellfire && ab.dmg.iter().any(|q| q.1 == FIRE) { self.add_status(u, u, &self.m.common.hellfire, 0, None, 0, false); }
+        self.punish(u);
     }
     /// `sh`: the sheet the ability is on. A creature beaten out of its shape on the way still finishes what it started.
     fn carry_out(&mut self, u: usize, sh: &'a Sheet, ab: &'a Ability, o: Opt) {
@@ -353,7 +357,7 @@ impl<'a> Fight<'a> {
         if ab.side != Side::Foe {
             for t in o.ts {
                 if ab.raise { if self.u[t].dead { self.revive(t); } continue; }
-                if let Some(q) = ab.heal { let mut n = self.r.roll(q, false); if let Some(e) = ab.up_heal { n += self.r.rolls(e, up); } self.heal(u, t, n); }
+                if let Some(q) = ab.heal { let mut n = self.r.roll(q, false); if let Some(e) = ab.up_heal { n += self.r.rolls(e, up, 0); } self.heal(u, t, n); }
                 if let Some(s) = &ab.status { self.add_status(u, t, s, conc, None, 0, false); }
                 if ab.cure != 0 { self.remove_where(t, |_, s| s.def.conds & ab.cure != 0); }
             }
@@ -386,7 +390,7 @@ impl<'a> Fight<'a> {
             let hits = self.targets_in(u, ab, o.cells.as_deref(), o.slot);
             let n = hits.iter().filter(|&&t| self.u[t].team != self.u[u].team && self.on(t)).count() as i32;
             { let s = &mut self.s[u]; s.aoe_casts += 1; s.aoe_hits += n; }
-            let rolled = self.roll_cast(ab, up);
+            let rolled = self.roll_cast(u, ab, up);
             let from = if !a.own && o.c >= 0 { let (x, y) = self.xy(o.c as usize); Some((x, y, 1)) } else { None };
             for t in hits { if ab.attack.is_some() { if self.on(u) && self.on(t) { self.strike(u, t, ab, 0, false); } } else { self.resolve_save(u, t, ab, &rolled, conc, from, 0); } }
         } else if ab.attack.is_some() {
@@ -405,7 +409,7 @@ impl<'a> Fight<'a> {
             if v.hp <= ab.slay { let n = v.hp + v.temp; self.hurt(u, o.t, &[(n, FORCE)], Blow { raw: true, ..magic(ab.key) }); if !self.u[o.t].dead { self.die(o.t); } } else { self.say_to(Ev::Miss, u, o.t); }
             return;
         } else {
-            let rolled = self.roll_cast(ab, up);
+            let rolled = self.roll_cast(u, ab, up);
             let (x, y) = (self.u[u].x, self.u[u].y);
             let others = self.also(u, ab, o.slot, o.t, x, y);
             self.resolve_save(u, o.t, ab, &rolled, conc, None, if ab.darts > 0 { ab.darts + up } else { 0 });
@@ -458,7 +462,7 @@ impl<'a> Fight<'a> {
                 if tally[t] == 2 && self.on(t) && self.on(u) && c.not >> self.sh(t).kind & 1 == 0 { self.ride(u, t, c, ab.key); } // two hits on the same target
             } else {
                 self.say_to(Ev::Cast, u, t);
-                let rolled = self.roll_all(p, 0);
+                let rolled = p.dmg.iter().map(|&(q, ty)| (self.r.roll(q, false), ty)).collect::<Vec<_>>();
                 self.resolve_save(u, t, p, &rolled, 0, None, 0);
             }
         }
@@ -501,7 +505,8 @@ impl<'a> Fight<'a> {
         let s = self.u[u].st.iter().find(|s| s.def.escape != 0 && (s.def.dot.is_some() || s.def.conds & cond::NO_MOVE != 0))?;
         let sh = self.sh(u);
         let m = (if s.def.brute { sh.str_mod } else { sh.str_mod.max(sh.dex_mod) }) as f64 + sh.prof as f64 * 0.5;
-        let p = clamp(((21 - s.def.escape) as f64 + m) / 20.0, 0.05, 0.95);
+        let q = clamp(((21 - s.def.escape) as f64 + m) / 20.0, 0.05, 0.95);
+        let p = if sh.squirm && s.def.conds & cond::GRAPPLED != 0 { 1.0 - (1.0 - q) * (1.0 - q) } else { q };
         if a.map_or(true, |a| a.score < sh.threat * 0.45 * p) { Some((s.id, p)) } else { None }
     }
     /// A sleeping friend close enough to shake awake.
@@ -688,6 +693,17 @@ impl<'a> Fight<'a> {
         self.say(Ev::Door, u);
         true
     }
+    /// The Dodge action. Dwarven Fortitude spends a hit die on it as well.
+    fn dodge(&mut self, u: usize) {
+        self.add_status(u, u, &self.m.common.dodging, 0, None, 0, false);
+        self.say(Ev::Buff, u);
+        if let Some((q, n)) = self.sh(u).fort { if self.u[u].once.fort < n && self.u[u].hp < self.u[u].max { self.u[u].once.fort += 1; let x = self.r.roll(q, false).max(1); self.heal(u, u, x); } }
+    }
+    /// Badly hurt, and better off healing behind a dodge than with anything else on offer.
+    fn digs_in(&self, u: usize, a: Option<&Opt>) -> bool {
+        let v = &self.u[u];
+        self.sh(u).fort.map_or(false, |(q, n)| !self.trial && v.plan.is_some() && v.once.fort < n.min(2) && v.hp as f64 <= v.max as f64 * 0.35 && q.avg() * 1.6 > a.map_or(0.0, |a| a.score))
+    }
     pub(crate) fn carry_on(&mut self, u: usize, left: Rest, first: Option<Opt>) {
         let (mut act, Rest { mut more, mut quick, mut surge, mut dashed }) = (true, left);
         let slowed = self.mod_any(u, |m| m.one_attack);
@@ -717,6 +733,7 @@ impl<'a> Fight<'a> {
                 }
                 if sh.blinks && self.blink(u, act, a.is_none(), false) { if self.u[u].gave { act = false; self.u[u].gave = false; } continue; }
                 if let Some((id, p)) = x { act = false; let ok = self.r.next() < p; self.say(Ev::Cond, u); if ok { self.remove(u, id); } continue; }
+                if self.digs_in(u, a.as_ref()) { act = false; self.dodge(u); continue; }
                 if let Some(p) = self.fall_back(u, a.as_ref()) { act = false; self.u[u].safe = true; self.say(Ev::Buff, u); self.walk(u, p); self.u[u].mv = 0; continue; }
                 if let Some(w) = w { if a.as_ref().map_or(true, |a| w.2 > a.score) { act = false; self.wake(u, w); continue; } }
                 let a = match (a, self.u[u].plan.and_then(|b| b.think)) { (Some(a), Some(b)) if !self.trial => Some(self.ponder(u, a, b, Rest { more, quick, surge, dashed })), (a, _) => a };
@@ -752,9 +769,10 @@ impl<'a> Fight<'a> {
             if extra <= 0 { break; }
             act = false;
             if let Some(r) = self.wait_for(u) { self.u[u].readied = Some(r); self.say(Ev::Buff, u); self.u[u].mv = 0; continue; }
+            let from = self.u[u].moved;
             self.u[u].mv = extra;
-            if self.approach(u, extra) { self.say(Ev::Dash, u); }
-            else if !sh.ranged && sh.int > 4 { self.add_status(u, u, &self.m.common.dodging, 0, None, 0, false); self.say(Ev::Buff, u); }
+            if self.approach(u, extra) { self.say(Ev::Dash, u); if self.u[u].moved - from >= 2 { self.u[u].rushed = self.tick; } }
+            else if !sh.ranged && sh.int > 4 { self.dodge(u); }
             self.u[u].mv = 0;
         }
         if !self.on(u) { return; }

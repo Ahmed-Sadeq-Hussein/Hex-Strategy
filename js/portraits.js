@@ -171,6 +171,7 @@ const Portraits = (() => {
 
   /* Characters: the face comes from the race, the outfit from the class. */
   const FACE = {
+    drow: { skin: "#7a6f96", ears: "point", hair: "#e6e4f0", hairs: "long", back: "long" }, "deep gnome": { skin: "#8f8c94", hair: "#d8d4cc", hairs: "wild", nose: "big", ears: "point", er: 6 },
     human: { skin: "#e8b48c", hair: "#6b4226", hairs: "short" }, elf: { skin: "#f0cda8", ears: "point", hair: "#e8c868", hairs: "long", back: "long" }, "half-elf": { skin: "#e6b690", ears: "point", hair: "#a8602f", hairs: "side" }, dwarf: { skin: "#dea078", hair: "#c0602a", hairs: "short", beard: "long", nose: "big", w: 30 },
     halfling: { skin: "#eebd94", hair: "#8a4f28", hairs: "wild", mouth: "smile", er: 6 }, gnome: { skin: "#e8b08a", hair: "#f0f0f4", hairs: "wild", nose: "big", ears: "point", beard: "goatee", er: 6 }, goliath: { skin: "#a8b0b8", hairs: null, jaw: 22, w: 30, mouth: "frown", nose: "big", mark: l("M80 28 L84 42 L78 50 M44 66 L50 76", "#5f7086", 3) }, orc: { skin: "#7c9a7a", ears: "point", hair: "#23262c", hairs: "topknot", mouth: "tusks", jaw: 21, w: 29 }, "half-orc": { skin: "#8aa57a", ears: "point", hair: "#23262c", hairs: "topknot", mouth: "tusks", jaw: 21, w: 29 }, tiefling: { skin: "#c9545a", ears: "point", hair: "#2a2038", hairs: "slick", eyes: "slit", eyec: "#ffd23f", behind: m(p("M44 36 C22 34 12 18 18 2 C28 16 42 16 56 28Z", "#4a3038")) }
   };

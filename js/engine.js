@@ -32,16 +32,23 @@ function EngineFactory() {
     diceCache.set(s, d);
     return d;
   }
-  function roll(R, s, crit, low) {                                        // low: every die counts as at least this much
+  function roll(R, s, crit, low) {                                        // low: every die counts as at least this much; -1: a 1 is rolled again, once
     const d = dice(s);
     let t = d.flat;
     for (const [n, f] of d.terms) {
       const k = Math.abs(n) * (crit ? 2 : 1);
       let sum = 0;
-      for (let i = 0; i < k; i++) sum += low ? Math.max(low, 1 + Math.floor(R() * f)) : 1 + Math.floor(R() * f);
+      for (let i = 0; i < k; i++) sum += low > 0 ? Math.max(low, 1 + Math.floor(R() * f)) : low ? again1(R, f) : 1 + Math.floor(R() * f);
       t += n < 0 ? -sum : sum;
     }
     return t;
+  }
+  const again1 = (R, f) => { const v = 1 + Math.floor(R() * f); return v === 1 ? 1 + Math.floor(R() * f) : v; };
+  /* The same, but the worst die is rolled again when it came up in its lower half. */
+  function rollBest(R, s, crit, low) {
+    const d = dice(s); let t = d.flat, worst = 0, of = 0;
+    for (const [n, f] of d.terms) for (let i = 0; i < n * (crit ? 2 : 1); i++) { const v = Math.max(low > 0 ? low : 1, 1 + Math.floor(R() * f)); t += v; if (!worst || v < worst) { worst = v; of = f; } }
+    return worst && worst * 2 <= of ? t - worst + Math.max(low > 0 ? low : 1, 1 + Math.floor(R() * of)) : t;
   }
 
   /* ---------- constants ---------- */
@@ -166,6 +173,8 @@ function EngineFactory() {
     s.oneHit = Math.max(0, ...s.abilities.filter(a => a.weapon && !a.multi).map(a => a.avg));
     s.oas = s.abilities.filter(a => a.attack != null && a.melee && a.cost === "action" && !a.multi && !a.area && !a.daily && !(a.use)).sort((x, y) => y.avg - x.avg);
     s.oa = s.oas[0] || null;
+    const single = a => a.avg * (a.count || 1) * (a.melee || s.traits.closeShot ? 1 : 0.6);                // War Caster: an opportunity attack can be a cantrip
+    s.slips = s.traits.warCaster ? s.oas.concat(s.abilities.filter(a => a.spell === 0 && a.attack != null && a.cost === "action" && !a.area && !a.multi && !a.use)).sort((x, y) => single(y) - single(x)) : s.oas;
     s.rusts = s.abilities.some(a => a.corrode);
     s.blinks = s.abilities.some(a => a.teleport);
     s.lair = s.abilities.some(a => a.cost === "lair");
@@ -475,7 +484,12 @@ function EngineFactory() {
     const kiDash = u => !!u.sh.traits.kiDash && u.pools.ki > 0 && !ablate[u.team].noDaily;   // Step of the Wind
     const acOf = u => u.sh.ac - u.acLoss + modSum(u, "ac");
     /* A d20. Lucky creatures reroll a natural 1. */
-    const d20 = u => { const d = 1 + Math.floor(R() * 20); return d === 1 && u && u.sh.traits.lucky ? 1 + Math.floor(R() * 20) : d; };
+    const d20 = u => {
+      const d = 1 + Math.floor(R() * 20); if (d !== 1 || !u) return d;
+      if (u.sh.traits.lucky && !u.dry) return 1 + Math.floor(R() * 20);
+      const v = units.find(v => v !== u && v.team === u.team && v.sh.traits.bountiful && canReact(v) && ud(v, u) <= 30);     // Bountiful Luck
+      if (!v) return d; v.react--; v.dry = tick; ev("buff", v, v.name + " shares its luck, and " + u.name + " rolls again.", { ts: [u.i], rx: 1, soft: 1 }); return 1 + Math.floor(R() * 20);
+    };
 
     const lieDown = t => { t.st.push({ id: ++sid, key: "Prone", name: "Prone", conds: ["prone"], mods: {}, src: t, left: 99, until: "stand", conc: 0, born: tick }); };
     /* When Haste ends, its target loses the next turn. */
@@ -589,7 +603,7 @@ function EngineFactory() {
       let total = 0, types = [], fire = false, drink = 0;
       for (const [amt, type] of parts) {
         let f = o.raw ? 1 : factor(t, type, o.magical, o.weapon);
-        if (f === 0.5 && src && src.sh.traits.pierce === type) f = 1;
+        if (f === 0.5 && src && src.sh.traits.pierce && !o.weapon && src.sh.traits.pierce.includes(type)) f = 1;
         if (f === 0 && type === t.sh.traits.absorb) drink += Math.floor(Math.max(0, amt));
         const v = Math.floor(Math.max(0, amt) * f);
         if (f < 1) {
@@ -612,7 +626,7 @@ function EngineFactory() {
         if (src && src.team !== t.team) { t.hitTick = tick; src.S.dmg += took + soak; note(src, o.name || "Other", took + soak); }
         ev("dmg", t, t.name + " takes " + total + (types.length ? " " + [...new Set(types)].join(" and ") : "") + " damage" + (o.name ? " from " + o.name : "") + (o.note || "") + " (in beast shape).", { d: total, ty: types[0] });
         if (t.hp <= 0) { unform(t, "beaten out of shape"); if (rest > 0) hurt(src, t, [[rest, types[0] || "force"]], Object.assign({}, o, { raw: 1 })); }
-        if (total > 0 && on(t)) jolt(t, total, o.darts);
+        if (total > 0 && on(t)) jolt(t, total, o.darts, src);
         return took;
       }
       const before = t.hp, eff = Math.min(before, total - soak);
@@ -626,7 +640,7 @@ function EngineFactory() {
       if (t.hp <= 0) {
         const tr = t.sh.traits;
         if (tr.undeadFort && !fire && !o.crit && 1 + Math.floor(R() * 20) + t.sh.sv.con >= 5 + total) { t.hp = 1; ev("dmg", t, label + " It refuses to fall.", { d: total, ty: types[0] }); return eff; }
-        if (tr.relentless && !t.used.relentless) { t.used.relentless = 1; t.hp = 1; ev("dmg", t, label + " It fights on at 1 hit point.", { d: total, ty: types[0] }); return eff; }
+        if (tr.relentless && !t.used.relentless) { t.used.relentless = 1; t.hp = 1; if (tr.orcFury) t.spite = 1; ev("dmg", t, label + " It fights on at 1 hit point.", { d: total, ty: types[0] }); return eff; }
         if (tr.relentlessRage && -t.hp < t.max && t.st.some(s => s.key === "Rage")) {      // Relentless Rage: harder every time
           const was = t.hp, dc = 10 + 5 * (t.used.fury || 0); t.used.fury = (t.used.fury || 0) + 1; t.hp = 1;
           if (save(t, "con", dc, { quiet: 1 })) { ev("dmg", t, label + " Rage keeps it standing at 1 hit point (DC " + dc + ").", { d: total, ty: types[0] }); return eff; }
@@ -647,9 +661,9 @@ function EngineFactory() {
       return eff;
     }
     /* Holding on to a spell through pain. Every dart of a Magic Missile is a hit of its own. */
-    function jolt(t, total, darts) {
+    function jolt(t, total, darts, src) {
       const dc = Math.max(10, Math.floor(total / (darts || 1) / 2));
-      for (let i = 0; i < (darts || 1) && t.conc; i++) if (!save(t, "con", dc, { quiet: 1, conc: 1 })) dropConc(t, "failed a DC " + dc + " save");
+      for (let i = 0; i < (darts || 1) && t.conc; i++) if (!save(t, "con", dc, { quiet: 1, conc: 1, harry: src && src.team !== t.team && src.sh.traits.mageSlayer })) dropConc(t, "failed a DC " + dc + " save");
     }
     /* A boss changes for the second half of the fight, once. */
     function phase(t) {
@@ -808,7 +822,9 @@ function EngineFactory() {
       if (t.sh.traits.saveStatAdv && t.sh.traits.saveStatAdv.includes(stat)) a = 1;
       for (const s of t.st) if (s.mods.saveAdv && s.mods.saveAdv.includes(stat)) a = 1;
       if (stat === "dex" && (t.sh.traits.dangerSense)) a = 1;
+      if (o.close && t.sh.traits.mageSlayer) a = 1;
       if (stat === "dex" && flag(t, "dexDis")) a--;
+      if (o.harry) a--;
       return a;
     }
     function saveChance(t, stat, dc, o) {
@@ -847,27 +863,28 @@ function EngineFactory() {
     function edge(u, t, ab, d, first) {
       let adv = 0, dis = 0, aS = null, dS = null;
       const near = d <= 5;
-      for (const s of u.st) for (const c of s.conds) { if (COND[c].atkDis) { dis = 1; dS = s; } if (COND[c].atkAdv) { adv = 1; aS = s; } }
+      const watchful = t.sh.traits.watchful;                                   // no advantage for being unseen
+      for (const s of u.st) for (const c of s.conds) { if (COND[c].atkDis) { dis = 1; dS = s; } if (COND[c].atkAdv && !watchful) { adv = 1; aS = s; } }
       for (const s of t.st) for (const c of s.conds) {
         if (COND[c].advAgainst) { adv = 1; aS = s; }
         if (COND[c].disAgainst) { dis = 1; dS = s; }
         if (c === "prone" || c === "unconscious") { if (near) { adv = 1; aS = s; } else { dis = 1; dS = s; } }
       }
       if (t.down) { if (near) adv = 1; }
-      for (const s of u.st) { if (s.mods.advAtk && (s.mods.advAtk !== "melee" || ab.melee)) { adv = 1; aS = s; } if (s.mods.disAtk) { dis = 1; dS = s; } }
+      for (const s of u.st) { if (s.mods.advAtk && !(watchful && s.key === "Hidden") && (s.mods.advAtk !== "melee" || ab.melee)) { adv = 1; aS = s; } if (s.mods.disAtk) { dis = 1; dS = s; } }
       for (const s of t.st) { if (s.mods.advAgainst) { adv = 1; aS = s; } if (s.mods.disAgainst) { dis = 1; dS = s; } if (s.mods.vex && s.src === u) { adv = 1; aS = s; } }
       const T = u.sh.traits;
       if (T.packTactics && flankMate(u, t)) adv = 1;
       if (T.frenzy && t.hp < t.max && (ab.melee || T.frenzy > 1)) adv = 1;
       if (rules.flanking && ab.melee && d <= Math.max(5, u.sh.reach) && flanked(u, u.x, u.y, t, t)) adv = 1;
       if (ab.vsGrappled && hasCond(t, "grappled")) adv = 1;
-      if (!ab.melee && units.some(v => v.team !== u.team && canAct(v) && v.sh.reach && ud(v, u) <= 5)) dis = 1;
+      if (!ab.melee && !T.closeShot && units.some(v => v.team !== u.team && canAct(v) && v.sh.reach && ud(v, u) <= 5)) dis = 1;
       if (ab.long && d > ab.range) dis = 1;
       if (M.wet && ab.weapon && !u.sh.swim && inWater(u) && !(ab.dmg && ab.dmg[0] && ab.dmg[0][1] === "piercing")) dis = 1;   // swinging a blade while treading water
       if (M.light === "dark") {
         const eye = (p, q, dd) => (p.sh.dark || 0) >= dd || (p.sh.blind || 0) >= dd;
         if (!eye(u, t, d)) dis = 1;
-        if (!eye(t, u, d)) adv = 1;
+        if (!watchful && !eye(t, u, d)) adv = 1;
       }
       if (M.light === "sun" && T.sunlight) dis = 1;
       if (adv && t.sh.traits.elusive && canAct(t)) adv = 0;                    // Elusive
@@ -882,9 +899,13 @@ function EngineFactory() {
     }
     const flankMate = (u, t) => units.some(v => v !== u && v.team === u.team && canAct(v) && ud(v, t) <= 5);
     function bonusOn(u) { let b = modSum(u, "atk"); for (const s of u.st) if (s.mods.atkDice && !s.once) b += dice(s.mods.atkDice).avg; return b; }
+    /* Elven Accuracy: a third die when there is advantage, for anything that does not lean on Strength. */
+    const keen = (u, ab) => u.sh.traits.keenEye && (ab.finesse || ab.spell != null);
+    /* Dice of spells that never roll low: Elemental Adept counts a 1 as 2, Hellfire Caster rolls it again. */
+    const lowOf = (u, ab, ty) => ab.spell == null ? 0 : u.sh.traits.pierce && u.sh.traits.pierce.includes(ty) ? 2 : u.sh.traits.hellfire && ty === "fire" ? -1 : 0;
     function hitChance(u, t, ab, d, cov) {
-      const p = clamp((21 - (acOf(t) + (cov === 3 ? 2 : 0) - ab.attack - bonusOn(u))) / 20, 0.05, 0.95), e = edge(u, t, ab, d);
-      return e.a > 0 ? 1 - (1 - p) * (1 - p) : e.a < 0 ? p * p : p;
+      const p = clamp((21 - (acOf(t) + (cov === 3 && !ab.noCover ? 2 : 0) - ab.attack - bonusOn(u))) / 20, 0.05, 0.95), e = edge(u, t, ab, d);
+      return e.a > 0 ? 1 - (1 - p) * (1 - p) * (keen(u, ab) ? 1 - p : 1) : e.a < 0 ? p * p : p;
     }
     /* Extra dice that ride on a weapon hit. */
     function extraDice(u, t, ab, e, d) {
@@ -938,6 +959,16 @@ function EngineFactory() {
         spend(v, a, 0); v.react--; const x = roll(R, a.die); ev("cast", v, v.name + " uses " + a.name + " (-" + x + ").", { rx: 1 }); return x;
       }
       return 0;
+    }
+    /* Making an attacker roll again: a halfling's second chance, or a lucky target's luck. Returns the die that now counts. */
+    function unlucky(u, t, ab, die, crit) {
+      const bad = crit || ab.avg >= 9 || ab.avg >= t.hp;
+      for (const a of ready(t, "hit")) if (a.special === "reroll") {
+        if (!decide(t, u.name + "'s " + ab.name + (crit ? " is a critical hit on " : " hits ") + t.name + ".", [{ id: a.id, name: a.name, note: "the attacker rolls again" }], bad ? {} : null)) continue;
+        spend(t, a, 0); t.react--; ev("cast", t, t.name + " makes " + u.name + " roll again (" + a.name + ").", { rx: 1, soft: 1 }); return d20(u);
+      }
+      if (t.sh.traits.charmed && second(t, bad)) { ev("buff", t, t.name + " spends a luck point on " + u.name + "'s attack.", { ts: [t.i], soft: 1 }); return Math.min(die, d20(u)); }
+      return die;
     }
     /* Pulling somebody else into the way of an attack. */
     function redirect(u, t, ab) {
@@ -993,17 +1024,22 @@ function EngineFactory() {
     }
     /* Hitting back once hurt, getting away, or an ally making the attacker pay. */
     function answer(u, t, ab, near) {
+      if (t.spite) {                                                         // refusing to fall, and striking back for it
+        t.spite = 0; const w = on(t) && on(u) && canReact(t) && t.sh.abilities.find(a => a.weapon && a.attack != null && !a.multi && !a.item && !a.passive && ud(t, u) <= a.range);
+        if (w) { t.react--; ev("buff", t, t.name + " strikes back in fury.", { ts: [t.i], rx: 1, soft: 1 }); strike(t, u, w, { rx: 1 }); }
+      }
       if (on(t) && canReact(t)) {
         const opts = [], d = ud(u, t), say = u.name + " has hurt " + t.name + " with " + ab.name + " (" + t.hp + " hit points left).";
         if (on(u)) {
           if (t.sh.traits.retaliation && near && d <= 5 && t.sh.oa) opts.push({ id: "retaliation", name: "Retaliation", note: "strike back with " + t.sh.oa.name });
           for (const a of ready(t, "rebuke")) if (d <= a.range && !(a.melee && !near) && sees(t, u) !== 1) { const sl = pickSlot(t, a); opts.push({ id: a.id, name: a.name, a, sl, note: (a.dmg ? a.dmg.map(q => q.join(" ")).join(" + ") + " damage" : a.status.name.toLowerCase() + " on a failed save") + (sl ? ", level " + sl + " slot" : ""), shy: sl > 2 && policy[t.team] !== "all" }); }
         }
-        for (const a of ready(t, "slip")) opts.push({ id: a.id, name: a.name, a, note: "appear up to " + a.teleport + " feet away, in the safest spot", shy: !(t.hp < t.max * 0.5 || (soft(t) && near)) });
+        for (const a of ready(t, "slip")) if (a.teleport || !hasCond(t, "invisible")) opts.push({ id: a.id, name: a.name, a, note: a.teleport ? "appear up to " + a.teleport + " feet away, in the safest spot" : "turn invisible until the end of your next turn", shy: !(t.hp < t.max * (a.teleport ? 0.5 : 0.75) || (soft(t) && near)) });
         const o = decide(t, say, opts, opts.find(o => !o.shy));
         if (o && !o.a) { t.react--; ev("buff", t, t.name + " retaliates.", { ts: [t.i], rx: 1 }); strike(t, u, t.sh.oa); }
         else if (o && o.a.teleport) flit(t, o.a);
-        else if (o) { const a = o.a, up = o.sl > a.slot ? o.sl - a.slot : 0; took(t, a, o.sl, "answers with " + a.name + ".", u); const dm = (a.dmg || []).map(([s, ty], i) => [roll(R, s) + (up && !i && a.up.dmg ? roll(R, times(a.up.dmg, up)) : 0), ty]); if (a.attack != null) strike(t, u, a, { rx: 1 }); else resolveSave(t, u, a, dm, 0); }
+        else if (o && o.a.special === "fade") { took(t, o.a, 0, "fades from sight."); addStatus(t, t, o.a.status); }
+        else if (o) { const a = o.a, up = o.sl > a.slot ? o.sl - a.slot : 0; took(t, a, o.sl, "answers with " + a.name + ".", u); const dm = (a.dmg || []).map(([s, ty], i) => [roll(R, s, false, lowOf(t, a, ty)) + (up && !i && a.up.dmg ? roll(R, times(a.up.dmg, up), false, lowOf(t, a, ty)) : 0), ty]); if (a.attack != null) strike(t, u, a, { rx: 1 }); else resolveSave(t, u, a, dm, 0); }
       }
       if (on(u)) for (const v of reactors(t.team, "avenge", t)) {
         const a = ready(v, "avenge")[0]; if (!on(u)) break; if (!a || !v.sh.oa || ud(v, u) > v.sh.reach || sees(v, u) === 1) continue;
@@ -1073,6 +1109,7 @@ function EngineFactory() {
       if (v) { u.nicked = tick; strike(u, v, q, { rx: 1 }); }
     }
     let watch = [];
+    const faceOf = ab => (/d(\d+)/.exec(ab.dmg[0][0]) || [0, 4])[1];
     function strike(u, t, ab, o) {
       o = o || {}; if (o.rx || ab.passive || ab.covered) u.S.did[ab.id] = (u.S.did[ab.id] || 0) + 1;
       if (t.sh.rx.swap && !o.rx) t = redirect(u, t, ab);
@@ -1081,12 +1118,12 @@ function EngineFactory() {
       const unseen = u.st.find(s => s.key === "Hidden"); if (unseen) u.st.splice(u.st.indexOf(unseen), 1);   // attacking gives it away
       reveal(u);
       if (rules.mastery) for (const s of t.st.slice()) if (s.mods.vex && s.src === u) t.st.splice(t.st.indexOf(s), 1);
-      const r1 = d20(u), r2 = d20(u);
-      const die = e.a > 0 ? Math.max(r1, r2) : e.a < 0 ? Math.min(r1, r2) : r1;
+      const r1 = d20(u), r2 = d20(u), r3 = e.a > 0 && keen(u, ab) ? d20(u) : 0;
+      let die = e.a > 0 ? Math.max(r1, r2, r3) : e.a < 0 ? Math.min(r1, r2) : r1;
       for (const s of t.st.slice()) if (s.once && s.mods.advAgainst) t.st.splice(t.st.indexOf(s), 1);
       for (const s of u.st.slice()) if (s.once && (s.mods.disAtk || (s.mods.advAtk && !s.mods.dmg))) u.st.splice(u.st.indexOf(s), 1);
       let b = ab.attack + modSum(u, "atk"), helper = null;
-      let ac = acOf(t) + (cov === 3 ? 2 : 0) + (t.sh.traits.multiDefense && t.hitBy === u.i + ":" + tick ? 4 : 0);
+      let ac = acOf(t) + (cov === 3 && !ab.noCover ? 2 : 0) + (t.sh.traits.multiDefense && t.hitBy === u.i + ":" + tick ? 4 : 0);
       for (const s of u.st) if (s.mods.atkDice && !s.once) { const x = roll(R, s.mods.atkDice); if (x > 0 && die + b < ac && die + b + x >= ac) helper = s; b += x; }
       const im = t.st.find(s => s.images > 0);                               // Mirror Image: the blow may land on a copy
       if (im && !u.sh.blind && !hasCond(u, "blinded") && 1 + Math.floor(R() * 20) >= [11, 8, 6][im.images - 1]) {
@@ -1095,20 +1132,23 @@ function EngineFactory() {
         if (!im.images) removeStatus(t, im); return false;
       }
       let heavy = 0;                                                         // trading accuracy for weight, when the numbers favour it
-      if (ab.weapon && !ab.rider && (ab.melee ? T.heavySwing && !ab.finesse : T.longShot)) { const p = clamp((21 + b - ac) / 20, 0.05, 0.95), q = clamp(p - 0.25, 0.05, 0.95), two = x => e.a > 0 ? 1 - (1 - x) * (1 - x) : e.a < 0 ? x * x : x; const w = extraDice(u, t, ab, e, d).reduce((n, [s]) => n + dice(s).avg, ab.avg), left = t.hp + t.temp; if (two(q) * Math.min(left, w + 10) > two(p) * Math.min(left, w)) { heavy = 10; b -= 5; } }   // everything a miss would waste counts, and nothing past the last hit point
+      if (ab.weapon && !(ab.rider && (ab.rider.save || ab.rider.dmg)) && (ab.melee ? T.heavySwing && !ab.finesse : T.longShot)) { const p = clamp((21 + b - ac) / 20, 0.05, 0.95), q = clamp(p - 0.25, 0.05, 0.95), two = x => e.a > 0 ? 1 - (1 - x) * (1 - x) * (r3 ? 1 - x : 1) : e.a < 0 ? x * x : x; const w = extraDice(u, t, ab, e, d).reduce((n, [s]) => n + dice(s).avg, ab.avg), left = t.hp + t.temp; if (two(q) * Math.min(left, w + 10) > two(p) * Math.min(left, w)) { heavy = 10; b -= 5; } }   // everything a miss would waste counts, and nothing past the last hit point
       let total = die + b, crit = die >= (ab.weapon && u.sh.traits.critRange || 20), hit = crit || (die !== 1 && total >= ac);
       let slay = T.foeSlayer && u === cur && !o.rx && ab.attack != null && u.slayTag !== tick && T.foeSlayer.types.includes(t.sh.type) ? T.foeSlayer.n : 0;   // Foe Slayer: on the attack if that turns a miss into a hit, otherwise on the damage
       if (slay && !hit && die !== 1 && total + slay >= ac) { u.slayTag = tick; total += slay; slay = 0; hit = true; ev("buff", u, u.name + " knows this enemy, and the miss becomes a hit.", { ts: [u.i] }); }
       const insp = !hit && die !== 1 && u.st.find(s => s.once && s.mods.atkDice && s.mods.atkDice[0] !== "-" && total + dice(s.mods.atkDice).avg * 2 - 1 >= ac);
       if (!hit && u.sh.traits.strokeOfLuck && !u.used.luck && !ablate[u.team].noDaily) { u.used.luck = 1; hit = true; ev("buff", u, u.name + " uses Stroke of Luck.", { ts: [u.i] }); }
       if (!hit && T.prowess && ab.weapon && u.prowess !== tick) { u.prowess = tick; hit = true; ev("buff", u, u.name + " turns the miss into a hit.", { ts: [u.i] }); }
-      if (!hit && !insp && second(u, ab.avg >= 4)) { const x = d20(u); ev("buff", u, u.name + " gets a second chance.", { ts: [u.i] }); crit = x >= (ab.weapon && T.critRange || 20); total = x + b; hit = crit || (x !== 1 && total >= ac); }
+      if (!hit && !insp && second(u, ab.avg >= 4)) { const x = d20(u); ev("buff", u, u.name + " gets a second chance.", { ts: [u.i] }); die = x; crit = x >= (ab.weapon && T.critRange || 20); total = x + b; hit = crit || (x !== 1 && total >= ac); }
       if (insp) { total += roll(R, insp.mods.atkDice); removeStatus(u, insp); if (total >= ac) { hit = true; helper = insp; } }
       if (hit && !crit && ab.attack != null) { const s = reactShield(t, total, ab, u); if (s) { if (total < ac + s) { hit = false; t.S.prevented += ab.avg; } } }
+      if (hit && ab.attack != null && (t.sh.rx.hit || t.sh.traits.charmed)) { const x = unlucky(u, t, ab, die, crit); if (x !== die) { total += x - die; die = x; crit = x >= (ab.weapon && T.critRange || 20); hit = crit || (x !== 1 && total >= ac); if (!hit) t.S.prevented += ab.avg; } }
+      if (T.mobile && ab.melee && u === cur) t.brushed = u.i + ":" + tick;
       if (hit && !crit && d <= 5 && flag(t, "meleeCrit")) crit = true;
       if (hit && !crit && t.down && d <= 5) crit = true;
       if (ab.name) { const y = u.S.by[ab.name] = u.S.by[ab.name] || { uses: 0, dmg: 0, hits: 0 }; y.uses++; }
       if (!hit) {
+        if (unseen && T.skulker && !ab.melee && on(u)) u.st.push(unseen);
         const wall = t.st.find(s => s.mods.ac > 0);
         if (wall && total >= ac - wall.mods.ac && die !== 1) wall.src.S.prevented += ab.avg;
         else if (e.dS && e.dS.src !== u && Math.max(r1, r2) + b >= ac) e.dS.src.S.prevented += ab.avg;
@@ -1125,7 +1165,12 @@ function EngineFactory() {
       const parts = [], extras = extraDice(u, t, ab, e, d);
       if (crit && ab.critDmg && !["undead", "construct"].includes(t.sh.type)) extras.push(ab.critDmg);
       let assist = 0;
-      for (const [s, ty] of ab.dmg || []) parts.push([roll(R, s, crit, ab.melee && ab.weapon && T.greatWeapon ? 3 : 0), ty]);
+      for (const [s, ty] of ab.dmg || []) {
+        const low = ab.melee && ab.weapon && T.greatWeapon ? 3 : lowOf(u, ab, ty), sharp = T.piercer && ab.weapon && !parts.length && ty === "piercing";
+        if (sharp && u.pierced !== tick) { u.pierced = tick; parts.push([rollBest(R, s, crit, low), ty]); } else parts.push([roll(R, s, crit, low), ty]);
+        if (sharp && crit) parts[0][0] += roll(R, "1d" + faceOf(ab));
+      }
+      if (T.orcFury && ab.weapon && !u.used["orc-fury"] && parts[0] && !ablate[u.team].noDaily) { u.used["orc-fury"] = 1; parts[0][0] += roll(R, "1d" + faceOf(ab)); ev("buff", u, u.name + " puts orcish fury into the blow.", { ts: [u.i], soft: 1 }); }
       if (T.savage && ab.weapon && u.savage !== tick && parts[0]) { u.savage = tick; parts[0][0] = Math.max(parts[0][0], roll(R, ab.dmg[0][0], crit)); }
       if (heavy && parts[0]) parts[0][0] += heavy;
       if (slay && parts[0]) { u.slayTag = tick; parts[0][0] += slay; }
@@ -1151,8 +1196,11 @@ function EngineFactory() {
       if (ab.lifesteal && dealt) healUp(u, u, Math.floor(dealt * ab.lifesteal), ab.name);
       const back = t.sh.traits.retaliate;
       if (back && d <= 5 && ab.melee && on(u)) hurt(t, u, [[roll(R, back[0]), back[1]]], { name: "touching " + t.name, magical: true });
+      const flames = ab.melee && d <= 5 && on(u) && t.st.find(s => s.mods.scorch); if (flames) hurt(t, u, [[roll(R, flames.mods.scorch[0]), flames.mods.scorch[1]]], { name: "touching " + t.name, magical: true });
       if (ab.corrode && t.sh.metal && acOf(t) > 10 && !t.dead) { t.acLoss++; ev("cond", t, t.name + "'s armour corrodes: AC " + acOf(t) + "."); }
       if (ab.rider && !t.dead) applyRider(u, t, ab.rider, ab);
+      if (crit && ab.critStatus && on(t)) addStatus(u, t, ab.critStatus);
+      if (T.crusher && ab.weapon && u === cur && on(t) && ab.dmg && ab.dmg[0][1] === "bludgeoning" && u.crushed !== tick) { u.crushed = tick; u.crush = t; }
       if (ab.status && !ab.rider && !t.dead && !t.down) addStatus(u, t, ab.status, ab.conc ? u.conc && u.conc.id : 0, ab.status.dc, ab.spell != null || ab.magical);
       if (rules.mastery && ab.mastery && on(u)) mastered(u, t, ab);
       answer(u, t, ab, ab.melee || d <= 5);
@@ -1194,6 +1242,7 @@ function EngineFactory() {
     function topSlot(u, ab) { for (let l = 9; l > ab.slot; l--) if (u.pools["slot" + l] > 0) return l; return ab.slot; }
     function usable(u, ab) {
       if (ab.id === "off-hand" && u.nicked === tick) return false;
+      if (ab.onDash && u.rushed !== tick) return false;
       const us = ab.use;
       if (!us) return true;
       if (us.recharge) return u.ready[ab.id] !== false;
@@ -1302,6 +1351,7 @@ function EngineFactory() {
       if (st.endOnDmg) turns *= 0.75; if (st.saveHurt) turns = Math.min(turns, 1.5 / Math.max(0.3, 1 - p));
       if (st.escape) turns = Math.min(turns, 2);
       let v = p * w * turns * t.sh.threat;
+      if (u.sh.traits.grip && !held && (st.conds || []).includes("grappled") && !hasCond(t, "grappled")) v += p * 0.35 * Math.min(2, turns) * u.sh.threat;   // every attack on it gets better
       if (st.dot) v += p * Math.min(dice(st.dot[0]).avg * factor(t, st.dot[1], true, false) * Math.min(turns, 3), t.hp) * 0.9;
       if (m.mark) v += dice(m.mark).avg * 0.65 * turns * (u.sh.attacks || 1);
       if (t.legRes > 0 && w >= 0.9) v *= 0.35;
@@ -1424,7 +1474,7 @@ function EngineFactory() {
       lookKey = key;
     }
     /* Can e strike u when u leaves its reach? */
-    const guards = (e, u) => !rules.noOA && !fond(e, u) && e.team !== u.team && e.react > 0 && !!e.sh.oa && canAct(e) && !modAny(e, "noReact") && !(hasCond(u, "invisible") && !e.sh.blind);
+    const guards = (e, u) => !rules.noOA && e.brushed !== u.i + ":" + tick && !fond(e, u) && e.team !== u.team && e.react > 0 && !!e.sh.oa && canAct(e) && !modAny(e, "noReact") && !(hasCond(u, "invisible") && !e.sh.blind);
     /* The expected cost of opportunity attacks along the route to each square, not just at its two ends. */
     function dangers(u, cells) {
       for (const p of cells) riskOf[p] = 0;
@@ -1435,9 +1485,10 @@ function EngineFactory() {
         for (const [z, v] of Z) if (zoneAt(z, p % W, (p / W) | 0, u.n) && (z.step || !zoneAt(z, q % W, (q / W) | 0, u.n))) r += v;
         riskOf[p] = r;
       }
-      if (u.safe || (u.slip && u.bon > 0)) return;
+      const calm = u.safe || (u.slip && u.bon > 0), dog = e => e.sh.traits.dogged && !u.sh.traits.flyby;
+      if (calm && !units.some(e => e.team !== u.team && dog(e))) return;
       const burn = Z.length ? riskOf.slice() : null;
-      const G = units.filter(e => e.team !== u.team && ud(e, u) - u.move * 5 <= e.sh.reach && guards(e, u)).slice(0, 30);
+      const G = units.filter(e => e.team !== u.team && ud(e, u) - u.move * 5 <= e.sh.reach && guards(e, u) && (!calm || dog(e))).slice(0, 30);
       if (!G.length) return;
       const care = 0.55 * (u.hp < u.max * 0.4 ? 1.8 : 1) * (u.sh.abil.int <= 4 ? 0.4 : 1);   // animals think less about it
       for (const p of cells) {                                            // cheapest first, so the square before is always done
@@ -1529,6 +1580,7 @@ function EngineFactory() {
         if (ab.teleport || ab.dash) continue;                                       // see blink()
         if (ab.conc && u.conc) { if (!u.B || !u.B.swap || ab.name === u.conc.name) continue; if (held < 0) held = heldWorth(u) * 1.25 + 2; }
         if (ab.follow && !u.struck) continue;                            // needs the Attack action first
+        const pressed = ab.crowd ? F.filter(e => e.n <= 3 && !hasCond(e, "grappled") && (ud(u, e) <= 5 || my.some(m => m !== u && soft(m) && ud(m, e) <= 5))) : null;
         if (ab.needs && !u.st.some(s => s.key === ab.needs)) continue;
         if (ab.grants && u.st.some(s => s.key === ab.grants.name)) continue;
         if (ab.slot && u.cast) continue;                                  // one levelled spell a turn with a bonus-action spell
@@ -1608,7 +1660,7 @@ function EngineFactory() {
           for (const range of u.far ? [Math.max(...(ab.parts || [ab]).map(farOf))] : ab.ranges || [ab.range]) for (const e of F) { // one enemy
             const s = spot(u, e.x, e.y, e.n, range);
             if (!s) continue;
-            let v = vSingle(u, e, ab, slot, s.d, s.cov);
+            let v = pressed ? (pressed.includes(e) && s.p === u.y * W + u.x ? 1 + e.sh.threat * 0.1 * (1 - saveChance(e, ab.save.stat, ab.save.dc, {})) : 0) : vSingle(u, e, ab, slot, s.d, s.cov);
             if (v > 0 && (ab.targets || ab.up.targets)) for (const q of also(u, ab, slot, e, s.p % W, (s.p / W) | 0)) v += q[0];
             const lazy = u.sh.abil.int <= 4 ? -ud(u, e) * 0.05 : 0;         // simple creatures go for whoever is close
             if (v > 0) offer(v + Math.min(0, s.s) + Math.max(0, s.s) * 0.2 + lazy - pr, { ab, slot, t: e, p: s.p });
@@ -1672,15 +1724,16 @@ function EngineFactory() {
       let done = 0; watch = units.filter(e => e.team !== u.team && (e.readied || e.sh.rx.enter));
       for (let i = 1; i < path.length; i++) {
         const x = path[i] % W, y = (path[i] / W) | 0;
-        if (!u.safe) for (const e of units) {
-          if (u.safe || !guards(e, u)) continue;
+        for (const e of units) {
+          const dog = e.sh.traits.dogged && !u.sh.traits.flyby;             // a sentinel does not care that you disengaged
+          if ((u.safe && !dog) || !guards(e, u)) continue;
           if (dist(u.x, u.y, u.n, e.x, e.y, e.n) <= e.sh.reach && dist(x, y, u.n, e.x, e.y, e.n) > e.sh.reach && sees(e, u) !== 1) {
-            if (u.slip && u.bon > 0) { u.bon = 0; u.slip = false; u.safe = true; ev("buff", u, u.name + " disengages (bonus action).", { ts: [u.i] }); continue; }
+            if (!dog && u.slip && u.bon > 0) { u.bon = 0; u.slip = false; u.safe = true; ev("buff", u, u.name + " disengages (bonus action).", { ts: [u.i] }); continue; }
             if (done !== i - 1 || i > 1) { ev("move", u, "", { path: path.slice(done, i) }); done = i - 1; }
-            const gap = ud(e, u), w = e.sh.oas.find(a => a.range >= gap) || e.sh.oa;
+            const gap = ud(e, u), w = e.sh.slips.find(a => a.range >= gap && !(modAny(e, "noCast") && a.spell != null)) || e.sh.oa;
             if (!decide(e, u.name + " is leaving " + e.name + "'s reach.", [{ id: "oa", name: "Opportunity attack", note: "strike with " + w.name }], w)) continue;
             e.react--;
-            const landed = strike(e, u, w, { oa: 1 });
+            let landed = false; for (let i = 0; i < (w.count || 1) && on(u) && on(e); i++) landed = strike(e, u, w, { oa: 1 }) || landed;
             if (landed && e.sh.traits.pin && on(u)) { u.move = 0; ev("cond", u, u.name + " is stopped in its tracks."); settle(u); return false; }
             if (!on(u) || flag(u, "noMove")) { settle(u); return false; }
           }
@@ -1963,7 +2016,11 @@ function EngineFactory() {
       }
       return false;
     }
-    function useOption(u, o) { carryOut(u, o); if (o.ab.spell != null && !o.ab.none && on(u)) punish(u, o.ab); }
+    function useOption(u, o) {
+      carryOut(u, o); if (o.ab.spell == null || o.ab.none || !on(u)) return;
+      if (u.sh.traits.hellfire && o.ab.dmg && o.ab.dmg.some(d => d[1] === "fire")) addStatus(u, u, { name: "Hellfire", mods: { scorch: ["1d4", "fire"] }, until: "tgtEnd", rounds: 1 });
+      punish(u, o.ab);
+    }
     function carryOut(u, o) {
       const ab = o.ab; if (ab.none) return;
       if (o.p !== u.y * W + u.x && !walk(u, o.p)) return;
@@ -2017,8 +2074,8 @@ function EngineFactory() {
       }
       if (ab.area) {
         if (zones.length && (ab.dmg || []).some(q => q[1] === "fire") && zones.some(z => z.burns)) scorch(o.cells || auraCells(u, ab.area.size));
-        const hits = targetsIn(u, o), rolled = (ab.dmg || []).map(([s, ty]) => [roll(R, s), ty]);
-        if (up && ab.up && ab.up.dmg && rolled[0]) rolled[0][0] += up2(ab.up.dmg, up);
+        const hits = targetsIn(u, o), rolled = (ab.dmg || []).map(([s, ty]) => [roll(R, s, false, lowOf(u, ab, ty)), ty]);
+        if (up && ab.up && ab.up.dmg && rolled[0]) rolled[0][0] += up2(ab.up.dmg, up, lowOf(u, ab, rolled[0][1]));
         u.S.aoeCasts++; u.S.aoeHits += hits.filter(t => t.team !== u.team && on(t)).length;
         const from = !ab.area.self && o.c != null ? { x: o.c % W, y: (o.c / W) | 0, n: 1 } : u;
         for (const t of hits) if (ab.attack != null) { if (on(u) && on(t)) strike(u, t, ab); } else resolveSave(u, t, ab, rolled, conc, from);
@@ -2042,14 +2099,14 @@ function EngineFactory() {
         else ev("miss", u, o.t.name + " is too strong for the word.", { tg: o.t.i });
         return;
       }
-      const rolled = (ab.dmg || []).map(([s, ty]) => [roll(R, s), ty]);
-      if (up && ab.up && ab.up.dmg && rolled[0]) rolled[0][0] += up2(ab.up.dmg, up);
+      const rolled = (ab.dmg || []).map(([s, ty]) => [roll(R, s, false, lowOf(u, ab, ty)), ty]);
+      if (up && ab.up && ab.up.dmg && rolled[0]) rolled[0][0] += up2(ab.up.dmg, up, lowOf(u, ab, rolled[0][1]));
       const others = also(u, ab, o.slot, o.t, u.x, u.y);
       resolveSave(u, o.t, ab, rolled, conc, u, ab.darts ? ab.darts + up : 0);
       for (const [, t] of others) if (on(t)) resolveSave(u, t, ab, rolled, conc, u);
       endConc(u, heldBefore);
     }
-    const up2 = (d, n) => { let t = 0; for (let i = 0; i < n; i++) t += roll(R, d); return t; };
+    const up2 = (d, n, low) => { let t = 0; for (let i = 0; i < n; i++) t += roll(R, d, false, low); return t; };
     /* A concentration spell nobody failed against is not worth holding. */
     function endConc(u, id) { if (id && u.conc && u.conc.id === id && !units.some(v => v.st.some(s => s.conc === id) || (v.from === id && !v.dead)) && !zones.some(z => z.conc === id)) u.conc = null; }
     const pack = c => { const a = []; for (let i = 0; i < c.length; i++) if (c[i]) a.push(i); return a; };
@@ -2062,6 +2119,8 @@ function EngineFactory() {
       if (ab.save) {
         const o = { magic: ab.spell != null || ab.magical, conds: st && st.conds, worth: base / 2, severe: (st && ((st.conds || []).some(c => COND[c].noAct) || (st.mods || {}).oneAttack)) || base > t.max * 0.25 || (base > 0 && base >= t.hp + t.temp), txt: "lies helpless" };
         if (ab.save.stat === "dex" && !ab.noCover && t !== u) { const p = from || u; if (seeFrom(p.x, p.y, p.n, t, THROUGH) === 3) o.cover = 2; }   // half cover
+        if (ab.save.stat === "dex" && !ab.area && !(ab.targets > 1) && t !== u && t.sh.traits.shieldWall && canAct(t)) o.cover = (o.cover || 0) + 2;
+        if (ab.spell != null && t !== u && ud(u, t) <= 5) o.close = 1;
         ok = t.down ? false : save(t, ab.save.stat, ab.save.dc, o);
         ev("save", t, t.name + " " + o.txt + " and " + (ok ? "saves." : "fails."));
         if (ok && st && st.shrug) resist(t, st, u);
@@ -2070,8 +2129,9 @@ function EngineFactory() {
       if (rolled.length) {
         let k = ok ? (ab.save.half ? 0.5 : 0) : 1;
         if (t.sh.traits.evasion && ab.save && ab.save.stat === "dex" && ab.save.half) k = ok ? 0 : 0.5;
+        else if (t.sh.traits.shieldWall && ok && ab.save.stat === "dex" && ab.save.half && t !== u && canReact(t) && decide(t, t.name + " has saved against " + ab.name + ".", [{ id: "shield-wall", name: "Shield Master", note: "take no damage" }], base >= 8 ? {} : null)) { t.react--; k = 0; t.S.prevented += Math.min(t.hp, Math.floor(base / 2)); ev("cast", t, t.name + " ducks behind the shield and takes nothing.", { rx: 1, soft: 1 }); }
         if (k > 0) hurt(u, t, rolled.map(([v, ty]) => [Math.floor(v * k), ty]), { name: ab.name, magical: true, weapon: false, darts });
-        if (k > 0 && u.team !== t.team && base > 0 && (t.sh.rx.rebuke || t.sh.rx.slip)) answer(u, t, ab, false);
+        if (k > 0 && u.team !== t.team && base > 0 && (t.sh.rx.rebuke || t.sh.rx.slip || t.spite)) answer(u, t, ab, false);
       }
       if (ab.push && !ok && on(t)) shove(u, t, ab.push);
       if (st && !ok && on(t) && addStatus(u, t, Object.assign({ saveStat: ab.save && ab.save.stat }, st), conc, ab.save && ab.save.dc, ab.spell != null || ab.magical)) ev("cond", t, t.name + ": " + st.name.toLowerCase() + ".");
@@ -2154,7 +2214,7 @@ function EngineFactory() {
     }
     function startTurn(u) {
       tick++; cur = u; dawn = true;
-      u.cast = 0; u.moved = 0; u.struck = 0; u.bon = 0; u.slip = false; u.readied = null; u.safe = !!u.sh.traits.flyby; u.leg = u.sh.traits.legendary || 0; u.legDone = {};
+      u.cast = 0; u.moved = 0; u.struck = 0; u.bon = 0; u.slip = false; u.readied = null; u.safe = !!u.sh.traits.flyby; u.leg = u.sh.traits.legendary || 0; u.legDone = {}; u.crush = null; u.spite = 0;
       if (u.sh.traits.reel && canAct(u)) reel(u, u.sh.traits.reel / 5);
       // Effects that last until this creature's turn comes round.
       for (const v of units) for (const s of v.st.slice()) if (s.src === u && s.until === "srcStart" && s.born !== tick && --s.left <= 0) removeStatus(v, s, "time is up");
@@ -2187,6 +2247,9 @@ function EngineFactory() {
       return on(u);
     }
     function endTurn(u) {
+      if (u.dry && u.dry !== tick) u.dry = 0;
+      const c = u.crush; u.crush = null;                                     // Crusher: one step back, unless a friend is busy with it
+      if (c && on(u) && on(c) && SIZE_RANK[c.sh.size] <= SIZE_RANK[u.sh.size] + 1 && !c.st.some(s => s.bound || s.conds.includes("grappled")) && !units.some(v => v !== u && v.team === u.team && on(v) && !v.sh.ranged && ud(v, c) <= 5)) shove(u, c, 1);
       if (u.sh.traits.aim) u.st = u.st.filter(s => s.key !== "Taking Aim");   // an aim that was not used does not last
       for (const s of u.st.slice()) {
         if (!u.st.includes(s)) continue;
@@ -2212,7 +2275,7 @@ function EngineFactory() {
       search(u);
       u.move = speedOf(u); u.fought = 0; u.gave = 0;
       const prone = u.st.find(s => s.conds.includes("prone"));
-      if (prone && u.move > 0) { u.move = Math.floor(u.move / 2); removeStatus(u, prone, "stands up"); }
+      if (prone && u.move > 0) { u.move = u.sh.traits.athlete ? u.move - 1 : Math.floor(u.move / 2); removeStatus(u, prone, "stands up"); }
       u.bon = modAny(u, "oneAttack") ? 0 : 1;
       const own_ = u.st.find(s => s.conds.includes("thrall")); if (own_) return betray(u, own_);
       if (goal && u.sh.role === "ritual") { ev("goal", u, u.name + " keeps chanting (" + round + " of " + goal.n + ")."); return; }
@@ -2247,6 +2310,12 @@ function EngineFactory() {
       const me = optName(u, a), at = l.findIndex(q => q.n === me.n && q.t === me.t); if (at >= 0) l[at].me = 1; else l.push(Object.assign(me, { me: 1 }));
       thought = { u: u.i, c: cost, l, plan: u.B ? "" : "basic" };
     }
+    /* The Dodge action. Dwarven Fortitude spends a hit die on it as well. */
+    function dodge(u) {
+      addStatus(u, u, { name: "Dodging", mods: { disAgainst: 1, saveAdv: ["dex"] }, rounds: 1 }); ev("buff", u, u.name + " takes the Dodge action.", { ts: [u.i] });
+      const f = u.sh.traits.fort; if (f && (u.used.fort || 0) < f[1] && u.hp < u.max && !ablate[u.team].noDaily) { u.used.fort = (u.used.fort || 0) + 1; healUp(u, u, Math.max(1, roll(R, f[0])), "Dwarven Fortitude"); }
+    }
+    const digsIn = (u, a) => { const f = u.sh.traits.fort; return f && !trial && u.B && (u.used.fort || 0) < Math.min(2, f[1]) && !ablate[u.team].noDaily && u.hp <= u.max * 0.35 && dice(f[0]).avg * 1.6 > (a ? a.score : 0); };
     /* The rest of a turn. T holds what is left to spend; `first` is a move already decided on. */
     function carryOn(u, T, first) {
       let act = Math.min(1, T.act), more = T.act - act, quick = T.quick, surge = T.surge, dashed = T.dashed;   // more: whole extra actions
@@ -2267,6 +2336,7 @@ function EngineFactory() {
           }
           if (u.sh.blinks && blink(u, act, !a)) { if (u.gave) act = u.gave = 0; continue; }
           if (x) { act = 0; escape(u, x); continue; }
+          if (digsIn(u, a)) { act = 0; dodge(u); continue; }
           const r = fallBack(u, a); if (r) { act = 0; u.safe = true; ev("buff", u, u.name + " disengages.", { ts: [u.i] }); walk(u, r.p); u.move = 0; continue; }
           if (w && (!a || w.v > a.score)) { act = 0; wake(u, w); continue; }
           const quickest = a; if (a && u.B && u.B.think && !trial) a = ponder(u, a, { act: act + more, quick, surge, dashed });
@@ -2293,8 +2363,8 @@ function EngineFactory() {
           act = 0;
           const r = waitFor(u); if (r) { u.readied = r; u.S.did.ready = (u.S.did.ready || 0) + 1; ev("buff", u, u.name + " readies " + r.name + ".", { ts: [u.i] }); u.move = 0; continue; }
           const extra = speedOf(u);
-          u.move = extra; if (approach(u, extra)) ev("dash", u, u.name + " dashes.");
-          else if (!u.sh.ranged && u.sh.abil.int > 4) { addStatus(u, u, { name: "Dodging", mods: { disAgainst: 1, saveAdv: ["dex"] }, rounds: 1 }); ev("buff", u, u.name + " takes the Dodge action.", { ts: [u.i] }); }
+          const from = u.moved; u.move = extra; if (approach(u, extra)) { ev("dash", u, u.name + " dashes."); if (u.moved - from >= 2) u.rushed = tick; }
+          else if (!u.sh.ranged && u.sh.abil.int > 4) dodge(u);
           u.move = 0;
           continue;
         }
@@ -2329,9 +2399,9 @@ function EngineFactory() {
         if (k === "end") return;
         if (k === "auto") { u.slip = !!u.sh.traits.nimble; return carryOn(u, { act, quick, surge, dashed: false }); }
         if (k === "move") { if (reach.includes(c[1]) && !flag(u, "noMove")) walk(u, c[1]); continue; }
-        if (k === "dash") { if (act) act--; else if (u.bon && u.sh.traits.cunning) u.bon = 0; else if (u.bon && kiDash(u)) { u.bon = 0; u.pools.ki--; } else continue; u.move += speedOf(u); ev("dash", u, u.name + " dashes."); continue; }
+        if (k === "dash") { if (act) { act--; u.rushed = tick; } else if (u.bon && u.sh.traits.cunning) u.bon = 0; else if (u.bon && kiDash(u)) { u.bon = 0; u.pools.ki--; } else continue; u.move += speedOf(u); ev("dash", u, u.name + " dashes."); continue; }
         if (k === "disengage") { if (u.bon && u.sh.traits.nimble) u.bon = 0; else if (act) act--; else continue; u.safe = true; ev("buff", u, u.name + " disengages.", { ts: [u.i] }); continue; }
-        if (k === "dodge") { if (!act) continue; act--; addStatus(u, u, { name: "Dodging", mods: { disAgainst: 1, saveAdv: ["dex"] }, rounds: 1 }); ev("buff", u, u.name + " takes the Dodge action.", { ts: [u.i] }); continue; }
+        if (k === "dodge") { if (!act) continue; act--; dodge(u); continue; }
         if (k === "quiet") { quiet = c[1]; continue; }
         if (k === "ready") { const a = u.sh.by[c[1]]; if (!act || !a || !canReady(a)) continue; act--; u.readied = a; ev("buff", u, u.name + " readies " + a.name + ".", { ts: [u.i] }); continue; }
         if (k === "aim") { if (canSteady(u, act || quick)) steady(u); continue; }
@@ -2479,7 +2549,7 @@ function EngineFactory() {
     function escapeOption(u, a) {
       const s = u.st.find(s => s.escape && (s.dot || s.conds.some(c => COND[c].noMove)));
       if (!s) return null;
-      const m = (s.brute ? u.sh.mods.str : Math.max(u.sh.mods.str, u.sh.mods.dex)) + (u.sh.prof || 2) * 0.5, p = clamp((21 - s.escape + m) / 20, 0.05, 0.95);
+      const m = (s.brute ? u.sh.mods.str : Math.max(u.sh.mods.str, u.sh.mods.dex)) + (u.sh.prof || 2) * 0.5, q = clamp((21 - s.escape + m) / 20, 0.05, 0.95), p = u.sh.traits.squirm && s.conds.includes("grappled") ? 1 - (1 - q) * (1 - q) : q;
       return !a || a.score < u.sh.threat * 0.45 * p ? { s, m, p } : null;
     }
     function escape(u, x) {
@@ -2534,6 +2604,7 @@ function EngineFactory() {
       u.init = 1 + Math.max(Math.floor(R() * 20), u.sh.traits.initAdv ? Math.floor(R() * 20) : 0) + u.sh.mods.dex + (u.sh.traits.init || 0) + R() * 0.5;
       if (setup.surprise === u.team + 1 && !u.sh.traits.alert) u.st.push({ id: ++sid, key: "Surprised", name: "Surprised", conds: ["surprised"], mods: {}, src: u, left: 1, until: "tgtEnd", conc: 0, born: -1 });
     }
+    for (const u of units) if (u.sh.traits.inspire) { let n = 6; for (const v of units) if (n && v.team === u.team && ud(u, v) <= 30) { n--; v.temp = Math.max(v.temp, u.sh.traits.inspire); } }   // Inspiring Leader
     setUp = true; if (zones.length) rezone();
     const order = units.slice().sort((a, b) => b.init - a.init);
     const first = events ? units.map(u => { const s = snap(u); u._snap = JSON.stringify(s); return s; }) : null;
@@ -2667,7 +2738,7 @@ function EngineFactory() {
   /* ---------- a whole adventuring day ----------
      Several fights in a row for the same party. Wounds, slots, limited abilities and deaths carry over; rests give some back.
      raw: { fights: [setup, ...], rests: ["none" | "short" | "long", ...], patch } */
-  const SHORT_POOLS = ["ki", "channel"], SHORT_USES = ["fury", "surge", "second-wind", "wild-shape", "breath"];
+  const SHORT_POOLS = ["ki", "channel"], SHORT_USES = ["fury", "surge", "second-wind", "wild-shape", "breath", "orc-fury"];
   function prepareDay(raw) { return { fights: raw.fights.map(prepare), rests: raw.rests || [], patch: raw.patch !== false }; }
   function rest(party, S, kind, R, patch) {
     const log = [], alive = S.filter(c => !c.out);
@@ -2675,7 +2746,7 @@ function EngineFactory() {
     if (kind === "long") { party.forEach((sh, i) => { if (!S[i].out) { const asked = S[i].used["divine-intervention"]; S[i] = fresh(sh); if (asked) S[i].used["divine-intervention"] = asked; } });   /* the gods answer once a week */ return ["Long rest: everything back."]; }
     if (kind === "short") party.forEach((sh, i) => {
       const c = S[i]; if (c.out) return;
-      const con = mod(sh.abil.con), was = c.hp; while (c.hd > 0 && c.hp < sh.hp * 0.85) { c.hd--; c.hp = Math.min(sh.hp, c.hp + Math.max(1, 1 + Math.floor(R() * (sh.hd || 8)) + con)); }
+      const con = mod(sh.abil.con), was = c.hp, low = sh.traits && sh.traits.durable ? Math.max(1, con * 2) : 1; if (c.used.fort) { c.hd = Math.max(0, c.hd - c.used.fort); delete c.used.fort; } while (c.hd > 0 && c.hp < sh.hp * 0.85) { c.hd--; c.hp = Math.min(sh.hp, c.hp + Math.max(low, 1 + Math.floor(R() * (sh.hd || 8)) + con)); }
       if (c.hp > was) log.push(sh.name + " +" + (c.hp - was) + " hp");
       for (const k of SHORT_POOLS) if (k in sh.pools) c.pools[k] = sh.pools[k];
       if (sh.level >= 5 && "insp" in sh.pools) c.pools.insp = sh.pools.insp;

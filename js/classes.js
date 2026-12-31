@@ -11,6 +11,11 @@ const RACES = {
   goliath: { name: "Goliath", size: "medium", speed: 35, text: "Shrugs off part of a heavy hit a few times a day.", stone: 1 },
   orc: { name: "Orc", size: "medium", speed: 30, dark: 120, traits: { relentless: 1, aggressive: 1 }, text: "Fights on at 1 hit point once, and charges in fast." },
   dragonborn: { name: "Dragonborn", size: "medium", speed: 30, dark: 60, breath: 1, res: ["fire"], text: "Fire breath in a 15-foot cone, and resists fire." },
+  halfelf: { name: "Half-elf", size: "medium", speed: 30, dark: 60, traits: { initProf: 1 }, saveAdv: ["charmed"], text: "Sees in the dark, is hard to charm and quick to act." },
+  halforc: { name: "Half-orc", size: "medium", speed: 30, dark: 60, traits: { relentless: 1, brutal: 1 }, text: "Fights on at 1 hit point once. Critical hits in melee roll one weapon die more." },
+  woodelf: { name: "Wood elf", size: "medium", speed: 35, dark: 60, text: "Fast, sees in the dark and is hard to charm.", saveAdv: ["charmed"] },
+  drow: { name: "Drow", size: "medium", speed: 30, dark: 120, saveAdv: ["charmed"], once: ["faerie fire", 3], text: "Sees far in the dark and is hard to charm. From level 3, outlines enemies in light once a day (Faerie Fire)." },
+  deepgnome: { name: "Deep gnome", size: "small", speed: 30, dark: 120, traits: { saveStatAdv: ["int", "wis", "cha"] }, text: "Sees far in the dark, with advantage on Intelligence, Wisdom and Charisma saves." },
   tiefling: { name: "Tiefling", size: "medium", speed: 30, dark: 60, res: ["fire"], cantrip: "fire bolt", text: "Resists fire and can throw a fire bolt. From level 3, burns someone who hurts them, once a day (Hellish Rebuke)." }
 };
 /* bonus = [+2, +1] */
@@ -106,7 +111,7 @@ const CLASSES = {
       if (b.L >= 2) { b.t.reckless = 1; b.t.dangerSense = 1; b.say("Reckless Attack and Danger Sense."); }
       if (b.L >= 5) b.speed += 10;
       if (b.L >= 7) { b.t.initAdv = 1; b.say("Fast Movement and Feral Instinct: quicker on the ground and to act."); }
-      if (b.L >= 9) { b.t.brutal = b.L >= 17 ? 3 : b.L >= 13 ? 2 : 1; b.say("Brutal Critical: " + b.t.brutal + " extra weapon dice on a critical hit."); }
+      if (b.L >= 9) { b.t.brutal = (b.t.brutal || 0) + (b.L >= 17 ? 3 : b.L >= 13 ? 2 : 1); b.say("Brutal Critical: " + b.t.brutal + " extra weapon dice on a critical hit."); }
       if (b.L >= 11) { b.t.relentlessRage = 1; b.say("Relentless Rage: while raging, a Constitution save (DC 10, 5 more each time) keeps you standing at 1 hit point."); }
       if (b.L >= 20) { b.abil.str += 4; b.abil.con += 4; b.say("Primal Champion: +4 Strength and Constitution."); }
     },
@@ -307,6 +312,11 @@ function raiseScores(s, order, boosts, level, feats, boon) {      // the first f
   return s;
 }
 
+/* A feat that raises an ability score adds 1, up to 20: to the first of its scores that matters to the class and is odd, or else to the most important one. */
+function featScore(cls, abil, feat) {
+  const l = CLASSES[cls].order.filter(k => feat.plus.includes(k) && abil[k] < 20), k = l.find((k, i) => abil[k] % 2 && CLASSES[cls].order.indexOf(k) < 3) || l[0];
+  if (k) abil[k]++; return k || "";
+}
 /* An epic boon also adds 1 to an ability score, up to 30: the first important one that is odd, since that raises its bonus, or else the best one. */
 function boonScore(cls, abil, boon) {
   const l = CLASSES[cls].order.filter(k => !boon.stats || boon.stats.includes(k)), k = l.slice(0, 3).find(k => abil[k] % 2) || l[0];
@@ -321,14 +331,20 @@ function lookOf(o, w, wk) {
 }
 /* o = {name, race, cls, sub, bg, level, weapon, shield (true or false; left out, it suits the weapon), second (a weapon to fall back on), armour (a suit; left out, it suits the level), styles (up to two ids), kit (a starting kit id), feats (list of ids), bought (feats paid for with points or credits: they cost no ability points, but take up room like any other), foes (a ranger's favored enemies), gear (0 to 3, or left out to suit the level), scores (optional, final), spells (optional list)} */
 function makeCharacter(o) {
-  const s = assemble(o); if (!s.featsUnused || o.scores) return s;
-  return Object.assign(assemble(Object.assign({}, o, { feats: (s.feats || []).filter(f => !(o.bought || []).includes(f)) })), { featsUnused: s.featsUnused, built: s.built });   // a feat that was turned down costs no ability points
+  if ((WEAPONS[o.weapon] || {}).gun && [o.feats, o.bought].some(l => (l || []).includes("quick-loader"))) { const swap = l => (l || []).map(f => f === "quick-loader" ? "gunner" : f); o = Object.assign({}, o, { feats: swap(o.feats), bought: swap(o.bought) }); }   // an old feat that covered crossbows and guns
+  let s = assemble(o); const built = s.built, lost = [];
+  for (let i = 0; i < 4 && s.featsUnused; i++) {                            // a feat that was turned down costs no ability points and gives none
+    lost.push(...s.featsUnused); const kept = s.feats || [], bought = featIds(o.bought).filter(f => kept.includes(f)); s = assemble(Object.assign({}, o, { bought, feats: kept.filter(f => !bought.includes(f)) }));
+  }
+  s.built = built; if (lost.length) s.featsUnused = lost; return s;
 }
 function assemble(o) {
   const c = CLASSES[o.cls], race = RACES[o.race] || RACES.human, bg = BACKGROUNDS[o.bg] || { bonus: [] }, L = Math.max(1, Math.min(20, o.level | 0 || 1));
   if (!c) throw new Error("Unknown class: " + o.cls);
+  const paid = featIds(o.bought), chosen = featIds(o.feats).filter(f => !paid.includes(f)), raised = {};
   const boon = L >= 19 && (o.feats || []).map(f => FEATS[f]).find(f => f && f.boon);
-  const abil = o.scores ? Object.assign({}, o.scores) : autoScores(o.cls, L, o.bg, Math.min(featRoom(L, o.cls), (o.feats || []).filter(f => FEATS[f]).length), o.weapon, !!boon);
+  const abil = o.scores ? Object.assign({}, o.scores) : autoScores(o.cls, L, o.bg, Math.min(featRoom(L, o.cls), featIds(o.feats).length), o.weapon, !!boon);
+  for (const id of o.scores ? paid : paid.concat(chosen).slice(0, featRoom(L, o.cls))) if (FEATS[id].plus) raised[id] = featScore(o.cls, abil, FEATS[id]);
   const plus = boon && !o.scores ? boonScore(o.cls, abil, boon) : "";
   const m = k => Engine.mod(abil[k]), pb = 2 + Math.floor((L - 1) / 4), gear = o.gear == null || o.gear === "" ? (L >= 17 ? 3 : L >= 11 ? 2 : L >= 5 ? 1 : 0) : o.gear | 0;
   const b = {
@@ -348,6 +364,7 @@ function assemble(o) {
   const subLevel = 1, sub = c.subs[o.sub] || Object.values(c.subs)[0];
   if (L >= subLevel) { sub.f(b); b.features.push(sub.name + ": " + sub.text); }
 
+  for (const id of paid.concat(chosen)) if (FEATS[id].pre && !(FEATS[id].race && !FEATS[id].race.includes(o.race || "human"))) FEATS[id].pre(b);
   const trained = b.armour, suit = suitsFor(b.armour).includes(o.armour) ? ARMOUR[o.armour] : null;
   if (suit) { b.armour = suit.k || "bare"; if (suit.str > abil.str) b.speed -= 10; b.say("Wears " + suit.name.toLowerCase() + (suit.str > abil.str ? ", which is too heavy for its Strength (10 feet slower)" : "") + "."); }
 
@@ -360,14 +377,16 @@ function assemble(o) {
   if (styled("defence")) b.acBonus++;
   if (styled("protection")) b.react("style-ward", "Protection", "ward");
   const feats = [], noFeat = [];
-  for (const id of [...new Set((o.bought || []).concat(o.feats || []))]) {
-    const f = FEATS[id]; if (!f) continue;
-    const why = feats.length >= featRoom(L, o.cls) ? "no room at this level" : L < (f.min || 1) ? "needs level " + f.min : f.boon && feats.some(x => x.boon) ? "only one boon" : f.need ? f.need(b) : "";
+  for (const id of paid.concat(chosen)) {
+    const f = FEATS[id];
+    const why = feats.length >= featRoom(L, o.cls) ? "no room at this level" : L < (f.min || 1) ? "needs level " + f.min : f.boon && feats.some(x => x.boon) ? "only one boon" : f.race && !f.race.includes(o.race || "human") ? "for another race" : f.need ? f.need(b) : "";
     if (why) { noFeat.push([id, why]); continue; }
-    if (f.f) f.f(b); feats.push(f); b.features.push(f.name + ": " + f.text + (f.boon && plus ? " +1 " + plus.toUpperCase() + "." : ""));
+    if (f.f) f.f(b); feats.push(f); b.features.push(f.name + ": " + f.text + (f.boon && plus ? " +1 " + plus.toUpperCase() + "." : raised[id] ? " (+1 " + raised[id].toUpperCase() + ")" : ""));
   }
 
   if (o.race === "tiefling" && L >= 3) b.abilities.push(...makeSpell("hellish rebuke", { dc: 8 + pb + m("cha"), atk: 0, mod: m("cha"), level: L, per: 1 }).map(a => Object.assign(a, { id: "race-rebuke", dmg: [["3d10", "fire"]] })));
+
+  if (race.once && L >= race.once[1]) b.abilities.push(...makeSpell(race.once[0], { dc: 8 + pb + m("cha"), atk: 0, mod: m("cha"), level: L, per: 1 }).map(a => Object.assign(a, { id: "race-spell" })));
 
   if (b.wild) b.abilities.push({ id: "wild-shape", name: "Wild Shape", cost: b.moon ? "bonus" : "action", side: "self", ...(L >= 20 && o.cls === "druid" ? {} : { use: { per: 2, short: 1 } }), shape: { pick: b.wild.split(" "), ...(b.moon && L >= 6 ? { magic: 1 } : {}) } });
 
@@ -461,7 +480,7 @@ function assemble(o) {
 
   // Armour and hit points
   const dx = m("dex"), sh = w.shield ? 2 : 0;
-  const ac = (suit ? suit.ac + Math.min(suit.cap == null ? 99 : suit.cap, dx) : { heavy: L >= 5 ? 18 : 16, medium: (L >= 5 ? 15 : 14) + Math.min(2, dx), light: (L >= 5 ? 12 : 11) + dx, mage: 13 + dx, barb: 10 + dx + m("con"), monk: 10 + dx + m("wis") }[b.armour]) + sh + b.acBonus + (gear > 1 ? gear - 1 : 0);
+  const base = (suit ? suit.ac + Math.min(suit.cap == null ? 99 : suit.cap, dx) : { heavy: L >= 5 ? 18 : 16, medium: (L >= 5 ? 15 : 14) + Math.min(2, dx), light: (L >= 5 ? 12 : 11) + dx, mage: 13 + dx, barb: 10 + dx + m("con"), monk: 10 + dx + m("wis") }[b.armour]), ac = (b.scales && b.armour !== "heavy" && b.armour !== "medium" ? Math.max(base, 13 + dx) : base) + sh + b.acBonus + (gear > 1 ? gear - 1 : 0);
   const hp = c.hd + m("con") + (L - 1) * (c.hd / 2 + 1 + m("con")) + L * b.hpPer + (bg.hpFlat || 0);
   const saves = {}; [...new Set(b.saves)].forEach(k => saves[k] = m(k) + pb);
   const sheet = {

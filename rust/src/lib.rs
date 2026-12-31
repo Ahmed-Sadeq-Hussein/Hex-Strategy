@@ -28,7 +28,7 @@ thread_local! { static ROOM: RefCell<Room> = RefCell::new(Room::default()); }
 
 /// Which kind of setup this build reads, so that the bridge never sends one it does not know.
 #[no_mangle]
-pub extern "C" fn format() -> i32 { 6 }
+pub extern "C" fn format() -> i32 { 7 }
 /// Makes room for a setup of `n` numbers and returns where to write them.
 #[no_mangle]
 pub extern "C" fn room(n: usize) -> *mut f64 { ROOM.with(|r| { let mut r = r.borrow_mut(); r.input = vec![0.0; n]; r.input.as_mut_ptr() }) }
