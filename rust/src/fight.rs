@@ -941,6 +941,7 @@ impl<'a> Fight<'a> {
         self.on(u)
     }
     fn end_turn(&mut self, u: usize) {
+        if self.sh(u).aim { let k = self.m.common.aiming.key; self.u[u].st.retain(|s| s.def.key != k); }   // an aim that was not used does not last
         for s in self.u[u].st.clone() {
             let Some(i) = self.u[u].st.iter().position(|q| q.id == s.id) else { continue };
             if s.def.until == Until::TgtEnd && s.born != self.tick {

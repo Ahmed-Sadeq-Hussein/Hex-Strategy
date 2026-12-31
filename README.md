@@ -15,9 +15,9 @@ Set up a fight for a fifth edition game, play it hundreds of times on a real gri
 - **Portraits and pictures:** all 1,151 creatures and every character have a portrait on the map and in lists. There are 365 original drawings, made in code from shared shapes, so ten dragons are one design in different colours and horns, and all goblins share a face. A character's face comes from the race and the outfit from the class, which gives 108 looks. You can give a creature or character you made your own picture, which stays in your browser.
 - **Pixel art:** a switch in the header swaps portraits for full-body pixel sprites, which move while a fight plays. They cover the 12 classes in every race and all 1,151 creatures. Creatures of one kind share a sprite, and families share a body: horses, birds, dragons and so on.
 - **Pixel spell effects:** with pixel art on, spells, shots and blows are animated by what they are: fireballs burst outwards, lightning jumps, clouds drift and fire walls burn. Lasting areas move too. Walls of stone, force, fire, thorns and ice stand up from the ground, webs, charms and stone cling to whoever they catch, and 33 emblems mark other spells. If your device asks for less motion, they are left out.
-- **Challenge:** a small game. You get credits and a random enemy, buy creatures, characters, buffs and gear, then fight it yourself or let the computer play your side. Prices were learned from tens of thousands of simulated battles. Every challenge has a link.
-- **Best parties:** for each of the 53 ready-made fights, a search over all 103 subclasses looked for the strongest party of four different classes. The Fight page loads it, shows how it compares with the ready-made one, and tells you if you beat it.
-- **Campaign:** up to five characters from level 1 to the last boss. Fights pay points for gear, and beating a fight above your level gives everybody a level. The **hard campaign** is twenty tougher fights in a row, each at exactly your level.
+- **Challenge:** a small game. You get credits and a random enemy, buy creatures, characters, buffs, feats and gear, then fight it yourself or let the computer play your side. Prices were learned from tens of thousands of simulated battles. Every challenge has a link.
+- **Best parties:** for each of the 53 ready-made fights, a search over 103 of the 104 subclasses looked for the strongest party of four different classes. The Fight page loads it, shows how it compares with the ready-made one, and tells you if you beat it.
+- **Campaign:** up to five characters from level 1 to the last boss. Fights pay points for gear, weapon upgrades and feats, and beating a fight above your level gives everybody a level. The **hard campaign** is twenty tougher fights in a row, each at exactly your level.
 - **Adventuring day:** up to eight fights in a row. Hit points, slots, potions and deaths carry over, with rests and loot in between.
 - **Encounter builder:** ask for a kind of enemy and a danger level, and it tests combinations against your party.
 - **Play it yourself:** run either side by hand against the computer, with undo.
@@ -35,10 +35,11 @@ Set up a fight for a fifth edition game, play it hundreds of times on a real gri
 - **Lasting areas and auras:** webs, fog, spikes, walls of fire, drifting clouds and auras stay on the map and are drawn in the replay.
 - **Water:** shallow water slows everyone. Deep water halves movement for anyone who cannot swim or fly and makes swinging weapons harder (stabbing is fine). Swimmers use their real swimming speeds, resist fire in deep water, and some cannot leave it. Drowning and depth are not simulated.
 - **Story fights:** a crime lord's den, a vault heist with five endings, and a god-king's last stand. The characters and places are original.
-- **Items and kits:** 194 items, 16 ready-made kits and a kit builder. Attunement and item slots are enforced.
+- **Weapons and armour:** 49 weapons and 13 suits, including everything in the free rules, crossbows, pistols, muskets and four original guns. Switch them on any page. Poisons, special ammunition and step-by-step weapon upgrades can be bought, and arrows, bolts, bullets and thrown weapons each have their own animation.
+- **Items and kits:** 211 items, 16 ready-made kits and a kit builder. Attunement and item slots are enforced.
 - **Starting kits, shields and fighting styles:** each class has at least three starting kits to choose from. A shield is its own choice: it adds 2 to AC, needs a free hand, and rules out two-handed weapons and grappling. Fighters, paladins and rangers pick from six fighting styles.
 - **Variants:** 11 ways to change any creature, such as Elite, Minion or Fiery.
-- **Create a character:** 9 races, 12 classes with 8 to 10 subclasses each, 10 backgrounds, 45 feats, levels 1 to 20.
+- **Create a character:** 9 races, 12 classes with 8 to 10 subclasses each, 10 backgrounds, 46 feats, levels 1 to 20.
 - **Reactions:** turn a hit aside, soften it, strike back, step in for an ally, punish a spell and more. When you play by hand, the fight stops and asks which reaction to take. You and the computer can both ready an attack.
 
 Everything stays in your browser. Nothing is uploaded.
@@ -78,6 +79,7 @@ Each creature scores every move it could make this turn and takes the best. A ba
 | `js/monsters.js`, `js/monsters-more.js` | Creatures, written by `tools/fetch_srd.py` and `tools/fetch_more.py` |
 | `js/feats.js`, `js/reactions.js` | Feats and who they suit; reactions for creatures whose text the importer could not read |
 | `js/subclasses.js`, `js/extras.js` | Extra subclasses; starting buffs, items and summoned creatures |
+| `js/arms.js` | Choosing weapons, armour and shields |
 | `js/monsters-own.js`, `js/items.js`, `js/kits.js` | Original creatures; items and ready-made kits; the gear popup and Kits page |
 | `js/mapmaker.js`, `js/sandbox.js` | Random and large maps; the picker, and the starting-position board |
 | `js/importer.js`, `js/sheet-files.js`, `js/specials.js` | Reads sheets, PDFs and Foundry files; hand fixes for odd creatures |
