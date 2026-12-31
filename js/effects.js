@@ -88,11 +88,18 @@ const Effects = (() => {
   const SHOTS = [[/blunderbuss|shotgun/i, { m: "pellet", many: 6, flash: 1.5 }], [/musket|rifle/i, { m: "ball", flash: 1.25 }], [/pistol|pepperbox|revolver|\bgun\b/i, { m: "ball", flash: 0.85 }], [/cross-?bow/i, { m: "bolt" }], [/bow\b|arrow/i, { m: "arrow" }], [/blowgun|needle/i, { m: "needle" }], [/\bdarts?\b/i, { m: "dart" }], [/dagger|knife|knives/i, { m: "dagger", spin: 1 }], [/axe/i, { m: "axe", spin: 1 }], [/hammer|mace|club/i, { m: "hammer", spin: 1 }], [/javelin|spear|trident|pike|harpoon|lance/i, { m: "spear" }], [/\bsling|\bstones?\b/i, { m: "stone", spin: 1 }]];
   const missile = name => { const s = SHOTS.find(([r]) => r.test(name || "")); return s ? s[1] : null; };
   const laced = name => { const n = String(name || ""); return /flame ammunition/i.test(n) ? "fire" : /frost ammunition/i.test(n) ? "cold" : /storm ammunition/i.test(n) ? "lightning" : /blessed ammunition/i.test(n) ? "radiant" : /tangling/i.test(n) ? "web" : /\+\d ammunition/i.test(n) ? "force" : /poison|venom|numbing|stillblood/i.test(n) ? "poison" : ""; };
-  const missileData = (m, turn) => { const g = turn / TURNS * 6.2832, c = Math.cos(g), s = Math.sin(g); return field(FN, FN, "steel", (x, y) => { const X = x - 15.5, Y = y - 15.5; return MISSILE[m](X * c + Y * s, -X * s + Y * c); }); };
+  /* Wooden shafts and steel heads, or hot lead, with a dark edge so they show on pale ground too. */
+  const TINT = { wood: ["#5a3a1e", "#8a5a2c", "#b98a4e", "#cdd6e2", "#ffffff"], lead: PAL.fire }, EDGE = [24, 26, 38];
+  const missileData = (m, turn) => {
+    const g = turn / TURNS * 6.2832, c = Math.cos(g), s = Math.sin(g), d = new Uint8ClampedArray(FN * FN * 4), tint = TINT[m === "ball" || m === "pellet" ? "lead" : "wood"].map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)));
+    const at = (x, y) => { const X = x - 15, Y = y - 15, v = MISSILE[m](X * c + Y * s, -X * s + Y * c); return v > 0 ? Math.min(4, Math.floor(v * 5)) : -1; }, put = (x, y, q) => { const i = (y * FN + x) * 4; d[i] = q[0]; d[i + 1] = q[1]; d[i + 2] = q[2]; d[i + 3] = 255; };
+    for (let y = 0; y < FN; y++) for (let x = 0; x < FN; x++) { const v = at(x, y); if (v >= 0) put(x, y, tint[v]); else if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => at(x + a, y + b) >= 0)) put(x, y, EDGE); }
+    return d;
+  };
   const flying = (m, turn) => once(`m${m}${turn}`, () => canvas(FN, FN, missileData(m, turn)));
   function toss(cx, f, S) {
-    if (f.t < 0) return; crisp(cx); const q = Math.min(1, f.t / f.d), x = f.a[0] + (f.b[0] - f.a[0]) * q, arc = f.spin ? Math.sin(q * Math.PI) * Math.min(S * 0.9, Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]) * 0.14) : 0, y = f.a[1] + (f.b[1] - f.a[1]) * q - arc, s = FN * 1.3;
-    if (f.lace) { cx.fillStyle = PAL[f.lace][3]; for (let i = 1; i < 7; i++) { const k = q - i * 0.035; if (k <= 0) break; const p = Math.max(2, 6 - i * 0.7); cx.fillRect(Math.round(f.a[0] + (f.b[0] - f.a[0]) * k + (rnd(i * 7 + Math.floor(f.t / 40)) - 0.5) * 7), Math.round(f.a[1] + (f.b[1] - f.a[1]) * k - arc + (rnd(i * 11 + Math.floor(f.t / 40)) - 0.5) * 7), p, p); } }
+    if (f.t < 0) return; crisp(cx); const q = Math.min(1, f.t / f.d), x = f.a[0] + (f.b[0] - f.a[0]) * q, arc = f.spin ? Math.sin(q * Math.PI) * Math.min(S * 0.9, Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]) * 0.14) : 0, y = f.a[1] + (f.b[1] - f.a[1]) * q - arc, s = Math.max(FN * 1.3, S * 1.7);
+    if (f.lace) { cx.fillStyle = PAL[f.lace][2]; for (let i = 1; i < 9; i++) { const k = q - i * 0.035; if (k <= 0) break; const p = Math.max(3, S * 0.2 - i * 0.7); cx.fillRect(Math.round(f.a[0] + (f.b[0] - f.a[0]) * k + (rnd(i * 7 + Math.floor(f.t / 40)) - 0.5) * 7), Math.round(f.a[1] + (f.b[1] - f.a[1]) * k - arc + (rnd(i * 11 + Math.floor(f.t / 40)) - 0.5) * 7), p, p); } }
     cx.drawImage(flying(f.m, (turnOf(f.a, f.b) + (f.spin ? Math.floor(f.t / 35) * 2 : 0)) % TURNS), x - s / 2, y - s / 2, s, s);
   }
   /* A gun going off: a star of fire at the muzzle, then smoke that spreads and thins. */

@@ -125,7 +125,7 @@ function Replay(root, fight, map, sheets, live) {
     const text = (i, s, c, big, lag) => fx.push({ k: "text", b: mid(i), s, c, t: -(lag || 0), d: big ? 850 : 600, big });
     if ((e.k === "hit" || e.k === "miss") && here(e.u) && here(e.tg)) {
       const ty = Effects.kind(e.ty || "", e.a), far = e.rg || dist(e.u, e.tg) > 1.6;
-      if (far) { const d = Math.min(420, 160 + 9 * Math.hypot(mid(e.u)[0] - mid(e.tg)[0], mid(e.u)[1] - mid(e.tg)[1]) / 10); if (/magic missile/i.test(e.a || "")) for (const k of [-1, 0, 1]) add("shot", ty, { a: [mid(e.u)[0], mid(e.u)[1] + k * S * 0.9], b: mid(e.tg), d, t: -60 * (k + 1) }); else if (ty === "steel" && Effects.missile(e.a)) wait = Math.max(wait, launch(e, mid(e.u), mid(e.tg), d, pop)); else add("shot", ty, { a: mid(e.u), b: mid(e.tg), d, beam: rays }); wait = Math.max(wait, d + 60); if (e.k === "hit") pop(e.tg, ty, d - 20, 420); }
+      if (far) { const d = Math.min(420, 160 + 9 * Math.hypot(mid(e.u)[0] - mid(e.tg)[0], mid(e.u)[1] - mid(e.tg)[1]) / 10); if (/magic missile/i.test(e.a || "")) for (const k of [-1, 0, 1]) add("shot", ty, { a: [mid(e.u)[0], mid(e.u)[1] + k * S * 0.9], b: mid(e.tg), d, t: -60 * (k + 1) }); else if ((ty === "steel" || Effects.laced(e.a)) && Effects.missile(e.a)) wait = Math.max(wait, launch(e, mid(e.u), mid(e.tg), d, pop)); else add("shot", ty, { a: mid(e.u), b: mid(e.tg), d, beam: rays }); wait = Math.max(wait, d + 60); if (e.k === "hit") pop(e.tg, ty, d - 20, 420); }
       else { add("slash", ty, { a: mid(e.u), b: mid(e.tg), r: units[e.tg].n, d: 260 }); if (e.k === "hit" && ty !== "steel") pop(e.tg, ty, 120, 420); if (e.k === "hit" && Effects.laced(e.a)) pop(e.tg, Effects.laced(e.a), 140, 480); }
       if (e.k === "miss") text(e.tg, "miss", Board.css("--ink2"), 0, 120);
     }

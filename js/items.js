@@ -187,7 +187,7 @@ const Items = (() => {
 
   /* --- raising the enchantment on one weapon, a step at a time. These come after other items, and poison and ammunition after these, whatever order they were bought in. --- */
   const STEP = { upgrade: 1, magic: true, kind: "Weapon upgrades", last: 1 };
-  const temper = (which, none) => (s, it, n) => { const l = singles(s).filter(a => which(a, s)); if (!l.length) return none; const top = Math.max(...l.map(a => a.plus || 0)); if (top >= 3) return "already +3"; for (const a of l) enchant(a, Math.min(3, (a.plus || 0) + n)); };
+  const temper = (which, none) => Object.assign((s, it, n) => { const l = singles(s).filter(a => which(a, s)); if (!l.length) return none; const top = Math.max(...l.map(a => a.plus || 0)); if (top >= 3) return "already +3"; for (const a of l) enchant(a, Math.min(3, (a.plus || 0) + n)); }, { at: s => Math.max(-1, ...singles(s).filter(a => which(a, s)).map(a => a.plus || 0)) });   // at: the bonus now, or -1 without such a weapon
   const best = s => arm(s, "blade").concat(arm(s, "bow")).sort((a, b) => Engine.dice(b.dmg[0][0]).avg - Engine.dice(a.dmg[0][0]).avg)[0];
   add("temper-main", "Upgrade: Main Weapon", "gear", "Uncommon", "+1 to hit and damage with the main weapon for every step, up to +3 in all", temper((a, s) => s.kind === "pc" ? ["w", "fist"].includes(a.id) || (a.id === "javelin" && a.thrown && a.name.startsWith((s.abilities.find(x => x.id === "w") || {}).name + " (")) : a === best(s), "no weapon to upgrade"), STEP);
   add("temper-off", "Upgrade: Off-hand Weapon", "gear", "Uncommon", "+1 to hit and damage with the weapon in the other hand for every step, up to +3 in all", temper(a => a.id === "off-hand", "nothing in the other hand"), STEP);
