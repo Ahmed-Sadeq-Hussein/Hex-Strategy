@@ -89,12 +89,12 @@ const Compare = (() => {
     return (at || "") + " is in another order";
   }
   function check(rust, n, seeds, from, deep) {
-    const P = pool(), Q = maps(), bad = [], met = new Set(), heroes = new Set(), rare = {}; let fights = 0, events = 0, full = 0;
+    const P = pool(), Q = maps(), bad = [], met = new Set(), heroes = new Set(), rare = {}; let fights = 0, events = 0, full = 0; const blame = {};
     for (let k = from || 0, end = k + n; k < end; k++) {
       const q = matchup(k, P, Q), r = deep ? thinking(q, k) : q, p = ready(r), e = RustBridge.encode(p);
       if (!e.data) { bad.push(label(r) + ": refused, " + e.why); continue; }
       if (!rust.load(e.data)) { bad.push(label(r) + ": Rust could not read it"); continue; }
-      let all = null;
+      let all = null; const worse = bad.length;
       for (let s = 1; s <= seeds; s++) {
         const f = js(p, s), g = rust.trace(s);
         if (!f || !g) { full++; if (!f !== !g) bad.push(label(r) + " seed " + s + ": only one engine found room"); continue; }
@@ -107,11 +107,13 @@ const Compare = (() => {
         // Which event was it?
         let at = 0, no = 0; const stop = i < 0 ? a.length : i;
         while (at < a.length) { let q = at + 6 + a[at + 5]; q += 1 + a[q] * 7; if (q > stop) break; at = q; no++; }
-        const ev = f.log.events[no] || {};
-        bad.push(label(r) + " seed " + s + ": event " + no + " of " + f.log.events.length + ", " + ev.k + " '" + ev.txt + "' js[" + a.slice(at, at + 18) + "] rust[" + g.trace.slice(at, at + 18) + "]");
+        const all = f.log.events, ev = all.filter(e => !e.soft)[no] || {}, was = all.indexOf(ev), before = all.slice(Math.max(0, was - 6), Math.max(0, was)).map(e => e.txt).join(" | ");
+        bad.push(label(r) + " seed " + s + ": event " + no + " of " + f.log.events.length + ", " + ev.k + " '" + ev.txt + "' js[" + a.slice(at, at + 18) + "] rust[" + g.trace.slice(at, at + 18) + "] after: " + before);
       }
+      for (const x of new Set(r.sides.flat().flatMap(m => m.id.split(":").length > 5 ? m.id.split(":").pop().split("&") : []))) { const b = blame[x] = blame[x] || [0, 0]; b[1]++; if (bad.length > worse) b[0]++; }
     }
-    return { fights, events, creatures: met.size, heroes: heroes.size, of: P.length, full, rare, bad };
+    for (const f in blame) if (blame[f][0]) blame[f] = blame[f][0] + "/" + blame[f][1]; else delete blame[f];   // which feats were around when something differed
+    return { blame, fights, events, creatures: met.size, heroes: heroes.size, of: P.length, full, rare, bad };
   }
   /* Milliseconds a fight in each engine, neither recording anything. Alternates, and keeps the middle of several goes. */
   function speed(rust, goes) {

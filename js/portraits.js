@@ -172,6 +172,7 @@ const Portraits = (() => {
   /* Characters: the face comes from the race, the outfit from the class. */
   const FACE = {
     drow: { skin: "#7a6f96", ears: "point", hair: "#e6e4f0", hairs: "long", back: "long" }, "deep gnome": { skin: "#8f8c94", hair: "#d8d4cc", hairs: "wild", nose: "big", ears: "point", er: 6 },
+    "wood elf": { skin: "#c98f62", ears: "point", hair: "#6a3f22", hairs: "long", back: "long", eyec: "#4f9a4a" },
     human: { skin: "#e8b48c", hair: "#6b4226", hairs: "short" }, elf: { skin: "#f0cda8", ears: "point", hair: "#e8c868", hairs: "long", back: "long" }, "half-elf": { skin: "#e6b690", ears: "point", hair: "#a8602f", hairs: "side" }, dwarf: { skin: "#dea078", hair: "#c0602a", hairs: "short", beard: "long", nose: "big", w: 30 },
     halfling: { skin: "#eebd94", hair: "#8a4f28", hairs: "wild", mouth: "smile", er: 6 }, gnome: { skin: "#e8b08a", hair: "#f0f0f4", hairs: "wild", nose: "big", ears: "point", beard: "goatee", er: 6 }, goliath: { skin: "#a8b0b8", hairs: null, jaw: 22, w: 30, mouth: "frown", nose: "big", mark: l("M80 28 L84 42 L78 50 M44 66 L50 76", "#5f7086", 3) }, orc: { skin: "#7c9a7a", ears: "point", hair: "#23262c", hairs: "topknot", mouth: "tusks", jaw: 21, w: 29 }, "half-orc": { skin: "#8aa57a", ears: "point", hair: "#23262c", hairs: "topknot", mouth: "tusks", jaw: 21, w: 29 }, tiefling: { skin: "#c9545a", ears: "point", hair: "#2a2038", hairs: "slick", eyes: "slit", eyec: "#ffd23f", behind: m(p("M44 36 C22 34 12 18 18 2 C28 16 42 16 56 28Z", "#4a3038")) }
   };
@@ -182,7 +183,7 @@ const Portraits = (() => {
   function pc(race, cls) {
     const r = String(race || "human").toLowerCase(), d = DRESS[cls] || { cloth: "#7a6a5a" };
     if (/dragonborn/.test(r)) return snout({ c: "#c2613a", belly: "#f0b888", cloth: d.cloth, hat: d.hat, hatc: d.hatc, front: d.front && !/M36 66/.test(d.front) ? d.front : "", eyec: d.eyec, eyes: d.eyes === "glow" ? "glow" : "slit" });
-    const k = Object.keys(FACE).sort((a, b) => b.length - a.length).find(k => r.includes(k)) || "human", f = Object.assign({}, FACE[k], d);
+    const k = Object.keys(FACE).sort((a, b) => b.length - a.length).find(k => r.replace(/[^a-z]/g, "").includes(k.replace(" ", "").replace("-", ""))) || "human", f = Object.assign({}, FACE[k], d);
     if (/hood|cowl/.test(d.hat || "")) { f.hairs = null; f.back = null; if (FACE[k].behind) f.behind = ""; } if (d.hat && FACE[k].hairs !== "long") f.hairs = d.hat === "circlet" || d.hat === "leaves" ? FACE[k].hairs : null;
     return man(f);
   }

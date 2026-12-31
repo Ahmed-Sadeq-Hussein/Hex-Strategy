@@ -47,7 +47,7 @@ if what == "fixtures":
 elif what in ("check", "ahead"):
     n, seeds = int(rest[0]) if rest else 300, int(rest[1]) if len(rest) > 1 else 3
     t = run(f"""const r = Compare.check(rust, {n}, {seeds}, {int(rest[2]) if len(rest) > 2 else 0}, {int(what == "ahead")});
-say((r.bad.length ? "DIFFERENT " : "SAME ") + r.fights + " fights, " + r.events + " events, " + r.creatures + " of " + r.of + " creatures, " + r.heroes + " different characters, " + r.full + " without room, " + r.bad.length + " differences; seen: " + Object.entries(r.rare).map(e => e[0] + " " + e[1]).join(", ")); r.bad.slice(0, 12).forEach(say)""")
+say((r.bad.length ? "DIFFERENT " : "SAME ") + r.fights + " fights, " + r.events + " events, " + r.creatures + " of " + r.of + " creatures, " + r.heroes + " different characters, " + r.full + " without room, " + r.bad.length + " differences; seen: " + Object.entries(r.rare).map(e => e[0] + " " + e[1]).join(", ")); if (r.bad.length) say("feats in differing fights: " + Object.entries(r.blame).sort((a, b) => eval(b[1]) - eval(a[1])).slice(0, 45).map(e => e.join(" ")).join(", ")); r.bad.filter(t => !t.includes(": statistics")).slice(0, 4).forEach(t => say(t.slice(t.indexOf(" seed "))))""")
     print(t)
     sys.exit(0 if t.startswith("SAME") else 1)
 elif what == "speed":

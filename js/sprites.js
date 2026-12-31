@@ -33,6 +33,7 @@ const Sprites = (() => {
   /* ---------- characters ---------- */
   const RACE = {
     drow: { skin: "#7a6f96", hair: "#e6e4f0", cut: "long", ears: 7, w: -1, eye: "#e58aa0" }, "deep gnome": { skin: "#8f8c94", hair: "#d8d4cc", cut: "wild", d: 11, w: -0.5, ears: 5, nose: 1 },
+    "wood elf": { skin: "#c98f62", hair: "#6a3f22", cut: "long", ears: 7, w: -1 },
     human: { skin: "#e8b48c", hair: "#6e3a1c", cut: "short" }, elf: { skin: "#f0cda8", hair: "#e8c868", cut: "long", ears: 7, w: -1 }, "half-elf": { skin: "#e6b690", hair: "#a8602f", cut: "long", ears: 5 }, dwarf: { skin: "#dea078", hair: "#c0602a", cut: "short", beard: 2, d: 7, w: 2.5 },
     halfling: { skin: "#eebd94", hair: "#8a4f28", cut: "wild", d: 11, w: -0.5 }, gnome: { skin: "#e8b08a", hair: "#e8eaf2", cut: "wild", d: 11, w: -0.5, ears: 5, beard: 1, nose: 1 }, goliath: { skin: "#a3adb8", w: 3, d: -2, marks: "#5f7086" }, orc: { skin: "#6f9a68", hair: "#23262c", cut: "knot", ears: 5, tusks: 1, w: 2.5 }, "half-orc": { skin: "#8aa57a", hair: "#23262c", cut: "knot", ears: 4, tusks: 1, w: 2 },
     tiefling: { skin: "#c9545a", hair: "#2a2038", cut: "long", ears: 5, horns: 1, tail: 1, eye: "#ffd23f" }, dragonborn: { skin: "#3f86b8", snout: 1, tail: 1, w: 2, eye: "#ffd23f" }
@@ -282,8 +283,8 @@ const Sprites = (() => {
   /* look: "what it holds/what is in the other hand/special outfit", when that is not what the class usually has. */
   const OUTFIT = { gunslinger: { cloth: "#6a5240", legs: "#3a3644", trim: GOLD, hat: "brim", cape: "#7a2f34", mask: "#a8323a" } };
   const dressed = (cls, look) => { if (!look) return WEAR[cls]; const [hold, off, special] = look.split("/"), { off: _, ...base } = OUTFIT[special] || WEAR[cls]; return { ...base, hold: hold === "none" ? "" : hold, ...(off ? { off: WEAR[cls].off === "kite" ? "kite" : "shield" } : {}) }; };
-  const pc = (race, cls, look) => { const r = String(race || "human").toLowerCase(), k = Object.keys(RACE).sort((a, b) => b.length - a.length).find(q => r.includes(q)) || "human"; return WEAR[cls] ? (w => f => hero(f, RACE[k], w))(dressed(cls, look)) : null; };
-  const head = name => HEAD.find(([r]) => r.test(bare(name)))[1], pcHead = race => { const d = (RACE[Object.keys(RACE).sort((a, b) => b.length - a.length).find(q => String(race || "").toLowerCase().includes(q))] || {}).d || 0; return [13, Math.max(0, d), 38]; };
+  const pc = (race, cls, look) => { const r = String(race || "human").toLowerCase(), k = Object.keys(RACE).sort((a, b) => b.length - a.length).find(q => r.replace(/[^a-z]/g, "").includes(q.replace(" ", "").replace("-", ""))) || "human"; return WEAR[cls] ? (w => f => hero(f, RACE[k], w))(dressed(cls, look)) : null; };
+  const head = name => HEAD.find(([r]) => r.test(bare(name)))[1], pcHead = race => { const d = (RACE[Object.keys(RACE).sort((a, b) => b.length - a.length).find(q => String(race || "").toLowerCase().replace(/[^a-z]/g, "").includes(q.replace(" ", "").replace("-", "")))] || {}).d || 0; return [13, Math.max(0, d), 38]; };
   /* sprites-more.js adds to the lists through this. A box is the square around the head, as in HEAD. */
   const add = (rule, draw, box) => { const r = new RegExp(rule, "i"); LIST.push([r, draw]); HEAD.unshift([r, box || [13, 0, 38]]); };
   const kit = { beast, bat, snake, jelly, flame, owlbear, cube, goblin, zombie, mimic, pad, ramp, set, hex, up, sway, hero, brute, skeleton, dragon, spider, ghost, OUT, MOUTH, WHITE, GREEN, HIDE, STEEL, GOLD, SAND, BONE, DARK, WOOD, PINK, BLUE, FIRE };
