@@ -240,7 +240,7 @@ function EngineFactory() {
     const policy = setup.policy || ["all", "all"], ablate = setup.ablate || [{}, {}];
     const plans = [0, 1].map(t => { const p = (setup.plan || [])[t] || "clever", o = typeof p === "string" ? PLANS[p] || PLANS.clever : p; return o.focus == null ? null : o; });
     const maxRounds = setup.maxRounds == null ? 25 : setup.maxRounds, rules = setup.rules || {};
-    const goal = setup.goal || null, play = opt.play || null, script = play ? play.script : null; let done = null, si = 0, thought = null, quiet = 0;
+    const goal = setup.goal || null, play = opt.play || null, script = play ? play.script : null; let done = null, si = 0, thought = null; const quiet = [0, 0], byHand = t => !!play && (play.team === 2 || play.team === t);   // team 2: two people, one on each side
     let round = 0, tick = 0, cur = null, sid = 0, acting = null;
 
     /* --- replay recording --- */
@@ -931,11 +931,12 @@ function EngineFactory() {
     /* opts is [{ id, name, note }]; pick is what the computer would do, or null to let it pass. */
     function decide(v, say, opts, pick) {
       if (!opts.length) return null;
-      if (!play || v.team !== play.team || trial || quiet || v.summoner) return pick;
+      if (!byHand(v.team) || trial || quiet[v.team] || v.summoner) return pick;
       const c = script[si];
-      if (!c) throw { ask: { u: v.i, round, react: { say, opts: opts.map(o => [o.id, o.name, o.note || ""]) }, list: [], reach: [], cover: () => [], legal: () => false } };
+      if (!c) throw { ask: { u: v.i, t: v.team, round, react: { say, opts: opts.map(o => [o.id, o.name, o.note || ""]) }, list: [], reach: [], cover: () => [], legal: () => false } };
       si++;
-      if (c[1] === "ai") { quiet = 1; return pick; }
+      if (c[1] === "ai") { quiet[v.team] = 1; return pick; }
+      if (c[1] === "auto") return pick;                                       // just this once, for someone who ran out of time
       return opts.find(o => o.id === c[1]) || null;
     }
     const reactors = (team, when, not) => units.filter(v => v.team === team && v !== not && v.sh.rx[when] && canReact(v));
@@ -2284,7 +2285,7 @@ function EngineFactory() {
       if (goal && u.sh.role === "vip") { u.safe = true; flee(u, 1); if (on(u)) addStatus(u, u, { name: "Dodging", mods: { disAgainst: 1, saveAdv: ["dex"] }, rounds: 1 }); return; }
       const T = { act: 1 + (u.sh.traits.extraAct || 0), quick: modAny(u, "hasteAct") ? 1 : 0, surge: u.sh.traits.surge && !ablate[u.team].noDaily ? u.sh.traits.surge : 0, dashed: false };
       u.slip = !!u.sh.traits.nimble;                                          // Disengage or Hide as a bonus action
-      if (play && u.team === play.team && !trial && !u.summoner) return human(u, T);
+      if (byHand(u.team) && !trial && !u.summoner) return human(u, T);
       if (goal && goal.k === "escape" && u.team === 0 && !u.summoner && bolt(u, T)) return;
       if (u.sh.traits.reckless && !u.sh.ranged) addStatus(u, u, { name: "Reckless", mods: { advAtk: "melee", advAgainst: 1 }, rounds: 1 });
       carryOn(u, T);
@@ -2404,7 +2405,7 @@ function EngineFactory() {
         if (k === "dash") { if (act) { act--; u.rushed = tick; } else if (u.bon && u.sh.traits.cunning) u.bon = 0; else if (u.bon && kiDash(u)) { u.bon = 0; u.pools.ki--; } else continue; u.move += speedOf(u); ev("dash", u, u.name + " dashes."); continue; }
         if (k === "disengage") { if (u.bon && u.sh.traits.nimble) u.bon = 0; else if (act) act--; else continue; u.safe = true; ev("buff", u, u.name + " disengages.", { ts: [u.i] }); continue; }
         if (k === "dodge") { if (!act) continue; act--; dodge(u); continue; }
-        if (k === "quiet") { quiet = c[1]; continue; }
+        if (k === "quiet") { quiet[u.team] = c[1]; continue; }
         if (k === "ready") { const a = u.sh.by[c[1]]; if (!act || !a || !canReady(a)) continue; act--; u.readied = a; ev("buff", u, u.name + " readies " + a.name + ".", { ts: [u.i] }); continue; }
         if (k === "aim") { if (canSteady(u, act || quick)) steady(u); continue; }
         if (k === "hide") { const B = u.B; u.B = PLANS.clever; hide(u); u.B = B; continue; }
@@ -2458,9 +2459,9 @@ function EngineFactory() {
     function menu(u, act, quick, surge) {
       const T = u.sh.traits, list = u.sh.abilities.filter(a => allowed(u, a, act, quick) && !(a.covered && a.cost === "action" && !quick)).map(a => { const q = aims(u, a); return { id: a.id, name: a.name, cost: a.cost, slot: a.slot || 0, slots: a.slot ? [1, 2, 3, 4, 5, 6, 7, 8, 9].filter(l => l >= a.slot && u.pools["slot" + l] > 0 && (l === pickSlot(u, a) || a.grows)) : [], left: a.use ? (a.use.res ? u.pools[a.use.res] : a.use.per ? a.use.per - (u.used[a.use.group || a.id] || 0) : 1) : null, aim: q, area: a.area || null, conc: !!a.conc }; }).filter(a => !(a.aim.ids && !a.aim.ids.length) && !(a.aim.cells && !a.aim.cells.length) && !(a.aim.forms && !a.aim.forms.length));
       const stuck = !!flag(u, "noMove"), x = act ? escapeOption(u, null) : null;
-      return { u: u.i, round, act, bonus: u.bon, quick, move: stuck ? 0 : u.move * 5, safe: !!u.safe, reach: stuck ? [] : [...reach].map(p => [p, costOf[p] * 5, !u.safe && riskOf[p] > 0.01 ? 1 : 0]), list, form: !!u.base, conc: u.conc ? u.conc.name : "",
+      return { u: u.i, t: u.team, round, act, bonus: u.bon, quick, move: stuck ? 0 : u.move * 5, safe: !!u.safe, reach: stuck ? [] : [...reach].map(p => [p, costOf[p] * 5, !u.safe && riskOf[p] > 0.01 ? 1 : 0]), list, form: !!u.base, conc: u.conc ? u.conc.name : "",
         can: { dash: !!(act || (u.bon && (T.cunning || kiDash(u)))), disengage: !u.safe && !!(act || (u.bon && T.nimble)), dodge: !!act, hide: !!(u.bon && T.nimble && !hasCond(u, "invisible") && !u.st.some(s => s.key === "Hidden") && foes(u).every(e => sees(e, u) === 1)), aim: canSteady(u, act || quick), free: x ? x.s.name : "", surge: !!(surge && (u.used.surge || 0) < surge) },
-        quiet, ready: act ? u.sh.abilities.filter(canReady).map(a => [a.id, a.name]) : [], slots: Object.fromEntries(Object.entries(u.pools).filter(([k, v]) => v > 0)), cover: (id, c, rot) => { const a = u.sh.by[id]; if (!a || !a.area) return []; return pack(shapeAt(u, a, c, rot)); }, legal: (id, at) => { const a = u.sh.by[id], q = aims(u, a), c = Array.isArray(at) ? at[0] : at; return q.k !== "point" || (G[c] !== 1 && dist(c % W, (c / W) | 0, 1, u.x, u.y, u.n) <= a.range && seeFrom(u.x, u.y, u.n, { x: c % W, y: (c / W) | 0, n: 1 }, u) !== 1 && !(a.zone && a.zone.solid && !clearOf(shapeAt(u, a, c, at[1])))); } };
+        quiet: quiet[u.team], ready: act ? u.sh.abilities.filter(canReady).map(a => [a.id, a.name]) : [], slots: Object.fromEntries(Object.entries(u.pools).filter(([k, v]) => v > 0)), cover: (id, c, rot) => { const a = u.sh.by[id]; if (!a || !a.area) return []; return pack(shapeAt(u, a, c, rot)); }, legal: (id, at) => { const a = u.sh.by[id], q = aims(u, a), c = Array.isArray(at) ? at[0] : at; return q.k !== "point" || (G[c] !== 1 && dist(c % W, (c / W) | 0, 1, u.x, u.y, u.n) <= a.range && seeFrom(u.x, u.y, u.n, { x: c % W, y: (c / W) | 0, n: 1 }, u) !== 1 && !(a.zone && a.zone.solid && !clearOf(shapeAt(u, a, c, at[1])))); } };
     }
     /* ---- thinking ahead ----
        Plays the most promising moves out on a private copy of the fight, a few times each,

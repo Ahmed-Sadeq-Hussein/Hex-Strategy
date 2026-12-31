@@ -95,6 +95,18 @@ Imported files are treated as untrusted data:
 
 The built-in classes, feats and items are still written as JavaScript functions. Moving them to the data format would touch most of the rules for no gain to players, so only new content uses it.
 
+## 8. Two browsers, one fight
+
+Online 1v1 has no server, so nobody can say who is right. Three things make that work.
+
+- **Only decisions are sent.** The same seed and the same decisions give the same fight, so a move is a few words, and both browsers work out the rest.
+- **Teams are sealed first.** Each browser sends a SHA-256 of its team and a random number, and only then the team itself. The dice are seeded from both random numbers, so neither player can choose them. Each browser also checks what the other's team costs.
+- **Every message is numbered and repeated until it is confirmed.** The numbers are saved with the match, so they carry on over a new connection or a reopened page. With each decision goes a fingerprint of the fight so far. If they differ, the list of decisions is sent whole and the fight is worked out again.
+
+`js/link.js` knows nothing about fights and `js/match.js` knows nothing about networks. The tests join two matches with a line that loses, repeats and reorders a third of all messages. `tests/two.html` opens the app twice to try the real connection.
+
+It is not proof against cheating: a player who changes the app can see the dice before deciding. A ranked ladder would need a server.
+
 ## Tests
 
 `python -X utf8 tests/run.py` runs the parts in headless Edge, three at a time. They check dice odds against the exact probabilities, creature numbers, class features, every map, house rules, goals, doors, days, imports, reactions, feats and random hand-played games.

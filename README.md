@@ -16,6 +16,7 @@ Set up a fight for a fifth edition game, play it hundreds of times on a real gri
 - **Pixel art:** a switch in the header swaps portraits for full-body pixel sprites, which move while a fight plays. They cover the 12 classes in every race and all 1,151 creatures. Creatures of one kind share a sprite, and families share a body: horses, birds, dragons and so on.
 - **Pixel spell effects:** with pixel art on, spells, shots and blows are animated by what they are: fireballs burst outwards, lightning jumps, clouds drift and fire walls burn. Lasting areas move too. Walls of stone, force, fire, thorns and ice stand up from the ground, webs, charms and stone cling to whoever they catch, and 33 emblems mark other spells. If your device asks for less motion, they are left out.
 - **Challenge:** a small game. You get credits and a random enemy, buy creatures, characters, buffs, feats and gear, then fight it yourself or let the computer play your side. Prices were learned from tens of thousands of simulated battles. Every challenge has a link.
+- **Online 1v1:** two people play each other directly, browser to browser, with no server. Agree on points, buy teams in secret, then watch the computer play both or each play your own team. Lag and dropouts pause the match instead of ending it, and new codes pick it up where it stopped.
 - **Best parties:** for each of the 53 ready-made fights, a search over 103 of the 104 subclasses looked for the strongest party of four different classes. The Fight page loads it, shows how it compares with the ready-made one, and tells you if you beat it.
 - **Fight summary:** after each replay or hand-played fight, a damage chart per character and creature, with healing, turns lost to crowd control, critical hits and kills.
 - **Campaign:** up to five characters from level 1 to the last boss. Fights pay points for weapons, armour, gear, weapon upgrades and feats, and beating a fight above your level gives everybody a level. The **hard campaign** is twenty tougher fights in a row, each at exactly your level.
@@ -104,6 +105,8 @@ Each creature scores every move it could make this turn and takes the best. A ba
 | `js/importer.js`, `js/sheet-files.js`, `js/specials.js` | Reads sheets, PDFs and Foundry files; hand fixes for odd creatures |
 | `js/day.js`, `js/treasure.js`, `js/builder.js` | Adventuring days, loot, and the encounter builder |
 | `js/play.js`, `js/goals.js`, `js/compare.js`, `js/dm-sheet.js` | Playing by hand, fight goals, comparing setups, the DM sheet |
+| `js/basket.js` | The shop that Challenge and Online 1v1 share |
+| `js/link.js`, `js/match.js`, `js/duel.js` | Online 1v1: the connection, the rules of a match, and the page |
 | `js/sprites.js` | Pixel sprites: the painter, the creature bodies, and characters built from a race and a class |
 | `js/sprites-more.js` | More sprites: giants, undead, pirates, sea creatures, mimics and great beasts |
 | `js/effects.js` | Pixel effects: how each kind of spell, shot, blow and lasting area is painted |

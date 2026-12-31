@@ -4,7 +4,8 @@ const Play = (() => {
   const esc = Describe.esc, SLOT = l => "Level " + l;
   let G = null;
   function stop() { if (G && G.board) G.board.stop(); G = null; }
-  /* o: root, setup, sheets, team, seed, again() */
+  /* o: root, setup, sheets, team, seed, again()
+     duel: { fight(), send(decision), waiting(ask), asked(ask or null) } hands the decisions to a match between two people. jump skips to the present. */
   function start(o) {
     stop();
     const setup = Object.assign({}, o.setup, { plan: (o.setup.plan || ["clever", "clever"]).map(p => p === "ahead" ? "clever" : p) }), W = setup.map.rows[0].length;
@@ -12,21 +13,25 @@ const Play = (() => {
     const g = G, f = run(g);
     o.root.innerHTML = `<div class="playbox"></div>`;
     g.board = Replay(o.root.firstChild, f, setup.map, o.sheets, { cell: c => click(c), over: c => { if (G === g && c !== g.at) { g.at = c; if (g.ask) g.board.redraw(); } }, key: e => key(e), paint, ended: () => { if (G === g) menu(); } });
-    g.board.panel.innerHTML = `<p class="dim">The fight is starting. You choose as soon as your first turn comes.</p>`; g.board.play();
+    g.board.panel.innerHTML = `<p class="dim">The fight is starting. You choose as soon as your first turn comes.</p>`; if (o.jump) { g.board.go(g.board.length - 1); menu(); } else g.board.play();
   }
-  function run(g) { g.f = Engine.fight(g.P, g.o.seed, { log: 1, why: 1, play: { team: g.o.team, script: g.script } }); g.next = g.f.ask; g.ask = null; return g.f; }
-  function send(...c) { const g = G; g.script = g.script.concat([c]); g.pick = null; g.board.panel.innerHTML = `<p class="dim">...</p>`; const f = run(g); g.board.extend(f); }
+  function run(g) { g.f = g.o.duel ? g.o.duel.fight() : Engine.fight(g.P, g.o.seed, { log: 1, why: 1, play: { team: g.o.team, script: g.script } }); g.next = g.f.ask; g.ask = null; return g.f; }
+  function send(...c) { const g = G; if (g.o.duel) { g.pick = null; g.o.duel.send(c); return; } g.script = g.script.concat([c]); g.pick = null; g.board.panel.innerHTML = `<p class="dim">...</p>`; const f = run(g); g.board.extend(f); }
+  /* The match has moved on, here or on the other side. */
+  function sync(jump) { const g = G; if (!g || !g.o.duel) return; g.pick = null; g.board.panel.innerHTML = `<p class="dim">...</p>`; g.board.extend(run(g), jump); if (jump) menu(); }
+  const back = () => G.o.duel ? "" : `<button class="btn" data-g="undo" ${G.script.length ? "" : "disabled"}>Undo</button>`;
   function undo() { const g = G; if (!g.script.length) return; g.script = g.script.slice(0, -1); g.undo++; g.pick = null; g.board.extend(run(g), true); menu(); }
   const name = i => (G.board.units[i] || {}).name || "", cellsOf = i => { const s = G.board.state[i], n = G.board.units[i].n, out = []; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) out.push((s[1] + y) * G.W + s[0] + x); return out; };
   function menu() {
-    const g = G, p = g.board.panel; g.ask = g.next;
+    const g = G, p = g.board.panel, D = g.o.duel; g.ask = g.next; if (D) D.asked(g.ask);
+    if (D && g.ask && g.ask.t !== g.o.team) { p.innerHTML = D.waiting(g.ask, name(g.ask.u)); g.ask = null; p.onclick = null; g.board.redraw(); return; }
     if (!g.ask) {
-      const w = g.f.winner, mine = g.o.team; if (g.o.done && !g.told) { g.told = 1; g.o.done(g.f, g.undo); } p.innerHTML = `<div class="note"><b>${w === mine ? "You win." : w < 0 ? "Nobody wins." : "You lose."}</b> ${g.f.rounds} round${g.f.rounds === 1 ? "" : "s"}, ${g.script.length} decisions${g.undo ? `, ${g.undo} taken back` : ""}.</div>${g.o.once ? "" : `<div class="row"><button class="btn main" data-g="again">Play again with new dice</button><button class="btn" data-g="retry">Same dice, start over</button><button class="btn" data-g="undo">Take back the last decision</button></div>`}`; bind(p); g.board.redraw(); return;
+      const w = g.f.winner, mine = g.o.team; if (g.o.done && !g.told) { g.told = 1; g.o.done(g.f, g.undo); } p.innerHTML = `<div class="note"><b>${w === mine ? "You win." : w < 0 ? "Nobody wins." : "You lose."}</b> ${g.f.rounds} round${g.f.rounds === 1 ? "" : "s"}${D ? "" : `, ${g.script.length} decisions`}${g.undo ? `, ${g.undo} taken back` : ""}.</div>${g.o.once ? "" : `<div class="row"><button class="btn main" data-g="again">Play again with new dice</button><button class="btn" data-g="retry">Same dice, start over</button><button class="btn" data-g="undo">Take back the last decision</button></div>`}`; bind(p); g.board.redraw(); return;
     }
     if (g.ask.react) {
       const a = g.ask, r = a.react;
       p.innerHTML = `<div class="note stack react" style="gap:10px" role="group" aria-label="Reaction"><div class="row between"><h3>${esc(name(a.u))} can react</h3><span class="small dim">Round ${a.round}. One reaction a round.</span></div><p>${esc(r.say)}</p><div class="row">${r.opts.map(([id, n, note]) => `<button class="btn" data-g="react" data-v="${esc(id)}"><b>${esc(n)}</b>${note ? ` <span class="small dim">${esc(note)}</span>` : ""}</button>`).join("")}<button class="btn main" data-g="react" data-v="no">Let it pass</button></div></div>
-        <div class="row"><button class="btn" data-g="react" data-v="ai">Let the computer decide reactions from now on</button><button class="btn" data-g="undo" ${g.script.length ? "" : "disabled"}>Undo</button></div>`;
+        <div class="row"><button class="btn" data-g="react" data-v="ai">Let the computer decide reactions from now on</button>${back()}</div>`;
       bind(p); g.board.redraw(); return;
     }
     const a = g.ask, k = g.pick && a.list.find(x => x.id === g.pick), groups = [["action", a.act ? "Action" : "Extra attack"], ["bonus", "Bonus action"]];
@@ -34,7 +39,7 @@ const Play = (() => {
       ${k ? aimBox(k) : `${groups.map(([c, n]) => { const l = a.list.filter(x => x.cost === c); return l.length ? `<div class="row"><span class="small dim traylab">${n}</span>${l.map(x => `<button class="chip" data-g="pick" data-v="${esc(x.id)}">${esc(x.name)}${x.slot ? ` <span class="dim">lv ${x.slot}</span>` : x.left != null ? ` <span class="dim">x${x.left}</span>` : ""}</button>`).join("")}</div>` : ""; }).join("")}
         <div class="row"><span class="small dim traylab">Other</span>${[["dash", "Dash", a.can.dash], ["disengage", "Disengage", a.can.disengage], ["dodge", "Dodge", a.can.dodge], ["hide", "Hide", a.can.hide], ["aim", "Steady Aim", a.can.aim], ["free", "Break free of " + a.can.free, a.can.free], ["surge", "Action Surge", a.can.surge]].filter(x => x[2]).map(([c, n]) => `<button class="chip" data-g="do" data-v="${c}"${c === "aim" ? ` title="Bonus action: advantage on your next attack this turn, but you cannot move. Only before you have moved."` : ""}>${esc(n)}</button>`).join("")}${(a.ready || []).map(([id, n]) => `<button class="chip" data-g="ready" data-v="${esc(id)}" title="Use your action to wait, then strike the first enemy that comes within range">Ready ${esc(n)}</button>`).join("")}</div>
         <p class="small dim">${a.reach.length > 1 ? "Press a shaded square to move. Squares with a dot let an enemy strike at you on the way." : "No movement left."}</p>`}
-      <div class="row"><button class="btn main" data-g="do" data-v="end">End turn</button><button class="btn" data-g="do" data-v="auto">Let the computer finish this turn</button><button class="btn" data-g="undo" ${g.script.length ? "" : "disabled"}>Undo</button><label class="check small"><input type="checkbox" data-g="quiet" ${a.quiet ? "" : "checked"}>Ask me about reactions</label></div>`;
+      <div class="row"><button class="btn main" data-g="do" data-v="end">End turn</button><button class="btn" data-g="do" data-v="auto">Let the computer finish this turn</button>${back()}<label class="check small"><input type="checkbox" data-g="quiet" ${a.quiet ? "" : "checked"}>Ask me about reactions</label></div>`;
     bind(p); g.board.redraw();
   }
   function aimBox(k) {
@@ -77,5 +82,5 @@ const Play = (() => {
     else if (g.at >= 0 && (k.aim.k === "point" || k.aim.k === "dir")) { const ok = g.ask.legal(k.id, [g.at, g.rot]); if (ok) for (const c of g.ask.cover(k.id, g.at, g.rot)) sq(c, "#f0602c", 0.42); else sq(g.at, "#888", 0.5); }
     if (g.at >= 0) { x.strokeStyle = Board.css("--ink"); x.lineWidth = 2; x.strokeRect((g.at % W) * S + 1, ((g.at / W) | 0) * S + 1, S - 2, S - 2); }
   }
-  return { start, stop, get state() { return G; } };
+  return { start, stop, sync, get state() { return G; } };
 })();

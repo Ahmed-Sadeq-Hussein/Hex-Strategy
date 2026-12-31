@@ -8,7 +8,7 @@ HERE = Path(__file__).resolve().parent
 BROWSERS = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Google\Chrome\Application\chrome.exe", "google-chrome", "chromium"]
 FLAGS = ["--no-sandbox"] if os.environ.get("CI") else []          # test machines often forbid the browser's sandbox; only our own files are opened
 EXE = next(b for b in BROWSERS if os.path.exists(b) or not b.startswith("C:"))
-PARTS = sys.argv[1:] or ["start", "art", "engines", "tips", "challenge", "bestParties", "campaign", "water", "usage0", "usage1", "usage2", "minds", "featRules", "weaponFeats", "passiveFeats", "passiveItems", "reactions", "gear", "arms", "feats", "capstones", "build", "content", "files", "luck", "day", "balance", "attacks", "features", "bosses", "pages", "resources", "rules", "damage", "saves", "effects", "space", "creatures0", "creatures1", "creatures2", "creatures3", "characters", "classRules", "fixes", "newRules", "sheets", "sandbox", "areas", "items", "originals", "maps", "tactics", "ahead", "legendary", "doors", "shapes", "goals", "phases", "why", "play", "playMagic", "creatureTraits", "banish", "closeIn"]
+PARTS = sys.argv[1:] or ["start", "art", "engines", "tips", "challenge", "duel", "bestParties", "campaign", "water", "usage0", "usage1", "usage2", "minds", "featRules", "weaponFeats", "passiveFeats", "passiveItems", "reactions", "gear", "arms", "feats", "capstones", "build", "content", "files", "luck", "day", "balance", "attacks", "features", "bosses", "pages", "resources", "rules", "damage", "saves", "effects", "space", "creatures0", "creatures1", "creatures2", "creatures3", "characters", "classRules", "fixes", "newRules", "sheets", "sandbox", "areas", "items", "originals", "maps", "tactics", "ahead", "legendary", "doors", "shapes", "goals", "phases", "why", "play", "playMagic", "creatureTraits", "banish", "closeIn"]
 
 
 def start():
@@ -44,7 +44,7 @@ class Hold(BaseHTTPRequestHandler):
     """The browser prints a page as soon as it has loaded, even if a test is still reading a file.
     So the page asks for a picture at /hold, which only answers once the page has asked for /free.
     Each part has its own signal, as in /hold/files, so that one part cannot cut off another."""
-    free = {p: threading.Event() for p in ("files", "engines", "art")}
+    free = {p: threading.Event() for p in ("files", "engines", "art", "duel")}
 
     def do_GET(self):
         _, what, part = self.path.split("/")

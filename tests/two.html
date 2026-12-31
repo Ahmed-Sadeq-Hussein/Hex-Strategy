@@ -1,0 +1,18 @@
+<!doctype html><meta charset="utf-8"><title>Two players side by side</title><style>body{margin:0;display:flex}iframe{flex:1;height:100vh;border:0;min-width:0}</style>
+<!-- Opens the app twice to try Online 1v1 by hand. From the console: connect({ mode: "manual" }) joins the two. -->
+<iframe></iframe><iframe></iframe>
+<script>
+const F = [...document.querySelectorAll("iframe")], errs = [], wait = ms => new Promise(r => setTimeout(r, ms)), q = (i, s) => F[i].contentDocument.querySelector(s), D = i => F[i].contentWindow.eval("Duel");
+const till = async (f, ms = 15000) => { const t = Date.now(); while (Date.now() - t < ms) { try { if (f()) return Date.now() - t; } catch (e) { /* not yet */ } await wait(40); } return "TIMEOUT"; };
+const press = (i, k) => { const b = q(i, `[data-du=${k}]`); if (!b) throw new Error("no " + k + " for player " + (i + 1)); b.click(); };
+const fill = (i, k, v) => { const e = q(i, `[data-d=${k}]`); e.value = v; e.dispatchEvent(new Event("change", { bubbles: true })); };
+const watch = i => { F[i].contentWindow.addEventListener("error", e => errs.push(i + ": " + e.message)); F[i].contentWindow.addEventListener("unhandledrejection", e => errs.push(i + ": " + e.reason)); };
+/* One after the other, because a small test server may drop files when it is asked for everything at once. */
+const load = async (i, tries = 5) => { while (tries--) { await new Promise(r => { F[i].onload = r; F[i].src = `../index.html?player${i}-${tries}-${Date.now()}#duel`; }); try { if (D(i) && !q(i, ".note.err")) return watch(i); } catch (e) { /* a file is missing: again */ } } throw new Error("The app does not load."); };
+const clear = () => { for (const k of Object.keys(localStorage)) if (k.startsWith("duel:")) localStorage.removeItem(k); sessionStorage.removeItem("duel-now"); };
+const ready = (async () => { clear(); await load(0); await load(1); return "ready"; })();
+/* Swaps the codes, at the start or after a dropout. */
+async function swap() { const t = [await till(() => q(0, "[data-code]"))]; q(1, "[data-paste]").value = q(0, "[data-code]").value; press(1, "read"); return t; }
+async function back() { q(0, "[data-paste]").value = q(1, "[data-code]").value; press(0, "read"); return till(() => D(0).link.state === "on" && D(1).link.state === "on"); }
+async function connect(o) { await ready; for (const k in Object.assign({ name: "Ann" }, o)) fill(0, k, Object.assign({ name: "Ann" }, o)[k]); press(0, "host"); await swap(); await till(() => q(1, "[data-du=join]")); fill(1, "name", "Bo <b>"); press(1, "join"); await till(() => q(1, "[data-code]")); return back(); }
+</script>
