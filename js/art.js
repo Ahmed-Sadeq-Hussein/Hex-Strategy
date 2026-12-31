@@ -7,7 +7,7 @@ const Art = (() => {
   /* What decides the picture. Characters go by race and class, creatures by name, and unknown ones by type. */
   function kind(s) {
     const cls = s.level && Object.keys(Portraits.DRESS).find(c => low(s.cls).includes(c));
-    if (cls) return "pc:" + low(s.race) + ":" + cls;
+    if (cls) return "pc:" + low(s.race) + ":" + cls + (s.look ? ":" + s.look : "");
     if (find(s.name)) return "name:" + bare(s.name);
     return "type:" + (Object.keys(Portraits.TYPE).find(t => low(s.type).includes(t)) || "humanoid");
   }
@@ -27,7 +27,7 @@ const Art = (() => {
   let style = "portrait"; const sprites = new Map(), refs = [];
   function sprite(s) {
     const k = kind(s); if (sprites.has(k)) return sprites.get(k);
-    const [how, a, cls] = k.split(":"), draw = how === "pc" ? Sprites.pc(a, cls) : how === "name" ? Sprites.find(a) : null, n = Sprites.N; let out = null;
+    const [how, a, cls, look] = k.split(":"), draw = how === "pc" ? Sprites.pc(a, cls, look) : how === "name" ? Sprites.find(a) : null, n = Sprites.N; let out = null;
     if (draw) {
       const sheet = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }, frames = [0, 1, 2, 3].map(f => { const c = sheet(n, n); c.getContext("2d").putImageData(new ImageData(draw(f), n, n), 0, 0); return c; });
       const [x, y, w] = how === "pc" ? Sprites.pcHead(a) : Sprites.head(a), c = sheet(w * 2, w * 2), cx = c.getContext("2d"); cx.imageSmoothingEnabled = false; cx.drawImage(frames[0], x, y, w, w, 0, 0, w * 2, w * 2);
@@ -61,7 +61,7 @@ const Art = (() => {
     } finally { URL.revokeObjectURL(url); }
   }
 
-  const seen = new Map(), face = (s, whole) => { const who = { id: s.id, name: s.name, type: s.type, race: s.race, cls: s.cls, level: s.level }, k = JSON.stringify([who, !!whole]); if (!seen.has(k)) { seen.set(k, refs.length); refs.push([who, !!whole]); } return `<img data-art="${seen.get(k)}" class="${pixel(s) ? "px" : ""}" src="${src(s, whole)}" alt="">`; };
+  const seen = new Map(), face = (s, whole) => { const who = { id: s.id, name: s.name, type: s.type, race: s.race, cls: s.cls, level: s.level, look: s.look }, k = JSON.stringify([who, !!whole]); if (!seen.has(k)) { seen.set(k, refs.length); refs.push([who, !!whole]); } return `<img data-art="${seen.get(k)}" class="${pixel(s) ? "px" : ""}" src="${src(s, whole)}" alt="">`; };
   const token = (s, foe, more) => `<span class="tok ${foe ? "enemy" : ""} ${more || ""}" aria-hidden="true">${face(s, /large/.test(more || ""))}</span>`;
   const mini = s => `<span class="mini" aria-hidden="true">${face(s)}</span>`;
 

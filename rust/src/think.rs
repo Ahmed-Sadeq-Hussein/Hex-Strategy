@@ -379,6 +379,10 @@ impl<'a> Fight<'a> {
                 let p = part(i);
                 if d > self.range_of(u, p) { continue; }
                 x += self.exp_hit(u, t, p, d, cov);
+                if let Some(r) = p.rider.as_ref().filter(|r| r.has_dmg) {
+                    let f = self.fails(t, r.save);
+                    x += r.dmg.iter().fold(0.0, |a, &(q, ty)| a + q.avg() * self.factor(t, ty, true, true)) * self.hit_chance(u, t, p, d, cov) * if r.half { (1.0 + f) / 2.0 } else { f };
+                }
                 if let Some((r, e)) = p.rider.as_ref().and_then(|r| r.status.as_ref().map(|e| (r, e))) { st = st.max(self.v_status(u, t, e, self.hit_chance(u, t, p, d, cov) * self.fails(t, r.save), false)); }
                 else if let (None, Some(e)) = (p.attack, &p.status) { st = st.max(self.v_status(u, t, e, self.landed(t, p, false), false)); }
             }

@@ -110,6 +110,13 @@ function Replay(root, fight, map, sheets, live) {
     if (e.k === "blink") fx.push({ k: "ring", b: mid(e.u), c: "#8f7ae8", t: 0, d: 500, r: units[e.u].n });
     if (e.k === "buff") for (const t of e.ts || []) if (state[t]) fx.push({ k: "ring", b: mid(t), c: Board.TINT.radiant, t: 0, d: 500, r: units[t].n });
   }
+  /* Something shot or thrown. A miss flies on past its target. Returns how long to wait. */
+  function launch(e, a, b, d, pop) {
+    const m = Effects.missile(e.a), lace = Effects.laced(e.a), lag = m.flash ? 45 : 0, go = m.flash ? Math.max(90, d * 0.45) : m.spin ? d * 1.25 : d, L = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, ux = (b[0] - a[0]) / L, uy = (b[1] - a[1]) / L, past = e.k === "miss" ? S * 1.1 : 0;
+    if (m.flash) fx.push({ k: "flash", ty: "fire", px: 1, t: 0, d: 620, a, b, size: m.flash });
+    for (let i = 0, n = m.many || 1; i < n; i++) { const off = n > 1 ? (i - (n - 1) / 2) * S * 0.26 : past ? S * 0.45 : 0; fx.push({ k: "toss", ty: "steel", px: 1, m: m.m, spin: m.spin, lace, t: -lag - (n > 1 ? i % 3 * 14 : 0), d: go * (past ? 1 + past / L : 1), a, b: [b[0] + ux * past - uy * off, b[1] + uy * past + ux * off] }); }
+    if (e.k === "hit" && lace) pop(e.tg, lace, lag + go, 520); return lag + go + 60;
+  }
   /* The same moments with pixel effects. `t` below zero means it starts a little later. */
   function pixels(e) {
     const here = i => i >= 0 && state[i] && units[i] && state[i][5] !== 3 && state[i][0] >= 0, add = (k, ty, o) => fx.push(Object.assign({ k, ty, px: 1, t: 0 }, o)), pop = (i, ty, lag, d) => { if (here(i)) add("burst", ty, { b: mid(i), r: units[i].n, v: i % 3, t: -(lag || 0), d: d || 520 }); };
@@ -118,8 +125,8 @@ function Replay(root, fight, map, sheets, live) {
     const text = (i, s, c, big, lag) => fx.push({ k: "text", b: mid(i), s, c, t: -(lag || 0), d: big ? 850 : 600, big });
     if ((e.k === "hit" || e.k === "miss") && here(e.u) && here(e.tg)) {
       const ty = Effects.kind(e.ty || "", e.a), far = e.rg || dist(e.u, e.tg) > 1.6;
-      if (far) { const d = Math.min(420, 160 + 9 * Math.hypot(mid(e.u)[0] - mid(e.tg)[0], mid(e.u)[1] - mid(e.tg)[1]) / 10); if (/magic missile/i.test(e.a || "")) for (const k of [-1, 0, 1]) add("shot", ty, { a: [mid(e.u)[0], mid(e.u)[1] + k * S * 0.9], b: mid(e.tg), d, t: -60 * (k + 1) }); else add("shot", ty, { a: mid(e.u), b: mid(e.tg), d, beam: rays }); wait = Math.max(wait, d + 60); if (e.k === "hit") pop(e.tg, ty, d - 20, 420); }
-      else { add("slash", ty, { a: mid(e.u), b: mid(e.tg), r: units[e.tg].n, d: 260 }); if (e.k === "hit" && ty !== "steel") pop(e.tg, ty, 120, 420); }
+      if (far) { const d = Math.min(420, 160 + 9 * Math.hypot(mid(e.u)[0] - mid(e.tg)[0], mid(e.u)[1] - mid(e.tg)[1]) / 10); if (/magic missile/i.test(e.a || "")) for (const k of [-1, 0, 1]) add("shot", ty, { a: [mid(e.u)[0], mid(e.u)[1] + k * S * 0.9], b: mid(e.tg), d, t: -60 * (k + 1) }); else if (ty === "steel" && Effects.missile(e.a)) wait = Math.max(wait, launch(e, mid(e.u), mid(e.tg), d, pop)); else add("shot", ty, { a: mid(e.u), b: mid(e.tg), d, beam: rays }); wait = Math.max(wait, d + 60); if (e.k === "hit") pop(e.tg, ty, d - 20, 420); }
+      else { add("slash", ty, { a: mid(e.u), b: mid(e.tg), r: units[e.tg].n, d: 260 }); if (e.k === "hit" && ty !== "steel") pop(e.tg, ty, 120, 420); if (e.k === "hit" && Effects.laced(e.a)) pop(e.tg, Effects.laced(e.a), 140, 480); }
       if (e.k === "miss") text(e.tg, "miss", Board.css("--ink2"), 0, 120);
     }
     if (e.k === "cast") {

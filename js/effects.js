@@ -69,6 +69,38 @@ const Effects = (() => {
       return Math.max(head, tail > 0.12 ? tail : 0);
     });
   };
+  /* Arrows, bolts, bullets and thrown weapons. Each is a shape pointing right, `a` along its flight and `b` across it. */
+  const tri = (a, b, from, to, wide) => a >= from && a <= to && Math.abs(b) <= (to - a) / (to - from) * wide, bar = (a, b, from, to, half) => a >= from && a <= to && Math.abs(b) <= half;
+  const MISSILE = {
+    arrow: (a, b) => tri(a, b, 7, 13, 2.8) ? 1 : bar(a, b, -11, 7, 0.8) ? 0.4 : a < -7 && a > -13 && Math.abs(b) < 2.8 && Math.abs(b) > (a + 11) * 0.4 ? 0.8 : 0,
+    bolt: (a, b) => tri(a, b, 3, 9, 3) ? 1 : bar(a, b, -7, 3, 1.3) ? 0.35 : bar(a, b, -8, -4, 2.6) ? 0.7 : 0,
+    needle: (a, b) => bar(a, b, -3, 6, 0.6) ? 0.95 : bar(a, b, -6, -3, 1.6) ? 0.6 : 0,
+    dart: (a, b) => tri(a, b, 2, 8, 1.9) ? 1 : bar(a, b, -4, 2, 0.8) ? 0.4 : bar(a, b, -8, -4, 2.6) ? 0.75 : 0,
+    spear: (a, b) => tri(a, b, 7, 15, 3.2) ? 1 : bar(a, b, 5, 7, 2) ? 0.7 : bar(a, b, -15, 5, 1) ? 0.4 : 0,
+    dagger: (a, b) => tri(a, b, 0, 9, 2.4) ? (b < 0 ? 1 : 0.75) : bar(a, b, -2, 0, 3.6) ? 0.55 : bar(a, b, -7, -2, 1.1) ? 0.3 : 0,
+    axe: (a, b) => bar(a, b, -9, 7, 1) ? 0.35 : a > 0 && a < 9 && b > 0.8 && b < 7.5 && Math.abs(a - 4.5) < 1.6 + b * 0.42 ? (b > 5.8 ? 1 : 0.75) : 0,
+    hammer: (a, b) => bar(a, b, 3, 8, 5.4) ? (b < -3 ? 1 : 0.75) : bar(a, b, -9, 3, 1) ? 0.35 : 0,
+    stone: (a, b) => Math.hypot(a, b) < 3.4 ? (b < 0 ? 0.85 : 0.5) : 0,
+    ball: (a, b) => Math.hypot(a - 5, b) < 2.1 ? 1 : a < 5 && a > -13 && Math.abs(b) < 1.3 * (a + 13) / 18 ? 0.25 + (a + 13) / 36 : 0,
+    pellet: (a, b) => Math.hypot(a - 3, b) < 1.5 ? 1 : a < 3 && a > -6 && Math.abs(b) < 0.7 ? 0.45 : 0
+  };
+  /* Which one an attack sends off, from its name. spin: turns over in the air. flash: a gun going off, larger for bigger guns. */
+  const SHOTS = [[/blunderbuss|shotgun/i, { m: "pellet", many: 6, flash: 1.5 }], [/musket|rifle/i, { m: "ball", flash: 1.25 }], [/pistol|pepperbox|revolver|\bgun\b/i, { m: "ball", flash: 0.85 }], [/cross-?bow/i, { m: "bolt" }], [/bow\b|arrow/i, { m: "arrow" }], [/blowgun|needle/i, { m: "needle" }], [/\bdarts?\b/i, { m: "dart" }], [/dagger|knife|knives/i, { m: "dagger", spin: 1 }], [/axe/i, { m: "axe", spin: 1 }], [/hammer|mace|club/i, { m: "hammer", spin: 1 }], [/javelin|spear|trident|pike|harpoon|lance/i, { m: "spear" }], [/\bsling|\bstones?\b/i, { m: "stone", spin: 1 }]];
+  const missile = name => { const s = SHOTS.find(([r]) => r.test(name || "")); return s ? s[1] : null; };
+  const laced = name => { const n = String(name || ""); return /flame ammunition/i.test(n) ? "fire" : /frost ammunition/i.test(n) ? "cold" : /storm ammunition/i.test(n) ? "lightning" : /blessed ammunition/i.test(n) ? "radiant" : /tangling/i.test(n) ? "web" : /\+\d ammunition/i.test(n) ? "force" : /poison|venom|numbing|stillblood/i.test(n) ? "poison" : ""; };
+  const missileData = (m, turn) => { const g = turn / TURNS * 6.2832, c = Math.cos(g), s = Math.sin(g); return field(FN, FN, "steel", (x, y) => { const X = x - 15.5, Y = y - 15.5; return MISSILE[m](X * c + Y * s, -X * s + Y * c); }); };
+  const flying = (m, turn) => once(`m${m}${turn}`, () => canvas(FN, FN, missileData(m, turn)));
+  function toss(cx, f, S) {
+    if (f.t < 0) return; crisp(cx); const q = Math.min(1, f.t / f.d), x = f.a[0] + (f.b[0] - f.a[0]) * q, arc = f.spin ? Math.sin(q * Math.PI) * Math.min(S * 0.9, Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]) * 0.14) : 0, y = f.a[1] + (f.b[1] - f.a[1]) * q - arc, s = FN * 1.3;
+    if (f.lace) { cx.fillStyle = PAL[f.lace][3]; for (let i = 1; i < 7; i++) { const k = q - i * 0.035; if (k <= 0) break; const p = Math.max(2, 6 - i * 0.7); cx.fillRect(Math.round(f.a[0] + (f.b[0] - f.a[0]) * k + (rnd(i * 7 + Math.floor(f.t / 40)) - 0.5) * 7), Math.round(f.a[1] + (f.b[1] - f.a[1]) * k - arc + (rnd(i * 11 + Math.floor(f.t / 40)) - 0.5) * 7), p, p); } }
+    cx.drawImage(flying(f.m, (turnOf(f.a, f.b) + (f.spin ? Math.floor(f.t / 35) * 2 : 0)) % TURNS), x - s / 2, y - s / 2, s, s);
+  }
+  /* A gun going off: a star of fire at the muzzle, then smoke that spreads and thins. */
+  function flash(cx, f, S) {
+    if (f.t < 0) return; const L = Math.hypot(f.b[0] - f.a[0], f.b[1] - f.a[1]) || 1, ux = (f.b[0] - f.a[0]) / L, uy = (f.b[1] - f.a[1]) / L, x = f.a[0] + ux * S * 0.55, y = f.a[1] + uy * S * 0.55, z = S / 24 * f.size, dot = (a, b, p, c) => { cx.fillStyle = c; cx.fillRect(Math.round(a - p / 2), Math.round(b - p / 2), Math.ceil(p), Math.ceil(p)); };
+    if (f.t < 110) { const F = PAL.fire; for (let i = 0; i < 9; i++) { const g = (i % 2 ? 1 : -1) * (i >> 1) * 0.32, r = (12 - (i >> 1) * 1.7) * z; for (let j = 0; j < 5; j++) { const k = j / 4 * r; dot(x + (ux * Math.cos(g) - uy * Math.sin(g)) * k, y + (uy * Math.cos(g) + ux * Math.sin(g)) * k, (4.4 - j * 0.6) * z, F[Math.max(1, 4 - j)]); } } }
+    const q = f.t / f.d; cx.save(); cx.globalAlpha = 0.75 * (1 - q); for (let i = 0; i < 11; i++) { const g = (rnd(i * 3 + 1) - 0.5) * 1.5, r = (4 + rnd(i * 5) * 17 * Math.sqrt(q)) * z; dot(x + (ux * Math.cos(g) - uy * Math.sin(g)) * r, y + (uy * Math.cos(g) + ux * Math.sin(g)) * r - q * 9 * z, (2.5 + rnd(i * 9) * 3 + q * 3) * z, i % 3 ? "#c9ccd6" : "#8d919e"); } cx.restore();
+  }
   const fly = (k, turn, f) => once(`f${k}${turn}.${f}`, () => canvas(FN, FN, flyData(k, turn, f)));
   /* A blow landing: a curved stroke that sweeps round and thins out. */
   const slashData = (k, turn, f) => { const g = turn / TURNS * 6.2832, head = -1.5 + (f + 1) / 6 * 3.2; return field(FN, FN, k, (x, y) => { const X = x - 16, Y = y - 16, d = Math.hypot(X, Y); let a = Math.atan2(Y, X) - g; a = ((a + 3.1416) % 6.2832 + 6.2832) % 6.2832 - 3.1416; const t = (head - a) / 2; return t < 0 || t > 1 || a < -1.5 || a > 1.5 ? 0 : Math.abs(d - 11.5) < 3.4 * (1 - t) * Math.cos(a) + 0.4 ? 1 - t * 0.75 - Math.max(0, 11 - d) * 0.12 : 0; }); };
@@ -119,8 +151,8 @@ const Effects = (() => {
   }
   function blow(cx, f, S) { if (f.t < 0) return; crisp(cx); const s = S * 1.5 * (f.r || 1); cx.drawImage(slash(f.ty, turnOf(f.a, f.b), Math.min(5, Math.floor(f.t / f.d * 6))), f.b[0] - s / 2, f.b[1] - s / 2, s, s); }
   function floor(cx, look, x, y, S, tick) { crisp(cx); const joined = JOINED.has(look), i = Math.round(x), j = Math.round(y); if (joined) cx.drawImage(ground(look, 0, tick % LOOPS), (i & 3) * GN, (j & 3) * GN, GN, GN, x * S, y * S, S, S); else cx.drawImage(ground(look, Math.abs(i * 5 + j * 3) % 3, Math.abs(tick + i + j * 2) % LOOPS), x * S, y * S, S, S); }
-  const DRAW = { shot, slash: blow, burst };
+  const DRAW = { shot, slash: blow, burst, toss, flash };
   /* Returns false for things that have no pixel version, such as damage numbers. */
   const draw = (cx, f, S) => { if (!DRAW[f.k] || !f.ty) return false; DRAW[f.k](cx, f, S); return true; };
-  return { PAL, FORM, GROUND, CW, CH, FN, GN, FRAMES, LOOPS, TURNS, kind, cellData, flyData, slashData, groundData, area, draw, floor, paint: { field, canvas, once, rnd, near, noise } };
+  return { PAL, FORM, GROUND, CW, CH, FN, GN, FRAMES, LOOPS, TURNS, kind, cellData, flyData, MISSILE, missile, missileData, laced, slashData, groundData, area, draw, floor, paint: { field, canvas, once, rnd, near, noise } };
 })();

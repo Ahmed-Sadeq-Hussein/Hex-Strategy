@@ -11,7 +11,7 @@ const Items = (() => {
   function arm(s, how) {
     const all = singles(s), far = how === "bow", w = all.find(a => a.id === "w");
     if (how === "fist") return all.filter(a => a.id === "fist");
-    if (s.kind === "pc") { if (w && !!w.melee === !far) return [w]; return all.filter(a => (far ? ["sidearm", "javelin"] : ["blade"]).includes(a.id)).slice(0, 1); }
+    if (s.kind === "pc") { if (w && !!w.melee === !far) return [w, ...(far ? [] : all.filter(a => a.id === "javelin" && a.thrown && a.plus != null && a.name.startsWith(w.name)))]; return all.filter(a => (far ? ["sidearm", "javelin"] : ["blade"]).includes(a.id)).slice(0, 1); }
     return all.filter(a => !!a.melee === !far && !/bite|claw|tail|gore|hoof|hooves|horn|slam|tentacle|sting|talon|beak|ram|fist|constrict|tusk|touch|pseudopod/i.test(a.name)).sort((a, b) => Engine.dice(b.dmg[0] ? b.dmg[0][0] : "0").avg - Engine.dice(a.dmg[0] ? a.dmg[0][0] : "0").avg).slice(0, 1);
   }
   const plus = (a, n) => { if (n) { a.attack += n; if (a.dmg && a.dmg[0]) a.dmg[0][0] += (n > 0 ? "+" : "") + n; } };
@@ -25,7 +25,7 @@ const Items = (() => {
   function strength(s, to) {
     const a = mod(s.abil.str), d = mod(to) - a; if (to <= s.abil.str) return "already that strong";
     const dx = mod(s.abil.dex); s.abil.str = to; if (s.saves && s.saves.str != null) s.saves.str += d;
-    for (const w of singles(s)) if (w.id === "javelin") plus(w, Math.max(a + d, dx) - Math.max(a, dx)); else if (w.melee && !w.finesse && w.id !== "fist") plus(w, d);
+    for (const w of singles(s)) if (w.id === "javelin" && !w.thrown) plus(w, Math.max(a + d, dx) - Math.max(a, dx)); else if ((w.melee || w.thrown) && !w.finesse && w.id !== "fist") plus(w, d);
   }
   function health(s, to) {
     const d = mod(to) - mod(s.abil.con); if (to <= s.abil.con) return "already that tough";
@@ -161,6 +161,38 @@ const Items = (() => {
   add("ball-bearings", "Ball Bearings", "gear", "Common", "Covers a 10-foot square: fall prone (Dexterity, DC 10)", splash({ shape: "cube", size: 10 }, { ground: 1, late: 1, left: 100, save: { stat: "dex", dc: 10 }, status: PRONE, look: "grease" }, { eager: 4, range: 5 }));
   add("antitoxin", "Antitoxin", "gear", "Common", "Resists being poisoned (already drunk)", s => { s.traits.saveAdv = [...new Set([...(s.traits.saveAdv || []), "poisoned"])]; });
 
+  /* --- poison for blades and ammunition, and special ammunition ---
+     Each use is a copy of the wearer's own attack with something extra. With more than one attack an action, it is part of the usual flurry. */
+  function coat(s, it, uses, how, change) {
+    const l = singles(s).filter(a => a.id !== "fist" && !a.passive && a.cost === "action"), order = ["w", "javelin", "sidearm", "blade"], rank = a => { const i = s.kind === "pc" ? order.indexOf(a.id) : 9; return i < 0 ? 9 : i; };
+    const shoots = a => a.ammo || (s.kind !== "pc" && !a.melee && /bow|gun|pistol|musket|rifle|sling|arrow|bolt/i.test(a.name)), fits = a => how === "ammo" ? shoots(a) : a.dmg && a.dmg[0] && /piercing|slashing/.test(a.dmg[0][1]) && (s.kind === "pc" || !/bite|claw|tail|gore|hoof|hooves|horn|slam|tentacle|sting|talon|beak|tusk|spine/i.test(a.name));
+    const w = l.filter(fits).sort((a, b) => rank(a) - rank(b) || Engine.dice(b.dmg[0][0]).avg - Engine.dice(a.dmg[0][0]).avg)[0]; if (!w) return how === "ammo" ? "nothing to load it into" : "no blade or ammunition to coat";
+    const label = it.short || it.name.toLowerCase(), hit = Object.assign(JSON.parse(JSON.stringify(w)), { id: "coat-" + it.id, name: `${w.name} (${label})` }); change(hit, s);
+    const m = s.abilities.find(a => a.multi && a.cost === "action" && !a.use && !a.item && a.multi.includes(w.id)), n = m ? m.multi.filter(x => x === w.id).length : 1;
+    if (!m) { put(s, Object.assign(hit, { use: { per: uses } })); return; }
+    hit.passive = 1; put(s, hit); let left = how === "ammo" && it.all ? n : 1;
+    put(s, Object.assign(JSON.parse(JSON.stringify(m)), { id: "coated-" + it.id, name: `${m.name} (${label})`, multi: m.multi.map(x => x === w.id && left-- > 0 ? hit.id : x), use: { per: how === "ammo" && it.all ? Math.max(1, Math.ceil(uses / n)) : uses } }));
+  }
+  const venom = (uses, change) => (s, it, n) => coat(s, it, uses * n, "blade", change), rounds = (uses, change) => (s, it, n) => coat(s, it, uses * n, "ammo", change);
+  const POISON = { kind: "Poisons", last: 2 }, AMMO = { kind: "Ammunition", magic: true, all: 1, last: 2 }, con = (dc, half) => ({ stat: "con", dc, ...(half ? { half: true } : {}) });
+  add("poison-basic", "Basic Poison", "gear", "Common", "Coats a blade or ammunition for three attacks: +1d4 poison", venom(3, a => a.dmg.push(["1d4", "poison"])), Object.assign({ short: "poisoned" }, POISON));
+  add("poison-serpent", "Serpent Venom", "gear", "Uncommon", "Coats a blade or ammunition for one attack: 3d6 poison (Constitution, DC 11, for half)", venom(1, a => { a.rider = { save: con(11, 1), dmg: [["3d6", "poison"]], half: true }; }), POISON);
+  add("poison-numbing", "Numbing Sap", "gear", "Uncommon", "Coats a blade or ammunition for two attacks: poisoned (Constitution, DC 13, each turn)", venom(2, a => { a.rider = { save: con(13), status: { name: "Numbed", conds: ["poisoned"], saveEnds: 1 } }; }), Object.assign({ own: 1 }, POISON));
+  add("poison-wyvern", "Wyvern Poison", "gear", "Rare", "Coats a blade or ammunition for one attack: 7d6 poison (Constitution, DC 15, for half)", venom(1, a => { a.rider = { save: con(15, 1), dmg: [["7d6", "poison"]], half: true }; }), POISON);
+  add("poison-stillblood", "Stillblood", "gear", "Rare", "Coats a blade or ammunition for one attack: paralysed (Constitution, DC 13, each turn)", venom(1, a => { a.rider = { save: con(13), status: { name: "Stillblood", conds: ["paralyzed"], saveEnds: 1 } }; }), Object.assign({ own: 1 }, POISON));
+  add("poison-worm", "Purple Worm Poison", "gear", "Very rare", "Coats a blade or ammunition for one attack: 12d6 poison (Constitution, DC 19, for half)", venom(1, a => { a.rider = { save: con(19, 1), dmg: [["12d6", "poison"]], half: true }; }), POISON);
+  for (const n of [1, 2, 3]) add("ammo-" + n, "Ammunition +" + n, "gear", ["", "Uncommon", "Rare", "Very rare"][n], `Ten arrows, bolts or bullets: +${n} to hit and damage, on top of the weapon's own bonus`, rounds(10, a => { plus(a, n); a.magical = true; }), Object.assign({ short: "+" + n + " ammunition" }, AMMO));
+  for (const [id, name, ty, r, o] of [["fire", "Flame", "fire", "Uncommon"], ["frost", "Frost", "cold", "Uncommon"], ["storm", "Storm", "lightning", "Uncommon"], ["blessed", "Blessed", "radiant", "Rare"]]) add("ammo-" + id, name + " Ammunition", "gear", r, `Ten arrows, bolts or bullets: magical, and +1d6 ${ty} damage`, rounds(10, a => { a.magical = true; a.dmg.push(["1d6", ty]); }), Object.assign({ own: 1, short: name.toLowerCase() + " ammunition" }, AMMO));
+  add("ammo-tangle", "Tangling Ammunition", "gear", "Uncommon", "Three arrows, bolts or bullets that burst into cord: restrained (Strength, DC 13; the same to break free)", rounds(3, a => { a.magical = true; a.rider = { save: { stat: "str", dc: 13 }, status: { name: "Tangled", conds: ["restrained"], escape: 13, maxSize: "large" } }; }), Object.assign({}, AMMO, { own: 1, all: 0, short: "tangling ammunition" }));
+
+  /* --- raising the enchantment on one weapon, a step at a time. These come after other items, and poison and ammunition after these, whatever order they were bought in. --- */
+  const STEP = { upgrade: 1, magic: true, kind: "Weapon upgrades", last: 1 };
+  const temper = (which, none) => (s, it, n) => { const l = singles(s).filter(a => which(a, s)); if (!l.length) return none; const top = Math.max(...l.map(a => a.plus || 0)); if (top >= 3) return "already +3"; for (const a of l) enchant(a, Math.min(3, (a.plus || 0) + n)); };
+  const best = s => arm(s, "blade").concat(arm(s, "bow")).sort((a, b) => Engine.dice(b.dmg[0][0]).avg - Engine.dice(a.dmg[0][0]).avg)[0];
+  add("temper-main", "Upgrade: Main Weapon", "gear", "Uncommon", "+1 to hit and damage with the main weapon for every step, up to +3 in all", temper((a, s) => s.kind === "pc" ? ["w", "fist"].includes(a.id) || (a.id === "javelin" && a.thrown && a.name.startsWith((s.abilities.find(x => x.id === "w") || {}).name + " (")) : a === best(s), "no weapon to upgrade"), STEP);
+  add("temper-off", "Upgrade: Off-hand Weapon", "gear", "Uncommon", "+1 to hit and damage with the weapon in the other hand for every step, up to +3 in all", temper(a => a.id === "off-hand", "nothing in the other hand"), STEP);
+  add("temper-spare", "Upgrade: Fallback Weapon", "gear", "Uncommon", "+1 to hit and damage with the fallback weapon for every step, up to +3 in all", temper((a, s) => ["javelin", "sidearm", "blade"].includes(a.id) && !(a.thrown && a.name.startsWith((s.abilities.find(x => x.id === "w") || {}).name + " (")), "no fallback weapon"), STEP);
+
   /* --- originals, made for this app --- */
   add("rally-banner", "Rallying Banner", "", "Rare", "Aura: allies within 15 feet add 1d4 to attacks and saves", aura({ name: "Rallied", radius: 15, look: "boon", ally: { mods: { atkDice: "1d4", saveDice: "1d4" } } }), AOWN);
   add("warm-censer", "Censer of Warm Light", "", "Rare", "Aura: allies within 15 feet gain 3 temporary hit points every turn", aura({ name: "Warm Light", radius: 15, look: "holy", ally: { tempTurn: 3 } }), AOWN);
@@ -234,7 +266,7 @@ const Items = (() => {
     const worn = s.worn = s.worn || { slots: {}, att: 0, list: [] }, skipped = [], sum = new Map();
     for (const [id, n] of list || []) if (byId.has(id)) sum.set(id, (sum.get(id) || 0) + Math.max(1, Math.min(20, n | 0)));
     s.traits = s.traits || {};
-    for (const [id, n0] of sum) {
+    for (const [id, n0] of [...sum].sort((a, b) => (byId.get(a[0]).last || 0) - (byId.get(b[0]).last || 0))) {
       const it = byId.get(id), many = it.slot === "potion" || it.slot === "gear", n = many ? n0 : 1, no = why => skipped.push([id, why]);
       if (rules && rules.noMagic && it.magic) { no("no magic in this fight"); continue; }
       if (!many && worn.list.some(x => x[0] === id)) { no("already has one"); continue; }
@@ -260,11 +292,11 @@ const STARTERS = (() => {
     bard: [k("performer", "Performer", "A rapier and a few tricks", "rapier", false, H, S, B), k("fencer", "Fencer", "A rapier, with a dagger to turn blows aside", "rapier", false, H, D), k("archer", "Travelling archer", "A bow, and thorns for the road behind", "shortbow", false, H, [C, 2])],
     cleric: [k("priest", "Priest", "Mace, shield and holy water", "mace", true, H, [W, 2]), k("warpriest", "War priest", "Hammer, shield and courage", "warhammer", true, H, L, F), k("healer", "Healer", "A two-handed hammer and a bag full of potions", "warhammer", false, [H, 4], T)],
     druid: [k("hermit", "Hermit", "Staff, wooden shield and an antitoxin", "quarterstaff", true, H, T), k("wanderer", "Wanderer", "A staff in both hands and things to slow a chase", "quarterstaff", false, H, [C, 2], N), k("herbalist", "Herbalist", "Staff, shield and extra potions", "quarterstaff", true, [H, 3])],
-    fighter: [k("soldier", "Soldier", "A greatsword and fire to throw", "greatsword", false, H, [F, 2]), k("guard", "Guard", "Longsword, shield and extra potions", "longsword", true, [H, 2], L), k("archer", "Archer", "A longbow, and caltrops to keep them away", "longbow", false, H, [C, 2]), k("duellist", "Duellist", "A rapier and a parrying dagger", "rapier", false, H, D)],
+    fighter: [k("soldier", "Soldier", "A greatsword and fire to throw", "greatsword", false, H, [F, 2]), k("guard", "Guard", "Longsword, shield and extra potions", "longsword", true, [H, 2], L), k("archer", "Archer", "A longbow, and caltrops to keep them away", "longbow", false, H, [C, 2]), k("duellist", "Duellist", "A rapier and a parrying dagger", "rapier", false, H, D), Object.assign(k("gunner", "Gunner", "A musket, and caltrops to keep them away", "musket", false, H, [C, 2]), { sub: "gunslinger" })],
     monk: [k("pilgrim", "Pilgrim", "Bare hands and a clear head", "unarmed", false, [H, 2], T), k("temple", "Temple guard", "A staff and a net", "quarterstaff", false, H, N), k("shadow", "Night walker", "Bare hands, smoke and ball bearings", "unarmed", false, H, S, B)],
     paladin: [k("knight", "Knight", "Longsword, shield and holy water", "longsword", true, H, [W, 2]), k("crusader", "Crusader", "A greatsword and fire", "greatsword", false, H, W, F), k("guardian", "Guardian", "Warhammer, shield and extra potions", "warhammer", true, [H, 2], L)],
     ranger: [k("hunter", "Hunter", "A longbow and a net", "longbow", false, H, N, C), k("skirmisher", "Skirmisher", "Two shortswords and fire", "shortswords", false, H, [F, 2]), k("warden", "Warden", "Rapier, shield and an antitoxin", "rapier", true, [H, 2], T)],
-    rogue: [k("burglar", "Burglar", "Two shortswords, smoke and ball bearings", "shortswords", false, H, S, B), k("poisoner", "Alchemist", "A rapier, acid and fire", "rapier", false, H, A, F), k("sniper", "Sniper", "A shortbow, and caltrops for followers", "shortbow", false, H, [C, 2])],
+    rogue: [k("burglar", "Burglar", "Two shortswords, smoke and ball bearings", "shortswords", false, H, S, B), k("poisoner", "Poisoner", "A rapier, poison for the blade and a vial of acid", "rapier", false, H, "poison-basic", A), k("sniper", "Sniper", "A shortbow, and caltrops for followers", "shortbow", false, H, [C, 2])],
     sorcerer: [k("noble", "Runaway noble", "A dagger and good potions", "dagger", false, [H, 2]), k("firebrand", "Firebrand", "More things that burn", "dagger", false, H, [F, 2]), k("escape", "Escape artist", "Smoke and caltrops", "dagger", false, H, S, C)],
     warlock: [k("occultist", "Occultist", "A dagger, acid and a potion", "dagger", false, H, [A, 2]), k("survivor", "Survivor", "Extra potions and an antitoxin", "dagger", false, [H, 2], T), k("trickster", "Trickster", "Smoke and ball bearings", "dagger", false, H, S, B)],
     wizard: [k("scholar", "Scholar", "A dagger and good potions", "dagger", false, [H, 2]), k("alchemist", "Alchemist", "Fire and acid in bottles", "dagger", false, H, F, A), k("careful", "Careful traveller", "Things that keep enemies away", "dagger", false, H, [C, 2], B)]

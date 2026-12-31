@@ -77,6 +77,8 @@ const Extras = (() => {
   /* A buff, "item:id:how many", or "kit:id". */
   function buff(id) {
     const [k, a, n] = String(id).split(":");
+    if (k === "arm") return Arms.buff(id);
+    if (k === "feat") return Object.hasOwn(FEATS, a) && id === "feat:" + a ? { id, name: FEATS[a].name, text: FEATS[a].text, feat: a } : undefined;
     if (k === "item") { const i = Items.get(a), c = Math.max(1, Math.min(20, +n || 1)); return i ? { id, name: (c > 1 ? c + " x " : "") + i.name, text: i.text, items: [[a, c]] } : undefined; }
     if (k === "kit") { const q = Items.kit(a); return q ? { id, name: q.name, text: Items.words(q.items), items: q.items, kit: 1 } : undefined; }
     if (k === "tip") return Tips.buff(id);
@@ -84,18 +86,27 @@ const Extras = (() => {
   }
   /* A copy of the sheet with its starting effects, and the statuses to apply when the fight begins. */
   function dress(sheet, ids, rules) {
+    const arms = (ids || []).filter(t => Arms.is(t) && Arms.buff(t));
+    if (arms.length) { if (sheet.built) sheet = Object.assign(makeCharacter(Arms.fit(sheet.built, arms)), { id: sheet.id + "+" + arms.join("+") }); ids = ids.filter(t => !Arms.is(t)); }
+    // Feats that were bought are part of the character too.
+    const learnt = (ids || []).filter(t => String(t).startsWith("feat:") && buff(t)), lost = [];
+    if (learnt.length) {
+      ids = ids.filter(t => !learnt.includes(t));
+      if (!sheet.built) for (const t of learnt) lost.push([t, "only for characters made in this app"]);
+      else { sheet = Object.assign(makeCharacter(Object.assign({}, sheet.built, { bought: learnt.map(t => t.slice(5)) })), { id: sheet.id + "+" + learnt.join("+") }); for (const [f, why] of sheet.featsUnused || []) if (learnt.includes("feat:" + f)) lost.push(["feat:" + f, why]); }
+    }
     // Without magic, a character goes back to what they are without their magic items.
     if (rules && rules.noMagic && sheet.built && (sheet.built.items || []).some(([i]) => (Items.get(i) || {}).magic)) sheet = Object.assign(makeCharacter(Object.assign({}, sheet.built, { items: sheet.built.items.filter(([i]) => !(Items.get(i) || {}).magic) })), { id: sheet.id });
-    if (rules && rules.feats && sheet.built && !(sheet.feats || []).length) sheet = Object.assign(makeCharacter(Object.assign({}, sheet.built, { items: rules.noMagic ? (sheet.built.items || []).filter(([i]) => !(Items.get(i) || {}).magic) : sheet.built.items, feats: FEAT_PICKS[sheet.built.cls] })), { id: sheet.id });
+    if (rules && rules.feats && sheet.built && !(sheet.built.feats || []).length) sheet = Object.assign(makeCharacter(Object.assign({}, sheet.built, { items: rules.noMagic ? (sheet.built.items || []).filter(([i]) => !(Items.get(i) || {}).magic) : sheet.built.items, feats: FEAT_PICKS[sheet.built.cls] })), { id: sheet.id });
     const list = [...new Set(ids || [])].map(buff).filter(Boolean);
-    if (!list.length) return { sheet, start: [], unused: sheet.unused || [] };
+    if (!list.length) return { sheet, start: [], unused: lost.concat(sheet.unused || []) };
     const s = JSON.parse(JSON.stringify(sheet));
     s.id += "+" + list.map(b => b.id).join("+"); const tags = list.filter(b => !b.items || b.kit).map(b => b.name), loose = list.length - tags.length; if (loose) tags.push(loose > 1 ? loose + " items" : list.find(b => b.items && !b.kit).name); s.name += " (" + tags.join(", ") + ")";
     const unused = Items.equip(s, list.flatMap(b => b.items || []), rules);
     for (const b of list) { if (b.patch) b.patch(s); if (b.ability) s.abilities.push(JSON.parse(JSON.stringify(b.ability))); }
     for (const b of list) if (b.hurt) s.startHp = Math.max(1, Math.floor(s.hp * b.hurt));
     if (!s.abilities.length) s.abilities.push({ id: "fists", name: "Unarmed strike", cost: "action", attack: 2, weapon: true, melee: true, range: 5, dmg: [["1", "bludgeoning"]] });
-    return { sheet: s, start: list.filter(b => b.status).map(b => b.status), unused };
+    return { sheet: s, start: list.filter(b => b.status).map(b => b.status), unused: lost.concat(unused) };
   }
   /* Every sheet that the summoning abilities on these sides could need. */
   function book(sides, find) {

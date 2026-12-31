@@ -21,8 +21,8 @@ function RustBridgeFactory(Engine) {
   const FLAGS = "packTactics flyby nimble reckless undeadFort relentless magicRes sunlight lucky warCaster dangerSense evasion courage uncanny elusive strokeOfLuck retaliation multiDefense smite quicken pin cleave greatWeapon savage heavySwing longShot prowess noCrit".split(" ");
   const COUNTS = "extraReact extraAct init initAdv surge critRange brutal indomitable second saveAura survivor stunStrike killTemp plate legendary legRes".split(" ");
   const TRAITS = FLAGS.concat(COUNTS, "cunning aggressive saveAdv saveStatAdv regen sneak martialAdv improvedSmite hitDie deflect divineStrike retaliate stoneEndurance deathBurst alert magicWeapons".split(" "));   // alert only matters for surprise; magicWeapons is already part of the attacks
-  // A build older than OLDEST plays by older rules, so it is not used at all and JavaScript takes over. Format 5 added walls of stone, and values Power Word Kill as a kill. "refill" matters between fights, never during one.
-  const FORMAT = 5, NEWER = ["hurtOnly", "kiDash", "wideAura", "relentlessRage", "aim", "devotion"], LATER = NEWER.concat("ownLuck", "hurl", "frenzy", "absorb", "foeSlayer", "refill"); const OLDEST = 5; let format = FORMAT;
+  // A build older than OLDEST plays by older rules, so it is not used at all and JavaScript takes over. Format 5 added walls of stone, and values Power Word Kill as a kill. Format 6 counts poison and the like when it judges several attacks at once. "refill" matters between fights, never during one.
+  const FORMAT = 6, NEWER = ["hurtOnly", "kiDash", "wideAura", "relentlessRage", "aim", "devotion"], LATER = NEWER.concat("ownLuck", "hurl", "frenzy", "absorb", "foeSlayer", "refill"); const OLDEST = 6; let format = FORMAT;
   class Refused extends Error {}
   const no = why => { throw new Refused(why); };
   const known = (o, list, what, also) => { for (const k in o) if (o[k] != null && o[k] !== false && !list.includes(k) && k !== also) no(what + " uses " + k); };

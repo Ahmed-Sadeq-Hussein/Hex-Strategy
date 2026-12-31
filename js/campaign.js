@@ -3,11 +3,14 @@
 const Campaign = (() => {
   const esc = Describe.esc, MOST = 5, FLAGS = 3, KINDS = { normal: "Campaign", hard: "Hard campaign" };
   /* What gear costs in points. Potions and other supplies are refilled before every fight, so they cost the same as things that last. */
-  const COST = { Common: 40, Uncommon: 150, Rare: 500, "Very rare": 1400, Legendary: 3500 }, BANNER = 150;
-  const PARTY = [["paladin", "devotion"], ["wizard", "evoker"], ["cleric", "life"], ["fighter", "champion"], ["rogue", "thief"]];
+  const COST = { Common: 40, Uncommon: 150, Rare: 500, "Very rare": 1400, Legendary: 3500, Feat: 250, "Epic boon": 1400 }, BANNER = 150;
+  const PARTY = [["paladin", "devotion"], ["wizard", "evoker"], ["cleric", "life"], ["fighter", "champion"], ["rogue", "firstblood"]];
   let A, S = null, C = null, busy = 0, now = null, look = { q: "", tier: "" };
   const num = n => Math.round(n).toLocaleString("en"), firstSub = c => Object.keys(CLASSES[c].subs)[0];
-  const price = id => { const it = Items.get(id); return it ? COST[it.rarity] : Infinity; };
+  /* Feats sit in the same bag as items, as "feat:alert". */
+  const FEAT = Object.values(FEATS).map(f => ({ id: "feat:" + f.id, name: f.name, text: f.text, rarity: f.boon ? "Epic boon" : "Feat", kind: "Feats", feat: 1 })), GOODS = FEAT.concat(Items.LIST), thing = id => String(id).startsWith("feat:") ? FEAT.find(f => f.id === id) : Items.get(id), token = (id, n) => String(id).startsWith("feat:") ? id : `item:${id}:${n}`;
+  /* have: how many steps of an upgrade there are already. Each step costs what the next better weapon would. */
+  const price = (id, have) => { const it = thing(id); return !it ? Infinity : it.upgrade ? [COST.Uncommon, COST.Rare, COST["Very rare"]][have || 0] || Infinity : COST[it.rarity]; };
   const ref = (h, level) => `quick:${h.cls}:${level}:${h.sub}:${h.race || ""}`;
 
   /* ---- the road ---- */
@@ -36,23 +39,23 @@ const Campaign = (() => {
   function sound(c, mode) {
     if (!c || c.mode !== mode || !Array.isArray(c.heroes) || c.heroes.length > MOST || !Array.isArray(c.done)) return null;
     if (![c.level, c.points, c.earned, c.flags, c.fights, c.dice].every(Number.isInteger) || c.level < 1 || c.level > 20 || c.points < 0) return null;
-    return c.heroes.every(h => h && CLASSES[h.cls] && CLASSES[h.cls].subs[h.sub] && (!h.race || RACES[h.race]) && Array.isArray(h.gear) && h.gear.every(g => Array.isArray(g) && Items.get(g[0]) && Number.isInteger(g[1]) && g[1] > 0)) ? c : null;
+    return c.heroes.every(h => h && CLASSES[h.cls] && CLASSES[h.cls].subs[h.sub] && (!h.race || RACES[h.race]) && (!h.arms || Array.isArray(h.arms) && h.arms.every(t => Arms.is(t) && Arms.buff(t))) && Array.isArray(h.gear) && h.gear.every(g => Array.isArray(g) && thing(g[0]) && Number.isInteger(g[1]) && g[1] > 0)) ? c : null;
   }
   const save = () => A.keep("campaign", S);
-  const tokens = h => h.gear.map(([id, n]) => `item:${id}:${n}`), team = c => c.heroes.map(h => [ref(h, c.level), 1, tokens(h)]);
+  const tokens = h => (h.arms || []).concat(h.gear.map(([id, n]) => token(id, n))), team = c => c.heroes.map(h => [ref(h, c.level), 1, tokens(h)]);
   /* The names stay short: the gear is on the page already. */
   function setup(c, f) { const s = Challenge.make(team(c), f.foes, f.map); s.sides[0] = s.sides[0].map((x, i) => Object.assign({}, x, { name: A.sheet(ref(c.heroes[i], c.level)).name })); return s; }
   /* Buys one item for a hero. Returns why not, or nothing. */
   function buy(c, i, id) {
-    const h = c.heroes[i], it = Items.get(id), many = it.slot === "potion" || it.slot === "gear", have = h.gear.find(g => g[0] === id), next = h.gear.filter(g => g[0] !== id).concat([[id, (have ? have[1] : 0) + 1]]);
-    if (have && !many) return "Already has it."; if (have && have[1] >= 3) return "Three of one kind is the limit."; if (price(id) > c.points) return "Not enough points.";
-    const bad = Extras.dress(A.sheet(ref(h, c.level)), next.map(([k, n]) => `item:${k}:${n}`), {}).unused.find(x => x[0] === id); if (bad) return `Cannot use it: ${bad[1]}.`;
-    h.gear = next; c.points -= price(id);
+    const h = c.heroes[i], it = thing(id), many = it.slot === "potion" || it.slot === "gear", have = h.gear.find(g => g[0] === id), next = h.gear.filter(g => g[0] !== id).concat([[id, (have ? have[1] : 0) + 1]]);
+    if (have && !many) return "Already has it."; if (have && have[1] >= 3) return "Three of one kind is the limit."; const cost = price(id, have ? have[1] : 0); if (cost > c.points) return "Not enough points.";
+    const sheet = A.sheet(ref(h, c.level)), after = tokens(Object.assign({}, h, { gear: next })), bad = Extras.dress(sheet, after, {}).unused.find(x => x[0] === id); if (bad) return `Cannot use it: ${bad[1]}.`; if (it.upgrade && Arms.same(sheet, tokens(h), after)) return "That weapon is already +3.";
+    h.gear = next; c.points -= cost;
   }
-  function sell(c, i, id) { const h = c.heroes[i], g = h.gear.find(x => x[0] === id); if (!g) return; if (--g[1] < 1) h.gear = h.gear.filter(x => x !== g); c.points += Math.floor(price(id) / 2); }
+  function sell(c, i, id) { const h = c.heroes[i], g = h.gear.find(x => x[0] === id); if (!g) return; if (--g[1] < 1) h.gear = h.gear.filter(x => x !== g); c.points += Math.floor(price(id, g[1]) / 2); }
 
   /* Nothing is lost when a character is changed or removed before its first fight. */
-  const refund = h => { for (const [id, n] of h.gear) C.points += price(id) * n; }, green = h => !C.on || h.green;
+  const refund = h => { for (const [id, n] of h.gear) for (let i = 0; i < n; i++) C.points += price(id, i); }, green = h => !C.on || h.green;
 
   /* ---- the page ---- */
   function page(main, app) {
@@ -60,7 +63,7 @@ const Campaign = (() => {
     const old = A.load("campaign", null) || {}; S = { at: KINDS[old.at] ? old.at : "normal", normal: sound(old.normal, "normal") || fresh("normal"), hard: sound(old.hard, "hard") || fresh("hard") }; C = S[S.at];
     main.innerHTML = `<div class="stack" style="gap:6px"><h1>Campaign</h1><p class="dim">Take one party from level 1 to the last boss. Win fights for points, spend the points on gear, and pick fights above your level to level up.</p></div><div class="row" role="group" aria-label="Which campaign">${Object.entries(KINDS).map(([k, n]) => `<button class="btn" data-cp="mode" data-v="${k}" aria-pressed="${k === S.at}">${n}</button>`).join("")}</div><div id="cphead" class="stack" style="gap:24px"></div><div class="two" id="cpmid"></div><div id="cpend" class="stack" role="status"></div><div id="cpfight" class="stack"></div>`;
     main.onclick = e => { const b = e.target.closest("[data-cp]"); if (b && !b.disabled) click(b); };
-    main.onchange = e => { const t = e.target, i = +t.dataset.i, k = t.dataset.hero; if (!k) return; const h = C.heroes[i]; if (k === "cls") { refund(h); Object.assign(h, { cls: t.value, sub: firstSub(t.value), gear: [] }); } else h[k] = t.value; save(); draw(); const el = document.querySelector(`[data-hero="${k}"][data-i="${i}"]`); if (el) el.focus(); };
+    main.onchange = e => { const t = e.target, i = +t.dataset.i, k = t.dataset.hero; if (!k) return; const h = C.heroes[i]; if (k === "cls") { refund(h); Object.assign(h, { cls: t.value, sub: firstSub(t.value), gear: [], arms: [] }); } else h[k] = t.value; save(); draw(); const el = document.querySelector(`[data-hero="${k}"][data-i="${i}"]`); if (el) el.focus(); };
     draw();
   }
   const RULES = { normal: `<li>Up to five characters. They share one purse of points.</li><li><b>Beat a fight above your level and everybody gains a level.</b> It also pays half as many points again.</li><li>Fights below your level pay half.</li><li>You have three chances, and losing a fight costs one. Between fights everyone recovers and supplies are refilled.</li>`,
@@ -73,7 +76,7 @@ const Campaign = (() => {
   const pick = (k, i, list, v) => `<select data-hero="${k}" data-i="${i}" aria-label="${{ cls: "Class", sub: "Subclass", race: "Race" }[k]} of character ${i + 1}">${list.map(([a, b]) => `<option value="${a}"${a === v ? " selected" : ""}>${esc(b)}</option>`).join("")}</select>`;
   function hero(h, i) {
     const s = A.sheet(ref(h, C.level)), z = Extras.dress(s, tokens(h), {}).sheet;
-    return `<div class="unit">${Art.token(s)}<div><button class="link" data-cp="see" data-i="${i}">${esc(s.name)}</button><div class="dim small">Level ${C.level}, AC ${esc(z.ac)}, ${esc(z.hp)} hp</div>${!green(h) ? "" : `<div class="fields cpick">${pick("cls", i, Object.entries(CLASSES).map(([k, c]) => [k, c.name]), h.cls)}${pick("sub", i, Object.entries(CLASSES[h.cls].subs).map(([k, x]) => [k, x.name]), h.sub)}${pick("race", i, [["", "Usual race"], ...Object.entries(RACES).map(([k, r]) => [k, r.name])], h.race)}</div>`}${h.gear.length ? `<div class="row chips">${h.gear.map(([id, n]) => `<span class="chip on" title="${esc(Items.get(id).text)}">${n > 1 ? n + " x " : ""}${esc(Items.get(id).name)}</span>`).join("")}</div>` : ""}<div class="row small"><button class="btn tiny" data-cp="gear" data-i="${i}" ${C.over ? "disabled" : ""} aria-label="Gear for ${esc(s.name)}">Gear</button></div></div>${!green(h) ? "" : `<button class="btn tiny" data-cp="drop" data-i="${i}" aria-label="Remove ${esc(s.name)}">Remove</button>`}</div>`;
+    return `<div class="unit">${Art.token(s)}<div><button class="link" data-cp="see" data-i="${i}">${esc(s.name)}</button><div class="dim small">Level ${C.level}, AC ${esc(z.ac)}, ${esc(z.hp)} hp</div>${!green(h) ? "" : `<div class="fields cpick">${pick("cls", i, Object.entries(CLASSES).map(([k, c]) => [k, c.name]), h.cls)}${pick("sub", i, Object.entries(CLASSES[h.cls].subs).map(([k, x]) => [k, x.name]), h.sub)}${pick("race", i, [["", "Usual race"], ...Object.entries(RACES).map(([k, r]) => [k, r.name])], h.race)}</div>`}${h.gear.length ? `<div class="row chips">${h.gear.map(([id, n]) => `<span class="chip on" title="${esc(thing(id).text)}">${n > 1 ? n + " x " : ""}${esc(thing(id).name)}</span>`).join("")}</div>` : ""}<div class="row small"><button class="btn tiny" data-cp="gear" data-i="${i}" ${C.over ? "disabled" : ""} aria-label="Gear and feats for ${esc(s.name)}">Gear and feats</button><button class="btn tiny" data-cp="arms" data-i="${i}" ${C.over ? "disabled" : ""} aria-label="Weapons and armour for ${esc(s.name)}">Weapons and armour</button></div></div>${!green(h) ? "" : `<button class="btn tiny" data-cp="drop" data-i="${i}" aria-label="Remove ${esc(s.name)}">Remove</button>`}</div>`;
   }
   const words = foes => foes.map(([r, n, b]) => (n > 1 ? n + " x " : "") + esc(A.sheet(r).name) + (b ? ` (${b.map(k => `<span title="${esc(Extras.buff(k).text)}">${esc(Extras.buff(k).name)}</span>`).join(", ")})` : "")).join(", ");
   function card(f) {
@@ -87,21 +90,28 @@ const Campaign = (() => {
   }
 
   /* ---- gear ---- */
+  /* Weapons and armour, with the enchantments that can be raised a step at a time. */
+  function openArms(i) {
+    const h = C.heroes[i], s = A.sheet(ref(h, C.level));
+    Arms.open({ name: s.name, sheet: s, get: () => tokens(h), set: l => { h.arms = l.filter(Arms.is); save(); draw(); }, click: d => { if (!d.up) return ""; const why = buy(C, i, d.up); save(); draw(); return why || "Upgraded."; }, more: () => {
+      const z = Extras.dress(s, tokens(h), {}).sheet, rows = [["temper-main", "Main weapon", ["w", "fist"]], ["temper-off", "Off-hand weapon", ["off-hand"]], ["temper-spare", "Fallback weapon", ["javelin", "sidearm", "blade"]]].map(([id, n, ids]) => { const a = z.abilities.find(x => ids.includes(x.id) && !(id === "temper-spare" && x.thrown && x.plus != null && z.abilities.some(w => w.id === "w" && x.name.startsWith(w.name + " (")))), have = (h.gear.find(g => g[0] === id) || [0, 0])[1], p = price(id, have); if (!a) return ""; const at = a.plus || 0; return `<div class="row between"><span>${n}: <b>${esc(a.name)}${at ? " +" + at : ""}</b></span>${at >= 3 ? `<span class="small dim">as good as it gets</span>` : `<button class="btn tiny" data-up="${id}" ${p > C.points ? "disabled" : ""} aria-label="Upgrade ${esc(a.name)} to +${at + 1} for ${num(p)} points">Upgrade to +${at + 1}: ${num(p)} points</button>`}</div>`; }).join("");
+      return `<h3>Enchantment</h3><p class="small dim">Raise one weapon at a time. ${num(C.points)} points left.</p>${rows}`; } });
+  }
   let box;
   function openGear(i) {
     if (!box) { box = document.createElement("dialog"); box.className = "popup"; box.id = "cpshop"; document.body.append(box); }
     const h = C.heroes[i], name = A.sheet(ref(h, C.level)).name; box.setAttribute("aria-label", "Gear for " + name);
-    box.innerHTML = `<div class="stack"><div class="row between"><h2>Gear for ${esc(name)}</h2><button class="btn" data-x>Done</button></div><p><b data-l></b> points left. <span class="dim small">Supplies are refilled before every fight. Selling gives half back.</span></p><div class="fields"><label>Search<input data-q value="${esc(look.q)}" placeholder="Name or effect"></label><label>Show<select data-k>${[["", "Everything it can use"], ["buy", "What you can afford"], ["own", "What it has"]].map(([k, n]) => `<option value="${k}"${k === look.tier ? " selected" : ""}>${n}</option>`).join("")}</select></label></div><p class="small" data-s role="status"></p><div class="items" data-list></div></div>`;
-    const el = q => box.querySelector(q), sheet = A.sheet(ref(h, C.level)), able = new Set(Items.LIST.filter(it => !Extras.dress(sheet, [`item:${it.id}:1`], {}).unused.length).map(it => it.id));
+    box.innerHTML = `<div class="stack"><div class="row between"><h2>Gear for ${esc(name)}</h2><button class="btn" data-x>Done</button></div><p><b data-l></b> points left. <span class="dim small">Supplies are refilled before every fight. A feat bought here is extra, but nobody can have more than their level allows. Selling gives half back.</span></p><div class="fields"><label>Search<input data-q value="${esc(look.q)}" placeholder="Name or effect"></label><label>Show<select data-k>${[["", "Everything it can use"], ["buy", "What you can afford"], ["own", "What it has"], ...["Feats", "Poisons", "Ammunition", "Weapon upgrades"].map(k => ["kind:" + k, k])].map(([k, n]) => `<option value="${k}"${k === look.tier ? " selected" : ""}>${n}</option>`).join("")}</select></label></div><p class="small" data-s role="status"></p><div class="items" data-list></div></div>`;
+    const el = q => box.querySelector(q), sheet = Extras.dress(A.sheet(ref(h, C.level)), h.arms || [], {}).sheet, able = new Set(GOODS.filter(it => !Extras.dress(sheet, [token(it.id, 1)], {}).unused.length).map(it => it.id));
     const list = () => {
       const q = look.q.trim().toLowerCase(); el("[data-l]").textContent = num(C.points);
-      const hit = Items.LIST.filter(it => { const own = h.gear.some(g => g[0] === it.id); return (own || able.has(it.id)) && (look.tier !== "own" || own) && (look.tier !== "buy" || price(it.id) <= C.points) && (it.name + " " + it.text).toLowerCase().includes(q); }).sort((a, b) => price(a.id) - price(b.id) || a.name.localeCompare(b.name));
-      el("[data-list]").innerHTML = hit.map(it => { const own = h.gear.find(g => g[0] === it.id), p = price(it.id); return `<div class="item"><div><b>${esc(it.name)}</b> <span class="small dim">${esc(it.rarity)}</span>${own ? ` <span class="small">owned${own[1] > 1 ? " x" + own[1] : ""}</span>` : ""}<p class="small dim">${esc(it.text)}</p></div><div class="row" style="flex-wrap:nowrap">${own ? `<button class="btn tiny" data-back="${it.id}" aria-label="Sell ${esc(it.name)}">Sell</button>` : ""}<button class="btn tiny" data-buy="${it.id}" ${p > C.points ? "disabled" : ""} aria-label="Buy ${esc(it.name)} for ${num(p)}">${num(p)}</button></div></div>`; }).join("") || `<p class="dim">Nothing here.</p>`;
+      const hit = GOODS.filter(it => { const own = h.gear.some(g => g[0] === it.id); return (own || able.has(it.id)) && (look.tier !== "own" || own) && (look.tier !== "buy" || price(it.id, (h.gear.find(g => g[0] === it.id) || [0, 0])[1]) <= C.points) && (!look.tier.startsWith("kind:") || it.kind === look.tier.slice(5)) && (it.name + " " + it.text).toLowerCase().includes(q); }).sort((a, b) => price(a.id) - price(b.id) || a.name.localeCompare(b.name));
+      el("[data-list]").innerHTML = hit.map(it => { const own = h.gear.find(g => g[0] === it.id), p = price(it.id, own ? own[1] : 0); return `<div class="item"><div><b>${esc(it.name)}</b> <span class="small dim">${esc(it.rarity)}</span>${own ? ` <span class="small">owned${own[1] > 1 ? " x" + own[1] : ""}</span>` : ""}<p class="small dim">${esc(it.text)}</p></div><div class="row" style="flex-wrap:nowrap">${own ? `<button class="btn tiny" data-back="${it.id}" aria-label="Sell ${esc(it.name)}">Sell</button>` : ""}<button class="btn tiny" data-buy="${it.id}" ${p > C.points ? "disabled" : ""} aria-label="Buy ${esc(it.name)} for ${num(p)}">${p === Infinity ? "Done" : num(p)}</button></div></div>`; }).join("") || `<p class="dim">Nothing here.</p>`;
     };
     box.oninput = e => { if ("q" in e.target.dataset) { look.q = e.target.value; list(); } }; box.onchange = e => { if ("k" in e.target.dataset) { look.tier = e.target.value; list(); } };
     box.onclick = e => {
       if (e.target === box) return box.close(); const b = e.target.closest("button"); if (!b) return; if ("x" in b.dataset) return box.close();
-      const at = el("[data-list]").scrollTop, d = b.dataset; if (d.buy) { const why = buy(C, i, d.buy); el("[data-s]").textContent = why || Items.get(d.buy).name + " bought."; } else if (d.back) { sell(C, i, d.back); el("[data-s]").textContent = Items.get(d.back).name + " sold."; }
+      const at = el("[data-list]").scrollTop, d = b.dataset; if (d.buy) { const why = buy(C, i, d.buy); el("[data-s]").textContent = why || thing(d.buy).name + " bought."; } else if (d.back) { sell(C, i, d.back); el("[data-s]").textContent = thing(d.back).name + " sold."; }
       save(); draw(); list(); el("[data-list]").scrollTop = at; const same = el(`[data-buy="${d.buy || d.back}"]`); if (same) same.focus();
     };
     list(); box.showModal();
@@ -134,7 +144,7 @@ const Campaign = (() => {
     else if (k === "add") { const [cls, sub] = PARTY.find(p => !C.heroes.some(h => h.cls === p[0])) || PARTY[0]; C.heroes.push(Object.assign({ cls, sub: CLASSES[cls].subs[sub] ? sub : firstSub(cls), race: "", gear: [] }, C.on ? { green: 1 } : {})); save(); draw(); }
     else if (k === "drop") { refund(C.heroes.splice(i, 1)[0]); save(); draw(); }
     else if (k === "go") { C.on = 1; save(); draw(); document.getElementById("cphead").scrollIntoView(); }
-    else if (k === "gear") openGear(i); else if (k === "see") A.show(ref(C.heroes[i], C.level));
+    else if (k === "gear") openGear(i); else if (k === "arms") openArms(i); else if (k === "see") A.show(ref(C.heroes[i], C.level));
     else if (k === "flag") { if (C.points >= BANNER) { C.points -= BANNER; C.flags++; save(); draw(); } }
     else if (k === "new" && !b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Really start over? Press again."; }
     else if (k === "new" || k === "again") { clear(); C = S[S.at] = fresh(S.at); save(); draw(); scrollTo(0, 0); }

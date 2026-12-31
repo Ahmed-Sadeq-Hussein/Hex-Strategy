@@ -5,6 +5,7 @@ const Shop = (() => {
   function unit(ref) { if (ref.startsWith("quick:")) { const [, c, l] = ref.split(":"), p = PRICES.pc[c]; return p && p[l - 1] || null; } return Object.hasOwn(PRICES.c, ref) ? PRICES.c[ref] : null; }
   /* A buff or item costs a share of its wearer, because it is worth more on someone stronger. */
   function gear(tok, base) {
+    if (Arms.is(tok)) return Arms.buff(tok) ? 0 : null;   // ordinary weapons and armour are free
     const [k, id, n] = String(tok).split(":"), key = k === "item" ? "item:" + id : tok, g = Object.hasOwn(PRICES.gear, key) ? PRICES.gear[key] : null; if (!g) return null;
     if (k === "item" || k === "tip" && id === "ward" || (BUFFS.find(b => b.id === tok) || {}).group === "Items that call allies") base = Math.max(base, LV[0]);   // a horn that calls allies is worth as much to a rat as to a knight
     const x = Math.log(base); let s = g[0]; for (let i = 0; i < 2; i++) { const a = Math.log(LV[i]), b = Math.log(LV[i + 1]); if (x > a) s = g[i] + (g[i + 1] - g[i]) * Math.min(1, (x - a) / (b - a)); }
@@ -17,7 +18,7 @@ const Shop = (() => {
     return n * (p + items);
   };
   const total = rows => rows.reduce((a, r) => a + row(r), 0);
-  const LIST = Object.keys(PRICES.gear);
+  const LIST = Object.keys(PRICES.gear).filter(t => Extras.buff(t.startsWith("item:") ? t + ":1" : t));
   return { unit, gear, row, total, LIST };
 })();
 const Challenge = (() => {
@@ -85,7 +86,7 @@ const Challenge = (() => {
   function draw() {
     const t = document.getElementById("cteam"), f = document.getElementById("cfoes"); if (!t) return; const L = left(), full = count(C.team) >= MOST, r = record();
     document.getElementById("crec").textContent = r.played ? `First tries: ${r.won} of ${r.played} won. Winning streak ${r.streak}, best ${r.best}.` : "";
-    t.innerHTML = `<div class="row between"><h2>Your team</h2><p><b class="num" style="font-size:24px">${num(L)}</b> <span class="dim">of ${num(C.credits)} credits left</span></p></div><div>${C.team.map(([ref, n, b], i) => { const s = A.sheet(ref), z = Extras.dress(s, b, {}).sheet, one = Shop.row([ref, 1, b]); return `<div class="unit">${Art.token(s)}<div><button class="link" data-cd="see" data-ref="${esc(ref)}">${esc(s.name)}</button><div class="dim small">${info(s, z)}, ${num(one)} credits${n > 1 ? " each" : ""}</div>${(b || []).length ? `<div class="row chips">${b.map((k, j) => `<button class="chip on" data-cd="sell" data-i="${i}" data-j="${j}" title="${esc(Extras.buff(k).text)}" aria-label="Sell ${esc(Extras.buff(k).name)}">${esc(Extras.buff(k).name)} &times;</button>`).join("")}</div>` : ""}<button class="btn tiny" data-cd="gear" data-i="${i}">Buffs and gear</button></div><div class="count"><button data-cd="less" data-i="${i}" aria-label="One fewer ${esc(s.name)}">&minus;</button><b>${n}</b><button data-cd="more" data-i="${i}" ${full || one > L ? "disabled" : ""} aria-label="One more ${esc(s.name)}">+</button></div></div>`; }).join("") || `<p class="dim">Nobody yet. Look at the enemy, then go shopping.</p>`}</div>
+    t.innerHTML = `<div class="row between"><h2>Your team</h2><p><b class="num" style="font-size:24px">${num(L)}</b> <span class="dim">of ${num(C.credits)} credits left</span></p></div><div>${C.team.map(([ref, n, b], i) => { const s = A.sheet(ref), z = Extras.dress(s, b, {}).sheet, one = Shop.row([ref, 1, b]); return `<div class="unit">${Art.token(s)}<div><button class="link" data-cd="see" data-ref="${esc(ref)}">${esc(s.name)}</button><div class="dim small">${info(s, z)}, ${num(one)} credits${n > 1 ? " each" : ""}</div>${(b || []).length ? `<div class="row chips">${b.map((k, j) => `<button class="chip on" data-cd="sell" data-i="${i}" data-j="${j}" title="${esc(Extras.buff(k).text)}" aria-label="Sell ${esc(Extras.buff(k).name)}">${esc(Extras.buff(k).name)} &times;</button>`).join("")}</div>` : ""}<button class="btn tiny" data-cd="gear" data-i="${i}">Buffs, feats and gear</button>${s.built ? ` <button class="btn tiny" data-cd="arms" data-i="${i}" aria-label="Weapons and armour for ${esc(s.name)}">Weapons and armour</button>` : ""}</div><div class="count"><button data-cd="less" data-i="${i}" aria-label="One fewer ${esc(s.name)}">&minus;</button><b>${n}</b><button data-cd="more" data-i="${i}" ${full || one > L ? "disabled" : ""} aria-label="One more ${esc(s.name)}">+</button></div></div>`; }).join("") || `<p class="dim">Nobody yet. Look at the enemy, then go shopping.</p>`}</div>
       <div class="row"><button class="btn" data-cd="pick" data-v="pc" ${full ? "disabled" : ""}>+ Playable character</button><button class="btn" data-cd="pick" data-v="monster" ${full ? "disabled" : ""}>+ Creature</button>${C.team.length ? `<button class="link small" data-cd="empty">Sell everything</button>` : ""}</div>${full ? `<p class="small dim">Twelve is the limit.</p>` : ""}`;
     const map = MAPS.find(m => m.id === C.map);
     f.innerHTML = `<div class="row between"><h2>The enemy</h2><p class="dim">worth ${num(Shop.total(C.foes))} credits</p></div><div>${C.foes.map(([ref, n]) => { const s = A.sheet(ref); return `<div class="unit">${Art.token(s, 1)}<div><button class="link" data-cd="see" data-ref="${esc(ref)}">${esc(s.name)}</button><div class="dim small">${info(s, s)}, ${num(Shop.unit(ref))} credits${n > 1 ? " each" : ""}</div></div><b>x ${n}</b></div>`; }).join("")}</div><p><b>${esc(map.name)}.</b> <span class="dim">${esc(map.text)}${map.light === "dark" ? " It is dark." : ""}</span></p>`;
@@ -107,23 +108,25 @@ const Challenge = (() => {
     const e = C.team[i], now = e[2] || [], item = id.startsWith("item:"), it = item && Items.get(id.slice(5)), many = it && (it.slot === "potion" || it.slot === "gear"), old = item ? now.find(t => t.startsWith(id + ":")) : now.includes(id) ? id : null, n = old && item ? +old.split(":")[2] : 0;
     if (old && !many) return "Already has it.";
     const kind = /^tip:(?!res:)[a-z]+:/.exec(id), rest = now.filter(t => t !== old && !(kind && t.startsWith(kind[0]))), next = rest.concat(item ? `${id}:${n + 1}` : id);
-    if (n >= 5) return "Five of one kind is the limit.";
+    if (n >= 5) return "Five of one kind is the limit."; if (it && it.upgrade && Arms.same(A.sheet(e[0]), now, next)) return "That weapon is already +3.";
     if (Shop.total(C.team.map((r, k) => k === i ? [r[0], r[1], next] : r)) > C.credits) return "Not enough credits.";
-    const bad = item && Extras.dress(A.sheet(e[0]), next, {}).unused.find(x => x[0] === id.slice(5)); if (bad) return `Cannot use it: ${bad[1]}.`;
+    const bad = (item || id.startsWith("feat:")) && Extras.dress(A.sheet(e[0]), next, {}).unused.find(x => x[0] === (item ? id.slice(5) : id)); if (bad) return `Cannot use it: ${bad[1]}.`;
     e[2] = next; changed();
   }
+  const openArms = i => { const e = C.team[i], s = A.sheet(e[0]); Arms.open({ name: s.name, sheet: s, get: () => e[2] || [], set: l => { e[2] = l; if (!l.length) e.length = 2; changed(); } }); };
   let box;
   function openGear(i) {
     if (!box) { box = document.createElement("dialog"); box.className = "popup"; box.id = "cshop"; document.body.append(box); }
-    const e = C.team[i], s = A.sheet(e[0]), groups = { "": "Everything", buff: "Blessings", tip: "Training", v: "Variants", item: "Items" }, kindOf = t => t.startsWith("item:") ? "item" : t.startsWith("tip:") ? "tip" : t.startsWith("v-") ? "v" : "buff";
+    const e = C.team[i], s = A.sheet(e[0]), groups = { "": "Everything", buff: "Blessings", tip: "Training", v: "Variants", feat: "Feats", item: "Items" }, kindOf = t => t.startsWith("feat:") ? "feat" : t.startsWith("item:") ? "item" : t.startsWith("tip:") ? "tip" : t.startsWith("v-") ? "v" : "buff";
     box.setAttribute("aria-label", "Buffs and gear for " + s.name);
     box.innerHTML = `<div class="stack"><div class="row between"><h2>Buffs and gear for ${esc(s.name)}${e[1] > 1 ? ` (all ${e[1]})` : ""}</h2><button class="btn" data-x>Done</button></div><p><b data-l></b> credits left. <span class="dim small">Prices suit this buyer: the same thing costs more on someone stronger.</span></p><div class="fields"><label>Search<input data-q value="${esc(look.q)}" placeholder="Name or effect"></label><label>Kind<select data-k>${Object.entries(groups).map(([k, n]) => `<option value="${k}"${k === look.kind ? " selected" : ""}>${n}</option>`).join("")}</select></label></div><p class="small" data-s role="status"></p><div class="items" data-list></div></div>`;
     const el = q => box.querySelector(q), info = t => Extras.buff(t.startsWith("item:") ? t + ":1" : t);
+    const suits = t => !t.startsWith("feat:") || !Extras.dress(s, (e[2] || []).filter(x => x !== t).concat(t), {}).unused.some(x => x[0] === t);   // only the feats this one could use
     /* What this one adds to the bill, counting what is already there. */
     const extra = t => { const now = e[2] || [], item = t.startsWith("item:"), old = item && now.find(x => x.startsWith(t + ":")), kind = /^tip:(?!res:)[a-z]+:/.exec(t), rest = now.filter(x => x !== old && !(kind && x.startsWith(kind[0]))); return now.includes(t) ? Shop.row(e) - Shop.row([e[0], e[1], now.filter(x => x !== t)]) : Shop.row([e[0], e[1], rest.concat(item ? `${t}:${(old ? +old.split(":")[2] : 0) + 1}` : t)]) - Shop.row(e); };
     const list = () => {
       const q = look.q.trim().toLowerCase(), L = left(); el("[data-l]").textContent = num(L);
-      const hit = Shop.LIST.map(t => [t, info(t), extra(t)]).filter(([t, b]) => b && (!look.kind || kindOf(t) === look.kind) && (b.name + " " + b.text).toLowerCase().includes(q)).sort((a, b) => a[2] - b[2]);
+      const hit = Shop.LIST.map(t => [t, info(t), extra(t)]).filter(([t, b]) => b && (!look.kind || kindOf(t) === look.kind) && suits(t) && (b.name + " " + b.text).toLowerCase().includes(q)).sort((a, b) => a[2] - b[2]);
       el("[data-list]").innerHTML = hit.map(([t, b, p]) => { const own = (e[2] || []).find(x => x === t || x.startsWith(t + ":")); return `<div class="item"><div><b>${esc(b.name)}</b>${own ? ` <span class="small">owned${t.startsWith("item:") && own.split(":")[2] > 1 ? " x" + own.split(":")[2] : ""}</span>` : ""}<p class="small dim">${esc(b.text)}</p></div><div class="row" style="flex-wrap:nowrap">${own ? `<button class="btn tiny" data-back="${esc(own)}" aria-label="Sell ${esc(b.name)}">Sell</button>` : ""}<button class="btn tiny" data-buy="${esc(t)}" ${p > L ? "disabled" : ""} aria-label="Buy ${esc(b.name)} for ${num(p)}">${num(p)}</button></div></div>`; }).join("") || `<p class="dim">Nothing matches that.</p>`;
     };
     box.oninput = q => { if ("q" in q.target.dataset) { look.q = q.target.value; list(); } }; box.onchange = q => { if ("k" in q.target.dataset) { look.kind = q.target.value; list(); } };
@@ -166,7 +169,7 @@ const Challenge = (() => {
     if (d.cd === "new") { clearFight(); fresh(C.credits, C.hard); draw(); scrollTo(0, 0); }
     else if (d.cd === "link") { const u = location.href.split("#")[0] + `#challenge/${C.credits}-${C.hard}-${C.seed}`; (navigator.clipboard ? navigator.clipboard.writeText(u) : Promise.reject()).then(() => A.toast("Link copied. It gives the same enemy and credits."), () => prompt("Copy this link", u)); }
     else if (d.cd === "pick") shopping(d.v);
-    else if (d.cd === "gear") openGear(i);
+    else if (d.cd === "gear") openGear(i); else if (d.cd === "arms") openArms(i);
     else if (d.cd === "see") A.show(d.ref);
     else if (d.cd === "less") { if (--C.team[i][1] < 1) C.team.splice(i, 1); changed(); }
     else if (d.cd === "more") { if (count(C.team) < MOST && Shop.row([C.team[i][0], 1, C.team[i][2]]) <= left()) C.team[i][1]++; changed(); }

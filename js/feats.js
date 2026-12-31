@@ -4,7 +4,7 @@
 const FEATS = (() => {
   const L = {}, add = (id, name, group, text, o) => { L[id] = Object.assign({ id, name, group, text, own: 1 }, o); }, SRD = { own: 0 };
   const arms = s => s.abilities.filter(a => a.weapon && a.attack != null && !a.multi && !a.item), up = (a, n) => { a.dmg[0][0] += "+" + n; };
-  const shield = b => b.w.shield ? "" : "needs a shield", casts = b => b.cast ? "" : "casts no spells", heavy = b => b.w.fin || b.w.range || b.cls === "monk" ? "needs a heavier melee weapon" : "", bow = b => b.w.range ? "" : "needs a bow", light = b => b.w.fin || b.cls === "monk" ? "" : "needs a light, quick weapon", had = (b, k) => (b.styles || []).includes(k) ? "already has it as a fighting style" : "", armoured = b => ["heavy", "medium", "light"].includes(b.armour) ? "" : "wears no armour";
+  const shield = b => b.w.shield ? "" : "needs a shield", casts = b => b.cast ? "" : "casts no spells", heavy = b => b.w.fin || b.w.range || b.cls === "monk" ? "needs a heavier melee weapon" : "", bow = b => b.w.range ? "" : "needs a ranged weapon", light = b => b.w.fin || b.cls === "monk" ? "" : "needs a light, quick weapon", had = (b, k) => (b.styles || []).includes(k) ? "already has it as a fighting style" : "", armoured = b => ["heavy", "medium", "light"].includes(b.armour) ? "" : "wears no armour";
   const learn = (stat, cantrip, spell) => ({ own: 0, f: b => { const m = Math.max(b.m(stat), 1), c = { dc: 8 + b.pb + m, atk: b.pb + m, mod: m, level: b.L }; for (const [n, per] of [[cantrip, 0], [spell, 1]]) for (const a of makeSpell(n, per ? Object.assign({ per }, c) : c)) { if (b.abilities.some(x => x.id === a.id) || b.spells.includes(n) && !per) continue; a.id = "feat-" + a.id; b.abilities.push(a); } } });
 
   const R = "Reactions";
@@ -22,12 +22,13 @@ const FEATS = (() => {
 
   const W = "Fighting";
   add("savage", "Savage Attacker", W, "Once a turn, roll weapon damage twice and keep the better.", { own: 0, f: b => { b.t.savage = 1; } });
-  add("archery", "Archery", W, "+2 to hit with ranged weapons.", { own: 0, need: b => bow(b) || had(b, "archery"), after: s => { for (const a of arms(s)) if (!a.melee && /bow/i.test(a.name)) a.attack += 2; } });
+  add("archery", "Archery", W, "+2 to hit with ranged weapons.", { own: 0, need: b => bow(b) || had(b, "archery"), after: s => { for (const a of arms(s)) if (!a.melee && a.ammo) a.attack += 2; } });
   add("defence", "Defence", W, "+1 AC in armour.", { own: 0, need: b => armoured(b) || had(b, "defence"), after: s => { s.ac++; } });
   add("great-weapon", "Great Weapon Fighting", W, "Damage dice of a two-handed weapon never count as less than 3.", { own: 0, need: b => STYLES["great-weapon"].need(b.w) || had(b, "great-weapon"), f: b => { b.t.greatWeapon = 1; } });
-  add("two-weapon", "Two-Weapon Fighting", W, "The off-hand strike adds your ability score to damage.", { own: 0, need: b => (b.w.two ? "" : "needs two weapons") || had(b, "two-weapon"), after: (s, b) => { const o = s.abilities.find(a => a.id === "off-hand"); if (o) up(o, Math.max(0, b.m("dex"))); } });
+  add("two-weapon", "Two-Weapon Fighting", W, "The off-hand strike adds your ability score to damage.", { own: 0, need: b => (b.w.two ? "" : "needs two weapons") || had(b, "two-weapon"), after: (s, b) => { const o = s.abilities.find(a => a.id === "off-hand"); if (o) up(o, Math.max(0, b.m(b.w.fin ? "dex" : "str"))); } });
   add("heavy-swing", "Heavy Swing", W, "Trades 5 to hit for 10 damage with a heavy melee weapon, whenever the odds favour it.", { need: heavy, f: b => { b.t.heavySwing = 1; } });
-  add("long-shot", "Long Shot", W, "Trades 5 to hit for 10 damage with a bow, whenever the odds favour it.", { need: bow, f: b => { b.t.longShot = 1; } });
+  add("long-shot", "Long Shot", W, "Trades 5 to hit for 10 damage with a ranged weapon, whenever the odds favour it.", { need: bow, f: b => { b.t.longShot = 1; } });
+  add("quick-loader", "Quick Loader", W, "Reloads crossbows and firearms in no time, so Extra Attack works with them.", { need: b => !b.w.load ? "needs a crossbow or firearm" : b.quickLoad ? "already reloads that fast" : b.extra > 1 ? "" : "only helps with Extra Attack", f: b => { b.quickLoad = 1; } });
   add("follow-through", "Follow Through", W, "A critical hit or a kill gives one more swing as a bonus action.", { f: b => { b.t.cleave = 1; } });
   add("bull-rush", "Bull Rush", W, "A charge adds 1d8 damage and can knock the target down.", { need: b => b.w.range ? "needs a melee weapon" : "", after: (s, b) => { for (const a of arms(s)) if (a.melee && (a.id === "w" || a.id === "fist")) a.charge = { dmg: "1d8", dc: 8 + b.pb + Math.max(b.m("str"), b.m("dex")) }; } });
   add("shield-bash", "Shield Bash", W, "After attacking, shove with your shield as a bonus action to knock someone down.", { need: shield, f: b => b.add({ id: "feat-bash", name: "Shield Bash", cost: "bonus", follow: 1, range: 5, save: { stat: "str", dc: 8 + b.pb + b.m("str") }, status: { name: "Prone", conds: ["prone"], until: "stand", rounds: 99 } }) });
