@@ -186,7 +186,7 @@ impl<'a> Fight<'a> {
         let (mut bs, mut b) = (rate(ux, uy) + 10.0, None);
         for y in 0.max(uy - r)..=(self.h - 1).min(uy + r) { for x in 0.max(ux - r)..=(self.w - 1).min(ux + r) {
             let g = ground[(y * self.w + x) as usize];
-            if (x, y) == (ux, uy) || (g != 1 && g != 2) || !self.free(u, x, y) { continue; }
+            if (x, y) == (ux, uy) || (g != 1 && g != 2) || !self.free(u, x, y) || !self.gap(n, x, y) { continue; }
             let s = rate(x, y);
             if s > bs && self.see_unit(x, y, n, u) != 1 { bs = s; b = Some((x, y)); }
         } }
@@ -373,6 +373,7 @@ impl<'a> Fight<'a> {
         }
         if let Some(d) = &ab.zone {
             let cells = if d.follow { None } else { Some(o.cells.clone().unwrap_or_else(|| Rc::new(self.aura_cells(u, ab.area.map_or(0, |a| a.size))))) };
+            if let (2, Some(c)) = (d.solid, &cells) { let w = self.w; self.cracks.retain(|q| !c.has(q.0 as i32 % w, q.0 as i32 / w)); }
             let z = self.z.len();
             self.z.push(Zone { def: d, up: Self::zone_up(ab, o.slot), src: u, left: d.left, hit: vec![-1; self.u.len()], conc, cells, c: if d.follow { -1 } else { o.c }, area: ab.area, pool: d.pool, innate: false, memo: vec![] });
             self.zones.push(z);
@@ -647,6 +648,46 @@ impl<'a> Fight<'a> {
         self.say(Ev::Buff, u);
         true
     }
+    /// No way round: hack at the stone.
+    fn batter(&mut self, u: usize) -> bool {
+        self.look(u);
+        let (sh, f, un) = (self.sh(u), self.foes(u), self.u[u].n);
+        let mut best: Option<&'a Ability> = None;
+        for a in &sh.abilities {
+            if a.cost == Cost::Action && !a.daily && matches!(a.limit, Limit::None) && a.avg > 0.0 && a.side != Side::Ally && a.needs.map_or(true, |k| self.has_key(u, k)) && best.map_or(true, |b| a.avg > b.avg) { best = Some(a); }
+        }
+        let Some(a) = best else { return false };
+        if f.is_empty() { return false; }
+        let far = a.range.max(5);
+        let (mut at, mut bs) = (None, i32::MAX);
+        for c in 0..(self.w * self.h) as usize {
+            if !self.solid.as_ref().map_or(false, |s| s[c]) { continue; }
+            let (x, y) = self.xy(c);
+            let s = f.iter().map(|&e| self.from(x, y, 1, e)).min().unwrap_or(0) + self.from(x, y, 1, u);
+            if s >= bs { continue; }
+            let p = self.reach.iter().map(|&p| p as usize).find(|&p| { let (px, py) = self.xy(p); Self::dist(px, py, un, x, y, 1) <= far && self.los(p, c) != 1 });
+            if let Some(p) = p { bs = s; at = Some((c, p)); }
+        }
+        let Some((c, p)) = at else { return false };
+        if !self.walk(u, p) { return true; }
+        let blows: Vec<&'a Ability> = if a.parts.is_empty() { vec![a; a.count.max(1) as usize] } else { a.parts.iter().map(|&k| &sh.abilities[k]).collect() };
+        let mut d = 0;
+        for q in blows { if q.save.is_some() || self.r.die(20) + q.attack.unwrap_or(0) >= 15 { for &(dice, _) in &q.dmg { d += self.r.roll(dice, false); } } }
+        let k = match self.cracks.iter().position(|q| q.0 == c) { Some(k) => k, None => { self.cracks.push((c, 0)); self.cracks.len() - 1 } };
+        self.cracks[k].1 += d;
+        if self.cracks[k].1 >= 90 {                                         // a hole as wide as whoever made it
+            let (cx, cy) = self.xy(c);
+            for z in self.zones.clone() {
+                if self.z[z].def.solid != 2 { continue; }
+                let Some(mut cells) = self.z[z].cells.as_deref().filter(|q| q.has(cx, cy)).cloned() else { continue };
+                for y in cells.y0..cells.y0 + cells.h { for x in cells.x0..cells.x0 + cells.w { if Self::dist(x, y, 1, cx, cy, 1) / 5 < un { cells.set(x, y, false); } } }
+                self.z[z].cells = Some(Rc::new(cells));
+            }
+            self.redraw();
+        }
+        self.say(Ev::Door, u);
+        true
+    }
     pub(crate) fn carry_on(&mut self, u: usize, left: Rest, first: Option<Opt>) {
         let (mut act, Rest { mut more, mut quick, mut surge, mut dashed }) = (true, left);
         let slowed = self.mod_any(u, |m| m.one_attack);
@@ -701,7 +742,12 @@ impl<'a> Fight<'a> {
             if let Some(b) = b { self.u[u].bon = false; self.use_option(u, b); continue; }
             if !act { break; }
             // Nothing in range: close in, dashing if that is all that is left to do.
-            if dashed < 1.0 { dashed = if self.u[u].mv > 0 && self.approach(u, self.u[u].mv) { 1.0 } else { 2.0 }; continue; }
+            if dashed < 1.0 {
+                if self.u[u].mv > 0 && self.approach(u, self.u[u].mv) { dashed = 1.0; continue; }
+                if self.solid.is_some() && self.best(u, Cost::Action, |_| true).is_none() && self.batter(u) { act = false; self.u[u].fought = true; continue; }
+                dashed = 2.0;                                               // cannot get any closer
+                continue;
+            }
             let extra = self.speed(u);
             if extra <= 0 { break; }
             act = false;

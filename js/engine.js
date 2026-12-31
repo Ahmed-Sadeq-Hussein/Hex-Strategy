@@ -732,7 +732,7 @@ function EngineFactory() {
         const kid = units[units.length - 1], ground = terrain(kid.n, gait(kid)), c = body || u, R0 = Math.min(Math.max(W, H), Math.ceil((body ? 10 : m.range) / 5) + 1);
         let at = null, bs = 1e9;
         for (let y = Math.max(0, c.y - R0); y <= Math.min(H - 1, c.y + R0); y++) for (let x = Math.max(0, c.x - R0); x <= Math.min(W - 1, c.x + R0); x++) {
-          if (ground[y * W + x] !== 1 && ground[y * W + x] !== 2 || !free(kid, x, y) || (!body && dist(x, y, kid.n, u.x, u.y, u.n) > m.range)) continue;
+          if (ground[y * W + x] !== 1 && ground[y * W + x] !== 2 || !free(kid, x, y) || (solid && !gap(kid, x, y)) || (!body && dist(x, y, kid.n, u.x, u.y, u.n) > m.range)) continue;
           let near = 99; for (const e of F) near = Math.min(near, dist(x, y, kid.n, e.x, e.y, e.n));
           const s = body ? dist(x, y, kid.n, body.x, body.y, body.n) : Math.abs(near - (kid.sh.ranged ? 30 : 5)) + dist(x, y, kid.n, u.x, u.y, u.n) * 0.1;
           if (s < bs && seeFrom(x, y, kid.n, u) !== 1) { bs = s; at = [x, y]; }
@@ -1745,7 +1745,7 @@ function EngineFactory() {
       };
       let bs = rate(u.x, u.y) + 10, b = -1;
       for (let y = Math.max(0, u.y - R0); y <= Math.min(H - 1, u.y + R0); y++) for (let x = Math.max(0, u.x - R0); x <= Math.min(W - 1, u.x + R0); x++) {
-        const p = y * W + x; if (p === here || (g[p] !== 1 && g[p] !== 2) || !free(u, x, y)) continue;
+        const p = y * W + x; if (p === here || (g[p] !== 1 && g[p] !== 2) || !free(u, x, y) || (solid && !gap(u, x, y))) continue;
         const s = rate(x, y); if (s > bs && seeFrom(x, y, u.n, u) !== 1) { bs = s; b = p; }
       }
       if (b < 0) return false;

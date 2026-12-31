@@ -467,6 +467,41 @@ impl<'a> Fight<'a> {
     pub(crate) fn best(&mut self, u: usize, cost: Cost, only: impl Fn(&Ability) -> bool) -> Option<Opt> { self.options(u, cost, only, false).pop() }
     /// A spell aimed at one enemy needs to see it.
     fn sightless(&self, u: usize, ab: &Ability) -> bool { ab.spell.is_some() && ab.attack.is_none() && ab.area.is_none() && ab.zone.is_none() && ab.side == Side::Foe && self.has(u, cond::BLINDED) && self.sh(u).blind == 0 }
+    /// Does a line of stone stand between these two bodies?
+    fn crosses(&self, cells: &Cells, a: usize, b: usize) -> bool {
+        let mid = |q: (i32, i32, i32)| (q.0 as f64 + (q.2 - 1) as f64 / 2.0, q.1 as f64 + (q.2 - 1) as f64 / 2.0);
+        let ((ax, ay), (bx, by)) = (mid(self.body(a)), mid(self.body(b)));
+        let n = 1f64.max(((bx - ax).abs().max((by - ay).abs()) * 3.0).ceil());
+        (0..=n as i32).any(|i| cells.has(round(ax + (bx - ax) * i as f64 / n), round(ay + (by - ay) * i as f64 / n)))
+    }
+    fn closest(&self, t: usize, l: &[usize]) -> usize { l.iter().copied().fold(NONE, |b, m| if b == NONE || self.ud(t, m) < self.ud(t, b) { m } else { b }) }
+    /// Walls that stop movement: worth it when they split the enemy, so part of it can be beaten first.
+    fn walls(&mut self, u: usize, ab: &Ability, area: &Area, f: &[usize], my: &[usize]) -> Vec<(f64, Cells, i32, usize)> {
+        let mut out = vec![];
+        if f.len() < 2 || my.is_empty() { return out; }
+        let n = self.est().min(3.0);
+        for &e in f.iter().take(8) {
+            let m = self.closest(e, my);
+            if self.ud(e, m) < 15 { continue; }
+            let ((ex, ey, en), (mx, my_, _)) = (self.body(e), self.body(m));
+            let (dx, dy, k) = ((mx - ex) as f64, (my_ - ey) as f64, (en - 1) as f64 / 2.0);
+            let (cx, cy) = (round(ex as f64 + k + dx * 0.4), round(ey as f64 + k + dy * 0.4));
+            let d = [(0.0, 1.0), (1.0, -1.0), (1.0, 0.0), (1.0, 1.0)][round(dy.atan2(dx) * 4.0 / std::f64::consts::PI).rem_euclid(4) as usize];
+            let c = cy * self.w + cx;
+            if self.m.ground[c as usize] == 1 { continue; }
+            let cells = self.area_cells(area, cx as f64, cy as f64, d.0, d.1);
+            if self.u.iter().any(|v| !v.dead && v.x >= 0 && cells.touch(v.x, v.y, v.n)) { continue; }
+            let Some(s) = self.spot(u, (cx, cy, 1), ab.range) else { continue };
+            let (x, y) = self.xy(s.p);
+            if cells.touch(x, y, self.u[u].n) { continue; }
+            let (mut v, mut open) = (0.0, false);
+            for &q in f { let t = self.sh(q); if self.crosses(&cells, q, self.closest(q, my)) { v += t.threat * 0.5 * n * if t.fly > 0 || t.blinks { 0.2 } else { 1.0 }; } else { open = true; } }
+            for &q in my { if self.crosses(&cells, q, self.closest(q, f)) { v -= self.sh(q).threat * 0.5 * n; } }
+            if !open { v *= 0.3; }
+            out.push((v + 0f64.min(s.s), cells, c, s.p));
+        }
+        out
+    }
     /// The best option on its own, or with `all` every one that is worth anything, in the order they were found.
     fn options(&mut self, u: usize, cost: Cost, only: impl Fn(&Ability) -> bool, all_of_them: bool) -> Vec<Opt> {
         self.aim(u);
@@ -529,6 +564,10 @@ impl<'a> Fight<'a> {
                     l.retain(|q| q.1 == u || self.from(x, y, un, q.1) <= ab.range);
                     l.truncate((ab.targets + up * ab.up_targets) as usize);
                     if let Some(s) = better(self, ab, p, l.iter().fold(0.0, |a, q| a + q.0) + 0f64.min(s) - pr, &top) { put(&mut top, Opt { ts: l.iter().map(|q| q.1).collect(), ..opt(s, p) }); }
+                    continue;
+                }
+                if let (Some(a), true) = (ab.area, ab.zone.as_ref().map_or(false, |z| z.solid > 0)) {
+                    for (v, cells, c, p) in self.walls(u, ab, &a, &f, &my) { if let Some(v) = better(self, ab, p, v - pr, &top) { put(&mut top, Opt { cells: Some(Rc::new(cells)), c, ..opt(v, p) }); } }
                     continue;
                 }
                 if let Some(a) = ab.area.filter(|a| ab.special == Special::Sleep || !a.own) { // thrown at a point

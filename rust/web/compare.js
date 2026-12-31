@@ -16,6 +16,8 @@ const Compare = (() => {
   }
   /* Somebody whose only spells are webs and fire. */
   const webby = h => Object.assign({}, h, { abilities: h.abilities.filter(a => a.spell == null || /^(web|burning hands|fireball|fire bolt)$/i.test(a.name)) });
+  /* Somebody whose only big spell is a wall of stone. */
+  function waller(cls, level) { const id = "wall:" + cls + ":" + level; if (!made.has(id)) { const m = makeCharacter({ name: CLASSES[cls].name, cls, level, race: BASE[cls][0], bg: BASE[cls][1], spells: ["wall of stone"] }); m.id = id; m.abilities = m.abilities.filter(a => !a.spell || a.name === "Wall of Stone"); made.set(id, m); } return made.get(id); }
   /* A random but repeatable match-up. Every creature gets a turn before any comes round again. Half of them have a party in it. */
   function matchup(k, P, Q) {
     const R = Engine.rng(k * 7919 + 13), pick = a => a[Math.floor(R() * a.length)], small = Q.filter(m => m.rows.length * m.rows[0].length <= 1600), map = k % 12 === 11 ? pick(Q) : pick(small);
@@ -27,6 +29,10 @@ const Compare = (() => {
     if (k % 20 === 7) {                                                       // webs against fire, which chance alone hardly ever brings together
       const l = 3 + Math.floor(R() * 9), hot = P.filter(m => m.cr >= 1 && m.cr <= l && m.abilities.some(a => a.area && (a.dmg || []).some(d => d[1] === "fire")));
       return { map, sides: [[hero("wizard", l), hero("sorcerer", l), hero("fighter", l)].filter(Boolean).map(webby), side(pick(hot))], plan };
+    }
+    if (k % 40 === 31) {                                                      // stone walls, against several strong enemies who may have to break through
+      const l = 9 + Math.floor(R() * 12), hard = P.filter(m => m.cr >= l * 0.25 && m.cr <= l * 0.6), foe = pick(hard);
+      return { map, sides: [[waller(k % 80 === 31 ? "druid" : "wizard", l), hero("fighter", l), hero("cleric", l)].filter(Boolean), Array(3 + Math.floor(R() * 3)).fill(foe)], plan };
     }
     if (k % 20 === 3) {                                                       // a party against somebody with legendary powers
       const l = 5 + Math.floor(R() * 16), big = P.filter(m => (m.traits || {}).legendary || (m.traits || {}).legRes), fit = big.filter(m => m.cr >= l * 0.6 && m.cr <= l * 1.5), boss = R() < 0.5 && fit.length ? pick(fit) : big[Math.floor(k / 20) % big.length];
@@ -58,7 +64,7 @@ const Compare = (() => {
     }
     return out.join("\n");
   }
-  const RARE = ["burns away", "to counter", "loses concentration", "stands", "Blink", "answers with", "Second", "falls asleep", "drifts", "breaks free", " calls ", " raises ", "disappears", "turns into", "turns back (beaten", "legendary resistance", "legendary action to move", "through hell", "Rage keeps it standing", " pushes ", "lethargic", "turning to stone", "petrified", "lies helpless", ": banished", "is dispelled", "returns to life", "loses the turn (commanded)", "mirror image", "gave itself away", "patron's luck", "Power Word Kill", "Volley", "casts Lesser Restoration", "takes aim"];
+  const RARE = ["burns away", "to counter", "loses concentration", "stands", "Blink", "answers with", "Second", "falls asleep", "drifts", "breaks free", " calls ", " raises ", "disappears", "turns into", "turns back (beaten", "legendary resistance", "legendary action to move", "through hell", "Rage keeps it standing", " pushes ", "lethargic", "turning to stone", "petrified", "lies helpless", ": banished", "is dispelled", "returns to life", "loses the turn (commanded)", "mirror image", "gave itself away", "patron's luck", "Power Word Kill", "Volley", "casts Lesser Restoration", "takes aim", "casts Wall of Stone", "batters the wall", "breaks through the wall"];
   /* A result without the things the Rust engine leaves out. */
   const lean = f => Object.assign({}, f, { log: null, units: (f.units || []).map(u => { const S = Object.assign({}, u.S); delete S.slots; delete S.did; delete S.called; return Object.assign({}, u, { S }); }) });
   /* The first place where two results differ. */

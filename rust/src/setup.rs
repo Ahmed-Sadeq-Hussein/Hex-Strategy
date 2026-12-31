@@ -50,7 +50,9 @@ pub struct Save { pub stat: usize, pub dc: i32, pub half: bool }
 #[derive(Clone, Debug)]
 pub struct ZoneDef {
     pub key: u16, pub any: bool, pub late: bool, pub difficult: bool, pub obscure: bool, pub burns: bool, pub ground: bool, pub step: bool, pub start_only: bool, pub no_cast: bool, pub follow: bool, pub immune_on_save: bool, pub half: bool,
-    pub radius: i32, pub steer: i32, pub drift: i32, pub left: i32, pub pool: i32, pub save: Option<Save>, pub has_dmg: bool, pub dmg: Vec<Dmg>, pub status: Option<StatusDef>, pub ally: Option<StatusDef>,
+    pub radius: i32, pub steer: i32, pub drift: i32, pub left: i32, pub pool: i32,
+    /// 2: stone, which nobody can walk or see through until it is broken.
+    pub solid: i32, pub save: Option<Save>, pub has_dmg: bool, pub dmg: Vec<Dmg>, pub status: Option<StatusDef>, pub ally: Option<StatusDef>,
 }
 #[derive(Clone, Debug)]
 pub struct Rider { pub save: Option<Save>, pub has_dmg: bool, pub dmg: Vec<Dmg>, pub half: bool, pub status: Option<StatusDef>, pub not: u32 }
@@ -173,7 +175,7 @@ impl Reader<'_> {
     fn zone(&mut self) -> ZoneDef {
         ZoneDef {
             key: self.num() as u16, any: self.yes(), late: self.yes(), difficult: self.yes(), obscure: self.yes(), burns: self.yes(), ground: self.yes(), step: self.yes(), start_only: self.yes(), no_cast: self.yes(), follow: self.yes(), immune_on_save: self.yes(), half: self.yes(),
-            radius: self.int(), steer: self.int(), drift: self.int(), left: self.int(), pool: self.int(), save: self.maybe(|r| r.save()), has_dmg: self.yes(), dmg: self.dmgs(), status: self.maybe(|r| r.status()), ally: self.maybe(|r| r.status()),
+            radius: self.int(), steer: self.int(), drift: self.int(), left: self.int(), pool: self.int(), solid: self.int(), save: self.maybe(|r| r.save()), has_dmg: self.yes(), dmg: self.dmgs(), status: self.maybe(|r| r.status()), ally: self.maybe(|r| r.status()),
         }
     }
     fn rider(&mut self) -> Rider { Rider { save: self.maybe(|r| r.save()), has_dmg: self.yes(), dmg: self.dmgs(), half: self.yes(), status: self.maybe(|r| r.status()), not: self.bits() } }

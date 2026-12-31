@@ -44,7 +44,7 @@ pub(crate) const THROUGH: i32 = 9999;
 
 /// Event numbers, matching EVENTS in `js/rust-bridge.js`.
 #[derive(Clone, Copy)]
-pub(crate) enum Ev { Round, Turn, Move, Hit, Miss, Dmg, Dead, Cond, Heal, Buff, Lost, Dash, End, Cast, Save, Down, Death, Conc, Zone, Blink, Form, Spawn, Gone }
+pub(crate) enum Ev { Round, Turn, Move, Hit, Miss, Dmg, Dead, Cond, Heal, Buff, Lost, Dash, End, Cast, Save, Down, Death, Conc, Zone, Blink, Form, Spawn, Gone, Door }
 
 #[derive(Clone)]
 pub struct Rng { a: u32 }
@@ -194,6 +194,8 @@ pub struct Fight<'a> {
     pub(crate) order: Vec<usize>, pub(crate) acting: usize,
     /// Every area made so far, and the ones still there.
     pub(crate) z: Vec<Zone<'a>>, pub(crate) zones: Vec<usize>, fog: Option<Vec<bool>>, boons: bool, set_up: bool,
+    /// Squares filled by conjured stone, or None while there are none, and the damage done to each.
+    pub(crate) solid: Option<Vec<bool>>, pub(crate) cracks: Vec<(usize, i32)>,
     pub(crate) occ: Vec<u8>, pub(crate) cost: Vec<i16>, pub(crate) prev: Vec<i32>, pub(crate) risk: Vec<f64>, pub(crate) near: Vec<u32>, pub(crate) hit: Vec<u32>, pub(crate) score: Vec<f64>, buckets: Vec<Vec<u16>>,
     pub(crate) reach: Vec<u16>, pub(crate) look_key: Vec<i32>, pub(crate) key_buf: Vec<i32>, pub(crate) spots: Vec<(i64, Option<Spot>)>, pub(crate) spot_at: Vec<u16>, pub(crate) seen: Vec<Seen>, pub(crate) seen_mates: Vec<(i32, i32, i32)>, pub(crate) seen_zones: Vec<usize>, pub(crate) keep: bool, pub(crate) gaze: i32, pub(crate) seen_plan: Option<Plan>,
     pub(crate) pull: Vec<f64>, pub(crate) log: bool, trace: Vec<i32>,
@@ -205,7 +207,7 @@ pub struct Fight<'a> {
 }
 
 /// Everything about a fight that can change, put aside while a creature plays a move out in its head.
-pub(crate) struct Saved<'a> { u: Vec<Unit<'a>>, z: Vec<Zone<'a>>, zones: Vec<usize>, order: Vec<usize>, r: Rng, round: i32, pub tick: i32, cur: usize, sid: i32, acting: usize, log: bool }
+pub(crate) struct Saved<'a> { u: Vec<Unit<'a>>, z: Vec<Zone<'a>>, zones: Vec<usize>, order: Vec<usize>, r: Rng, round: i32, pub tick: i32, cur: usize, sid: i32, acting: usize, log: bool, cracks: Vec<(usize, i32)> }
 
 impl<'a> Fight<'a> {
     pub fn new(m: &'a Setup, los: &'a Sight, seed: u32, log: bool) -> Fight<'a> {
@@ -213,7 +215,7 @@ impl<'a> Fight<'a> {
         let u: Vec<Unit> = m.sheets.iter().zip(&m.teams).map(|(s, &team)| Self::unit(m, s, team)).collect();
         let s = vec![Stats::default(); u.len()];
         Fight {
-            m, los, r: Rng::new(seed), w: m.w, h: m.h, u, round: 0, tick: 0, cur: NONE, sid: 0, dawn: false, order: vec![], acting: NONE, z: vec![], zones: vec![], fog: None, boons: false, set_up: false,
+            m, los, r: Rng::new(seed), w: m.w, h: m.h, u, round: 0, tick: 0, cur: NONE, sid: 0, dawn: false, order: vec![], acting: NONE, z: vec![], zones: vec![], fog: None, boons: false, set_up: false, solid: None, cracks: vec![],
             occ: vec![0; c], cost: vec![-1; c], prev: vec![-1; c], risk: vec![0.0; c], near: vec![0; c], hit: vec![0; c], score: vec![f64::NAN; c], buckets: vec![],
             reach: vec![], look_key: vec![], key_buf: vec![], spots: vec![], spot_at: vec![0; 4096], seen: vec![], seen_mates: vec![], seen_zones: vec![], keep: false, seen_plan: None, gaze: 0, pull: vec![], log, trace: vec![], seed, trial: false, s, curve: vec![],
         }
@@ -297,6 +299,24 @@ impl<'a> Fight<'a> {
     pub(crate) fn ud(&self, a: usize, b: usize) -> i32 { let p = &self.u[a]; self.from(p.x, p.y, p.n, b) }
     /// 1 blocked, 2 clear, 3 half cover.
     pub(crate) fn los(&self, a: usize, b: usize) -> u8 {
+        let r = self.map_los(a, b);
+        if r != 1 && self.solid.as_ref().map_or(false, |s| self.walled(s, a.min(b), a.max(b))) { 1 } else { r }
+    }
+    /// Does conjured stone stand in between?
+    fn walled(&self, solid: &[bool], a: usize, b: usize) -> bool {
+        let ((ax, ay), (bx, by)) = (self.xy(a), self.xy(b));
+        let n = (bx - ax).abs().max((by - ay).abs()) * 3;
+        (1..n).any(|i| {
+            let c = (round(ay as f64 + ((by - ay) * i) as f64 / n as f64) * self.w + round(ax as f64 + ((bx - ax) * i) as f64 / n as f64)) as usize;
+            c != a && c != b && solid[c]
+        })
+    }
+    /// Is there no conjured stone where a body of size `n` would stand?
+    pub(crate) fn gap(&self, n: i32, x: i32, y: i32) -> bool {
+        self.solid.as_ref().map_or(true, |s| !(0..n).any(|i| (0..n).any(|j| s[((y + i) * self.w + x + j) as usize])))
+    }
+    /// The same for the map alone, which never changes.
+    fn map_los(&self, a: usize, b: usize) -> u8 {
         if a == b { return 2; }
         let (a, b) = if a > b { (b, a) } else { (a, b) };
         let k = a * (self.w * self.h) as usize + b;
@@ -353,7 +373,7 @@ impl<'a> Fight<'a> {
         if x < 0 || y < 0 || x + n > self.w || y + n > self.h { return false; }
         let fly = self.sh(i).fly > 0;
         for a in 0..n { for b in 0..n { let g = self.m.ground[((y + a) * self.w + x + b) as usize]; if g == 1 || (g == 5 && !fly) { return false; } } }
-        true
+        self.gap(n, x, y)
     }
     pub(crate) fn free(&self, i: usize, x: i32, y: i32) -> bool { self.free_as(i, self.u[i].n, x, y) }
     fn free_as(&self, i: usize, n: i32, x: i32, y: i32) -> bool {
@@ -382,8 +402,8 @@ impl<'a> Fight<'a> {
         self.redraw();
         if self.set_up { self.auras(); }
     }
-    /// Works out again where there is fog.
-    fn redraw(&mut self) {
+    /// Works out again where there is fog and stone.
+    pub(crate) fn redraw(&mut self) {
         self.look_key.clear();
         self.boons = self.zones.iter().any(|&z| self.z[z].def.ally.is_some());
         let mut fog: Option<Vec<bool>> = None;
@@ -395,6 +415,15 @@ impl<'a> Fight<'a> {
             for y in c.y0..c.y0 + c.h { for x in c.x0..c.x0 + c.w { if c.has(x, y) { f[(y * self.w + x) as usize] = true; } } }
         }
         self.fog = fog;
+        let mut solid: Option<Vec<bool>> = None;
+        for &z in &self.zones {
+            let q = &self.z[z];
+            if q.def.solid == 0 { continue; }
+            let Some(c) = &q.cells else { continue };
+            let f = solid.get_or_insert_with(|| vec![false; (self.w * self.h) as usize]);
+            for y in c.y0..c.y0 + c.h { for x in c.x0..c.x0 + c.w { if c.has(x, y) { f[(y * self.w + x) as usize] = true; } } }
+        }
+        self.solid = solid;
     }
     /// Auras that help allies: on while inside, gone when outside.
     fn auras(&mut self) {
@@ -428,7 +457,7 @@ impl<'a> Fight<'a> {
         let ok = fly || sh.imm >> m.hazard.1 & 1 == 1 || m.ground[start] == 4;
         let steps = m.steps[slot(sh.n, fly) * 2 + ok as usize].as_ref().unwrap();
         let slow: Vec<usize> = self.zones.iter().copied().filter(|&z| self.z[z].def.difficult && self.zone_hits(z, i)).collect();
-        let un = self.u[i].n;
+        let (un, walls) = (self.u[i].n, self.solid.is_some());
         self.occ.fill(0);
         if !ghost {
             let team = self.u[i].team;
@@ -456,6 +485,10 @@ impl<'a> Fight<'a> {
                     let t = to as usize;
                     let o = self.occ[t];
                     if o == 2 { continue; }
+                    if walls {
+                        let ((x, y), (px, py)) = (self.xy(t), self.xy(p));
+                        if !self.gap(un, x, y) || (x != px && y != py && !(self.gap(un, x, py) && self.gap(un, px, y))) { continue; }
+                    }
                     let mut k = if o != 0 { 2 } else { k as i32 };
                     if k == 1 && !slow.is_empty() { let (x, y) = self.xy(t); if slow.iter().any(|&z| self.zone_at(z, x, y, un)) { k = 2; } }
                     let nc = c as i32 + k;
@@ -715,7 +748,7 @@ impl<'a> Fight<'a> {
             for y in 0.max(cy - r)..=(self.h - 1).min(cy + r) { for x in 0.max(cx - r)..=(self.w - 1).min(cx + r) {
                 let g = ground[(y * self.w + x) as usize];
                 let d = Self::dist(x, y, sh.n, ux, uy, un);
-                if (g != 1 && g != 2) || !self.free(kid, x, y) || (body.is_none() && d > s.range) { continue; }
+                if (g != 1 && g != 2) || !self.free(kid, x, y) || !self.gap(sh.n, x, y) || (body.is_none() && d > s.range) { continue; }
                 let v = match body {
                     Some(b) => self.from(x, y, sh.n, b) as f64,
                     None => { let near = foes.iter().fold(99, |n, &e| n.min(self.from(x, y, sh.n, e))); (near - if sh.ranged { 30 } else { 5 }).abs() as f64 + d as f64 * 0.1 }
@@ -996,11 +1029,11 @@ impl<'a> Fight<'a> {
     }
     /* --- thinking ahead --- */
     pub(crate) fn save_all(&self) -> Saved<'a> {
-        Saved { u: self.u.clone(), z: self.z.clone(), zones: self.zones.clone(), order: self.order.clone(), r: self.r.clone(), round: self.round, tick: self.tick, cur: self.cur, sid: self.sid, acting: self.acting, log: self.log }
+        Saved { u: self.u.clone(), z: self.z.clone(), zones: self.zones.clone(), order: self.order.clone(), r: self.r.clone(), round: self.round, tick: self.tick, cur: self.cur, sid: self.sid, acting: self.acting, log: self.log, cracks: self.cracks.clone() }
     }
     pub(crate) fn load_all(&mut self, s: &Saved<'a>) {
         self.u.clone_from(&s.u); self.z.clone_from(&s.z); self.zones.clone_from(&s.zones); self.order.clone_from(&s.order);
-        self.r = s.r.clone(); self.round = s.round; self.tick = s.tick; self.cur = s.cur; self.sid = s.sid; self.acting = s.acting; self.log = s.log;
+        self.r = s.r.clone(); self.round = s.round; self.tick = s.tick; self.cur = s.cur; self.sid = s.sid; self.acting = s.acting; self.log = s.log; self.cracks.clone_from(&s.cracks);
         self.redraw();
     }
     /// How well a side is doing, from 0 to 1: fighting strength times staying power, compared with the enemy's.

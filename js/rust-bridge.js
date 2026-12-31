@@ -8,7 +8,7 @@ function RustBridgeFactory(Engine) {
   const TYPES = ["bludgeoning", "piercing", "slashing", "acid", "cold", "fire", "force", "lightning", "necrotic", "poison", "psychic", "radiant", "thunder", "nonmagical", "all"];
   const CONDS = ["blinded", "charmed", "grappled", "incapacitated", "paralyzed", "petrified", "poisoned", "prone", "restrained", "stunned", "unconscious", "frightened", "invisible", "fleeing", "stuck", "halted", "banished"];
   const STATS = ["str", "dex", "con", "int", "wis", "cha"];
-  const EVENTS = ["round", "turn", "move", "hit", "miss", "dmg", "dead", "cond", "heal", "buff", "lost", "dash", "end", "cast", "save", "down", "death", "conc", "zone", "blink", "form", "spawn", "gone"];
+  const EVENTS = ["round", "turn", "move", "hit", "miss", "dmg", "dead", "cond", "heal", "buff", "lost", "dash", "end", "cast", "save", "down", "death", "conc", "zone", "blink", "form", "spawn", "gone", "door"];
   const RANK = { tiny: 0, small: 1, medium: 2, large: 3, huge: 4, gargantuan: 5 };
   const WHEN = ["hit", "swap", "ward", "soak", "guard", "brace", "rebuke", "slip", "avenge", "missed", "breaker", "enter", "counterspell"];
   const SPECIAL = ["", "sleep", "counterspell", "shield", "parry", "cut", "dispel"], SHAPES = ["sphere", "cube", "cone", "line", "wall", "aura"], UNTIL = ["srcStart", "stand", "tgtEnd", "hurt", "aura"];
@@ -17,12 +17,12 @@ function RustBridgeFactory(Engine) {
     "save status heal up area zone grants special pool destroy eager lifesteal corrode halfAt held teleport leave cure when die bonus any ally far self near only half take dire types counter mod summon shape legend push darts noCover once step stepFeet stepSafe after dash raise slay mine sure id name text desc note src tag plus ammo thrown versatile grown mastery").split(" ");
   const STATUS = "name conds mods rounds until saveEnds saveHurt saveStat dc endOnDmg shrug wake escape dot once bound temp tempTurn worsen cap maxSize maxHp only not charm aura crash deft frail images text".split(" ");
   const MODS = "atk atkDice saves dexSave saveDice ac speed advAtk disAtk advAgainst disAgainst saveAdv dmg dmgType meleeOnly resist mark hasteAct oneAttack noReact noCast noHeal".split(" ");
-  const ZONE = "name any late difficult obscure burns ground step startOnly noCast follow immuneOnSave half radius steer drift left pool save dmg status ally look text".split(" ");
+  const ZONE = "name any late difficult obscure burns ground step startOnly noCast follow immuneOnSave half radius steer drift left pool solid save dmg status ally look text".split(" ");
   const FLAGS = "packTactics flyby nimble reckless undeadFort relentless magicRes sunlight lucky warCaster dangerSense evasion courage uncanny elusive strokeOfLuck retaliation multiDefense smite quicken pin cleave greatWeapon savage heavySwing longShot prowess noCrit".split(" ");
   const COUNTS = "extraReact extraAct init initAdv surge critRange brutal indomitable second saveAura survivor stunStrike killTemp plate legendary legRes".split(" ");
   const TRAITS = FLAGS.concat(COUNTS, "cunning aggressive saveAdv saveStatAdv regen sneak martialAdv improvedSmite hitDie deflect divineStrike retaliate stoneEndurance deathBurst alert magicWeapons".split(" "));   // alert only matters for surprise; magicWeapons is already part of the attacks
-  // A build older than OLDEST plays by older rules, so it is not used at all and JavaScript takes over. Format 4 added Foe Slayer: a build without it only refuses those who have it. "refill" matters between fights, never during one.
-  const FORMAT = 4, NEWER = ["hurtOnly", "kiDash", "wideAura", "relentlessRage", "aim", "devotion"], LATER = NEWER.concat("ownLuck", "hurl", "frenzy", "absorb", "foeSlayer", "refill"); const OLDEST = 3; let format = FORMAT;
+  // A build older than OLDEST plays by older rules, so it is not used at all and JavaScript takes over. Format 5 added walls of stone, and values Power Word Kill as a kill. "refill" matters between fights, never during one.
+  const FORMAT = 5, NEWER = ["hurtOnly", "kiDash", "wideAura", "relentlessRage", "aim", "devotion"], LATER = NEWER.concat("ownLuck", "hurl", "frenzy", "absorb", "foeSlayer", "refill"); const OLDEST = 5; let format = FORMAT;
   class Refused extends Error {}
   const no = why => { throw new Refused(why); };
   const known = (o, list, what) => { for (const k in o) if (o[k] != null && o[k] !== false && !list.includes(k)) no(what + " uses " + k); };
@@ -66,7 +66,7 @@ function RustBridgeFactory(Engine) {
     const saving = s => { put(STATS.indexOf(s.stat), s.dc, yes(s.half)); };
     function zone(z, name, at) {
       known(z, ZONE, at + " area");
-      put(key(z.name || name), ...["any", "late", "difficult", "obscure", "burns", "ground", "step", "startOnly", "noCast", "follow", "immuneOnSave", "half"].map(k => yes(z[k])), z.radius || 0, z.steer || 0, z.drift || 0, z.left == null ? 10 : z.left, z.pool || 0);
+      put(key(z.name || name), ...["any", "late", "difficult", "obscure", "burns", "ground", "step", "startOnly", "noCast", "follow", "immuneOnSave", "half"].map(k => yes(z[k])), z.radius || 0, z.steer || 0, z.drift || 0, z.left == null ? 10 : z.left, z.pool || 0, z.solid || 0);
       maybe(z.save, saving); put(yes(z.dmg)); list(z.dmg, dmg); maybe(z.status, s => status(s, at));
       maybe(z.ally, s => status(Object.assign({ until: "aura", aura: 1, rounds: 999 }, s, { name: z.name || name }), at));
     }
@@ -77,7 +77,7 @@ function RustBridgeFactory(Engine) {
     function area(a, at) { known(a, ["shape", "size", "self", "selective", "max", "width"], at + " area"); const k = SHAPES.indexOf(a.shape); if (k < 0) no(at + " has a " + a.shape + " area"); put(k, a.size, yes(a.self), yes(a.selective), a.max || 0, a.width || 5); }
     function ability(sh, a, used) {
       const at = sh.name + ": " + a.name, cost = ["action", "bonus", "reaction", "legendary"].indexOf(a.cost), side = [undefined, "ally", "self"].indexOf(a.side), special = SPECIAL.indexOf(a.special || "");
-      if (cost < 0) no(at + " is a " + a.cost); if (a.dash && a.cost !== "legendary") no(at + " is a dash"); if (a.zone && (a.zone.solid || a.zone.cage)) no(at + " uses solid walls");
+      if (cost < 0) no(at + " is a " + a.cost); if (a.dash && a.cost !== "legendary") no(at + " is a dash"); if (a.zone && (a.zone.cage || a.zone.solid > 2)) no(at + " uses walls of force");
       if (a.shape && a.side === "ally") no(at + " changes a friend's shape");
       known(a, ABILITY, at); if (side < 0) no(at + " is for " + a.side); if (special < 0) no(at + " uses " + a.special);
       put(cost, yes(a.multi), yes(a.attack != null), a.attack || 0, yes(a.weapon), yes(a.melee), yes(a.covered), yes(a.passive), side, a.spell == null ? -1 : a.spell, a.slot || 0, yes(a.grows), yes(a.daily), a.range, a.long || 0, a.avg,
@@ -106,7 +106,7 @@ function RustBridgeFactory(Engine) {
         s.stealth != null ? s.stealth : s.mods.dex + (s.prof || 2) * 2, s.passive || 10 + s.mods.wis, ...STATS.map(k => s.sv[k]), s.dark || 0, s.blind || 0, typeMask(s.res), typeMask(s.imm), typeMask(s.vuln), condMask(s.ci) | (s.ci.includes("frightened") ? 1 << 13 : 0));
       put(yes(T.cunning || T.aggressive), ...FLAGS.map(k => yes(T[k])), ...COUNTS.map(k => T[k] === true ? 1 : T[k] || 0), condMask(T.saveAdv || []), statMask(T.saveStatAdv || []), T.regen ? T.regen.n : 0, T.regen ? typeMask(T.regen.stop) : 0);
       put(...NEWER.map(k => yes(T[k]))); put(T.frenzy || 0, T.absorb ? TYPES.indexOf(T.absorb) : -1); maybe(T.ownLuck, dice); maybe(T.hurl, d => { put(key("Hurl Through Hell")); dice(d); });
-      if (format >= 4) maybe(T.foeSlayer, f => put(f.n, f.types.reduce((q, t) => q | 1 << kind(t), 0))); else if (T.foeSlayer) no(s.name + " uses foeSlayer");
+      maybe(T.foeSlayer, f => put(f.n, f.types.reduce((q, t) => q | 1 << kind(t), 0)));
       for (const k of ["sneak", "martialAdv", "improvedSmite", "hitDie", "deflect"]) maybe(T[k], dice);
       maybe(T.divineStrike, dmg); maybe(T.retaliate, dmg); maybe(T.stoneEndurance, g => { dice(g[0]); put(g[1]); });
       maybe(T.deathBurst, b => { put(b.radius, key("Death Burst")); list(b.dmg, dmg); saving(Object.assign({}, b.save, { half: b.half })); maybe(b.status, x => status(x, s.name)); });
