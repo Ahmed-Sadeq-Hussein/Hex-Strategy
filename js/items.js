@@ -45,6 +45,7 @@ const Items = (() => {
   const cast = (...list) => (s, it, n) => { for (const [name, per, dc, o] of list) for (const a of makeSpell(name, { dc: dc || own(s), atk: (o && o.atk) || hand(s), mod: 3, level: 5, per: per * n })) { if (o) for (const k in o) if (k !== "atk") a[k] = JSON.parse(JSON.stringify(o[k])); a.id = "item-" + it.id + "-" + a.id; a.name = titleCase(name) + " (" + it.name.replace(/^(Wand|Staff|Necklace|Circlet|Helm|Robe|Ring|Oil) of .*/, "$1").toLowerCase() + ")"; put(s, a); } };
   const calls = pick => use({ side: "self", summon: { pick, range: 60, rounds: 100 } });
   const thrown = (dmg, o) => (s, it, n) => put(s, Object.assign({ id: "item-" + it.id, name: it.name, cost: "action", attack: (s.kind === "pc" ? s.prof : 0) + mod(s.abil.dex), melee: false, range: 20, magical: false, dmg, use: { per: n } }, JSON.parse(JSON.stringify(o || {}))));
+  const carries = s => s.shield || (s.built && CLASSES[s.built.cls] && handsOf(s.built).w.shield), needShield = f => (s, it, n) => s.kind === "pc" && !carries(s) ? "not carrying a shield" : f(s, it, n);
   const splash = (area, zone, o) => use(Object.assign({ range: 20, area, zone: Object.assign({ any: 1 }, zone) }, o));
   const PRONE = { name: "Prone", conds: ["prone"], until: "stand", rounds: 99 };
 
@@ -54,7 +55,7 @@ const Items = (() => {
     add("weapon-" + n, "Weapon +" + n, "weapon", r, `+${n} to hit and damage with a melee weapon`, weapon(n)); add("bow-" + n, "Bow or thrown weapon +" + n, "bow", r, `+${n} to hit and damage at range`, weapon(n, null, "bow"));
     add("wraps-" + n, "Fighting Wraps +" + n, "hands2", r, `+${n} to hit and damage with unarmed strikes`, weapon(n, null, "fist"), OWN);
     add("armour-" + n, "Armour +" + n, "armour", ["", "Rare", "Very rare", "Legendary"][n], `+${n} AC`, armour(n));
-    add("shield-" + n, "Shield +" + n, "shield", r, `+${n} AC on top of the shield`, s => { const w = s.built && WEAPONS[s.built.weapon || CLASSES[s.built.cls].weapons[0]]; if (s.kind === "pc" && !(w && w.shield)) return "not carrying a shield"; s.ac += n; });
+    add("shield-" + n, "Shield +" + n, "shield", r, `+${n} AC on top of the shield`, s => { if (s.kind === "pc" && !carries(s)) return "not carrying a shield"; s.ac += n; });
     add("wand-war-" + n, "Wand of the War Mage +" + n, "wand", r, `+${n} to hit with spells`, casting(n, 0), A);
   }
   add("flame-tongue", "Flame Tongue", "weapon", "Rare", "+2d6 fire damage on every hit", weapon(0, rider("2d6", "fire")), A);
@@ -92,8 +93,8 @@ const Items = (() => {
     add("resist-" + t, "Potion of " + n + " Resistance", "potion", "Uncommon", "Resists " + t + " for the fight", drink({ mods: { resist: [t] } }));
   }
   add("archmagi", "Robe of the Archmagi", "armour", "Legendary", "Base AC 15, advantage on saves against magic, +2 to spell attacks and save DC", both(s => { if (!s.abilities.some(a => a.spell != null)) return "casts no spells"; if (s.built && ["sorcerer", "wizard"].includes(s.built.cls)) s.ac += 2; else s.ac = Math.max(s.ac, 15 + mod(s.abil.dex)); s.traits.magicRes = 1; }, casting(2, 2)), A);
-  add("animated-shield", "Animated Shield", "shield", "Very rare", "+2 AC with both hands free (assumes it is already up)", s => { const w = s.built && WEAPONS[s.built.weapon || CLASSES[s.built.cls].weapons[0]]; if (w && w.shield) return "already carrying a shield"; s.ac += 2; }, A);
-  add("spellguard", "Spellguard Shield", "shield", "Very rare", "Advantage on saves against magic", trait({ magicRes: 1 }), A);
+  add("animated-shield", "Animated Shield", "shield", "Very rare", "+2 AC with both hands free (assumes it is already up)", s => { if (carries(s)) return "already carrying a shield"; s.ac += 2; }, A);
+  add("spellguard", "Spellguard Shield", "shield", "Very rare", "Advantage on saves against magic", needShield(trait({ magicRes: 1 })), A);
 
   /* --- worn --- */
   add("cloak-protection", "Cloak of Protection", "cloak", "Uncommon", "+1 AC and saves", both(s => { s.ac++; }, saves(1)), A); add("ring-protection", "Ring of Protection", "ring", "Rare", "+1 AC and saves", both(s => { s.ac++; }, saves(1)), A);
@@ -110,7 +111,7 @@ const Items = (() => {
   add("luckstone", "Stone of Good Luck", "", "Uncommon", "+1 to saves", saves(1), A);
   add("ogre-gauntlets", "Gauntlets of Ogre Power", "hands", "Uncommon", "Strength becomes 19", s => strength(s, 19), A);
   for (const [k, n, v, r] of [["hill", "Hill", 21, "Rare"], ["frost", "Frost", 23, "Very rare"], ["fire", "Fire", 25, "Very rare"], ["cloud", "Cloud", 27, "Legendary"], ["storm", "Storm", 29, "Legendary"]]) add("belt-" + k, `Belt of ${n} Giant Strength`, "belt", r, "Strength becomes " + v, s => strength(s, v), A);
-  add("bracers-defence", "Bracers of Defence", "wrists", "Rare", "+2 AC without armour or shield", s => { if (s.metal || (s.built && !["mage", "monk", "barb"].includes(CLASSES[s.built.cls].armour))) return "wearing armour"; s.ac += 2; }, A);
+  add("bracers-defence", "Bracers of Defence", "wrists", "Rare", "+2 AC without armour or shield", s => { if (carries(s)) return "carrying a shield"; if (s.metal || (s.built && !["mage", "monk", "barb"].includes(CLASSES[s.built.cls].armour))) return "wearing armour"; s.ac += 2; }, A);
   add("bracers-archery", "Bracers of Archery", "wrists", "Uncommon", "+2 damage with bows", s => { const w = singles(s).filter(a => !a.melee && /bow/i.test(a.name)); if (!w.length) return "no bow"; w.forEach(a => { a.dmg[0][0] += "+2"; }); }, A);
   add("speed-boots", "Boots of Speed", "feet", "Rare", "Doubles walking speed (assumes they are already on)", s => { s.speed *= 2; }, A);
   add("winged-boots", "Winged Boots", "feet", "Uncommon", "Flies at walking speed", s => { s.fly = Math.max(s.fly || 0, s.speed); }, A);
@@ -188,7 +189,7 @@ const Items = (() => {
   add("shooting-stars", "Ring of Shooting Stars", "ring", "Very rare", "Three shooting stars: 5d4 fire in a 15-foot cube (Dexterity, DC 15, for half)", use({ per: 3, range: 60, save: { stat: "dex", dc: 15, half: true }, dmg: [["5d4", "fire"]], area: { shape: "cube", size: 15 } }), A);
   add("scarab", "Scarab of Protection", "neck", "Legendary", "Advantage on saves against magic", trait({ magicRes: 1 }), A);
   add("missile-gloves", "Gloves of Missile Snaring", "hands", "Uncommon", "Reaction: cuts the damage of a ranged weapon hit by 1d10 plus Dexterity", s => { if (s.traits.deflect) return "already deflects missiles"; s.traits.deflect = "1d10+" + Math.max(0, mod(s.abil.dex)); }, A);
-  add("arrow-shield", "Arrow-Catching Shield", "shield", "Rare", "Reaction: ranged attacks on you or an ally within 5 feet have disadvantage (simplified)", daily("ward", 99, { self: 1, far: 1 }), A);
+  add("arrow-shield", "Arrow-Catching Shield", "shield", "Rare", "Reaction: ranged attacks on you or an ally within 5 feet have disadvantage (simplified)", needShield(daily("ward", 99, { self: 1, far: 1 })), A);
   add("bead-force", "Bead of Force", "gear", "Rare", "Thrown: 5d4 force in a 10-foot radius (Dexterity, DC 15, for nothing)", use({ range: 60, save: { stat: "dex", dc: 15 }, dmg: [["5d4", "force"]], area: { shape: "sphere", size: 10 } }), { magic: true, many: 1 });
   add("valhalla", "Horn of Valhalla", "", "Rare", "Once: three berserker spirits answer", calls([["berserker", 3]]));
   add("python-staff", "Staff of the Python", "held", "Uncommon", "Turns into a giant constrictor snake", calls([["giant-constrictor-snake", 1]]), { kind: "Wands and staffs", att: 1 });
@@ -201,7 +202,7 @@ const Items = (() => {
   add("quick-return", "Bracers of the Quick Return", "wrists", "Uncommon", "Reaction: strike back when a melee attack misses you", needBlade(reactOf("missed")), AOWN);
   add("last-embers", "Cloak of Last Embers", "cloak", "Rare", "Reaction, three times: 3d8 fire to whoever hurts you (Dexterity, DC 15, for half)", daily("rebuke", 3, { range: 60, save: { stat: "dex", dc: 15, half: true }, dmg: [["3d8", "fire"]] }), AOWN);
   add("sidestep-ring", "Ring of the Sidestep", "ring", "Uncommon", "Reaction, twice: when hurt, appear up to 20 feet away", daily("slip", 2, { teleport: 20 }), AOWN);
-  add("bodyguard-buckler", "Bodyguard's Buckler", "shield", "Uncommon", "Reaction: an attack on an ally within 5 feet has disadvantage", reactOf("ward"), OWN);
+  add("bodyguard-buckler", "Bodyguard's Buckler", "shield", "Uncommon", "Reaction: an attack on an ally within 5 feet has disadvantage", needShield(reactOf("ward")), OWN);
   add("vow-ring", "Vow Ring", "ring", "Rare", "Reaction: take half of a blow meant for an ally within 30 feet", reactOf("guard", { range: 30, take: 1 }), AOWN);
   add("stormglass", "Stormglass Amulet", "neck", "Uncommon", "Reaction, three times: halve acid, cold, fire, lightning or thunder damage", daily("brace", 3), AOWN);
   add("boar-spear", "Boar Spear", "weapon", "Uncommon", "+1. Reaction: strike an enemy as it steps into reach", both(weapon(1), s => arm(s, "blade").length ? reactOf("enter")(s, { id: "boar-spear", name: "Boar Spear", magic: 1 }) : undefined), OWN);
@@ -249,4 +250,23 @@ const Items = (() => {
   let mine = [];
   const kit = id => KITS.concat(mine).find(k => k.id === id) || null;
   return { LIST: L, KITS, get: id => byId.get(id), kit, equip, get mine() { return mine; }, set mine(v) { mine = v; }, words: l => l.filter(([i]) => byId.has(i)).map(([i, n]) => (n > 1 ? n + " x " : "") + byId.get(i).name).join(", ") };
+})();
+
+/* Starting kits, three for each class: what is in the hands and what is in the bag. The first is what ready-made characters carry. Everything in them is ordinary gear. */
+const STARTERS = (() => {
+  const k = (id, name, text, weapon, shield, ...items) => ({ id, name, text, weapon, shield, items: items.map(x => Array.isArray(x) ? x : [x, 1]) }), H = "healing", F = "alchemist-fire", A = "acid-vial", W = "holy-water", N = "net", C = "caltrops", B = "ball-bearings", T = "antitoxin", O = "oil-barrel", S = "smoke-bomb", L = "liquid-courage", D = "parrying-dagger";
+  return {
+    barbarian: [k("raider", "Raider", "A big axe and something that burns", "greataxe", false, H, [F, 2]), k("bulwark", "Shieldbearer", "An axe, a shield and a strong drink", "battleaxe", true, [H, 2], L), k("breaker", "Breaker", "A maul, and a net to hold them still", "maul", false, H, N, O)],
+    bard: [k("performer", "Performer", "A rapier and a few tricks", "rapier", false, H, S, B), k("fencer", "Fencer", "A rapier, with a dagger to turn blows aside", "rapier", false, H, D), k("archer", "Travelling archer", "A bow, and thorns for the road behind", "shortbow", false, H, [C, 2])],
+    cleric: [k("priest", "Priest", "Mace, shield and holy water", "mace", true, H, [W, 2]), k("warpriest", "War priest", "Hammer, shield and courage", "warhammer", true, H, L, F), k("healer", "Healer", "A two-handed hammer and a bag full of potions", "warhammer", false, [H, 4], T)],
+    druid: [k("hermit", "Hermit", "Staff, wooden shield and an antitoxin", "quarterstaff", true, H, T), k("wanderer", "Wanderer", "A staff in both hands and things to slow a chase", "quarterstaff", false, H, [C, 2], N), k("herbalist", "Herbalist", "Staff, shield and extra potions", "quarterstaff", true, [H, 3])],
+    fighter: [k("soldier", "Soldier", "A greatsword and fire to throw", "greatsword", false, H, [F, 2]), k("guard", "Guard", "Longsword, shield and extra potions", "longsword", true, [H, 2], L), k("archer", "Archer", "A longbow, and caltrops to keep them away", "longbow", false, H, [C, 2]), k("duellist", "Duellist", "A rapier and a parrying dagger", "rapier", false, H, D)],
+    monk: [k("pilgrim", "Pilgrim", "Bare hands and a clear head", "unarmed", false, [H, 2], T), k("temple", "Temple guard", "A staff and a net", "quarterstaff", false, H, N), k("shadow", "Night walker", "Bare hands, smoke and ball bearings", "unarmed", false, H, S, B)],
+    paladin: [k("knight", "Knight", "Longsword, shield and holy water", "longsword", true, H, [W, 2]), k("crusader", "Crusader", "A greatsword and fire", "greatsword", false, H, W, F), k("guardian", "Guardian", "Warhammer, shield and extra potions", "warhammer", true, [H, 2], L)],
+    ranger: [k("hunter", "Hunter", "A longbow and a net", "longbow", false, H, N, C), k("skirmisher", "Skirmisher", "Two shortswords and fire", "shortswords", false, H, [F, 2]), k("warden", "Warden", "Rapier, shield and an antitoxin", "rapier", true, [H, 2], T)],
+    rogue: [k("burglar", "Burglar", "Two shortswords, smoke and ball bearings", "shortswords", false, H, S, B), k("poisoner", "Alchemist", "A rapier, acid and fire", "rapier", false, H, A, F), k("sniper", "Sniper", "A shortbow, and caltrops for followers", "shortbow", false, H, [C, 2])],
+    sorcerer: [k("noble", "Runaway noble", "A dagger and good potions", "dagger", false, [H, 2]), k("firebrand", "Firebrand", "More things that burn", "dagger", false, H, [F, 2]), k("escape", "Escape artist", "Smoke and caltrops", "dagger", false, H, S, C)],
+    warlock: [k("occultist", "Occultist", "A dagger, acid and a potion", "dagger", false, H, [A, 2]), k("survivor", "Survivor", "Extra potions and an antitoxin", "dagger", false, [H, 2], T), k("trickster", "Trickster", "Smoke and ball bearings", "dagger", false, H, S, B)],
+    wizard: [k("scholar", "Scholar", "A dagger and good potions", "dagger", false, [H, 2]), k("alchemist", "Alchemist", "Fire and acid in bottles", "dagger", false, H, F, A), k("careful", "Careful traveller", "Things that keep enemies away", "dagger", false, H, [C, 2], B)]
+  };
 })();

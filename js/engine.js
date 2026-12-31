@@ -273,7 +273,7 @@ function EngineFactory() {
       if (thought && e.txt) { e.w = thought; thought = null; }
       if (dver !== dlast) { dlast = dver; e.o = M.doors.filter((c, i) => !shut[i]); }
       if (zver !== zlast) { zlast = zver; e.z = zones.map(drawn); }
-      for (const v of units) { const a = snap(v), j = JSON.stringify(a); if (j !== v._snap) { v._snap = j; e.s[v.i] = a; } }
+      if (!e.soft) for (const v of units) { const a = snap(v), j = JSON.stringify(a); if (j !== v._snap) { v._snap = j; e.s[v.i] = a; } }
       events.push(e);
     }
 
@@ -836,7 +836,7 @@ function EngineFactory() {
       if (ind && o.severe && !o.again && (t.used.indomitable || 0) < ind && !ablate[t.team].noDaily) {
         t.used.indomitable = (t.used.indomitable || 0) + 1;
         const r = Object.assign({}, o, { again: 1 }), won = save(t, o.stat, o.dc, r);
-        o.txt = "rerolls, " + r.txt; return won;
+        o.txt = "rerolls (Indomitable), " + r.txt; return won;
       }
       if (second(t, o.severe && !o.again)) { const r2 = Object.assign({}, o, { again: 1 }), won = save(t, o.stat, o.dc, r2); o.txt = "tries again, " + r2.txt; return won; }
       if (t.legRes > 0 && o.severe) { t.legRes--; o.txt = "uses a legendary resistance"; return true; }
@@ -855,7 +855,7 @@ function EngineFactory() {
       }
       if (t.down) { if (near) adv = 1; }
       for (const s of u.st) { if (s.mods.advAtk && (s.mods.advAtk !== "melee" || ab.melee)) { adv = 1; aS = s; } if (s.mods.disAtk) { dis = 1; dS = s; } }
-      for (const s of t.st) { if (s.mods.advAgainst) { adv = 1; aS = s; } if (s.mods.disAgainst) { dis = 1; dS = s; } }
+      for (const s of t.st) { if (s.mods.advAgainst) { adv = 1; aS = s; } if (s.mods.disAgainst) { dis = 1; dS = s; } if (s.mods.vex && s.src === u) { adv = 1; aS = s; } }
       const T = u.sh.traits;
       if (T.packTactics && flankMate(u, t)) adv = 1;
       if (T.frenzy && t.hp < t.max && (ab.melee || T.frenzy > 1)) adv = 1;
@@ -973,7 +973,7 @@ function EngineFactory() {
         const o = decide(t, say(), opts, opts.find(o => !o.shy)); if (!o) break;
         t.react--; used[o.id] = 1; let c;
         if (o.id === "deflect") { c = trim(parts, roll(R, T.deflect)); ev("cast", t, t.name + " deflects the missile.", { rx: 1 }); }
-        else if (o.id === "uncanny") { c = 0; for (const p of parts) { const h = Math.floor(p[0] / 2); c += p[0] - h; p[0] = h; } if (play) ev("cast", t, t.name + " rolls with the blow.", { rx: 1 }); }
+        else if (o.id === "uncanny") { c = 0; for (const p of parts) { const h = Math.floor(p[0] / 2); c += p[0] - h; p[0] = h; } ev("cast", t, t.name + " rolls with the blow and takes half (Uncanny Dodge).", { rx: 1, soft: 1 }); }
         else if (o.id === "stone") { t.used.stone = (t.used.stone || 0) + 1; c = trim(parts, roll(R, gs[0])); }
         else { spend(t, o.a, 0); if (o.a.half) { c = 0; for (const p of parts) { const h = Math.floor(p[0] / 2); c += p[0] - h; p[0] = h; } } else c = trim(parts, roll(R, o.a.die)); ev("cast", t, t.name + " uses " + o.name + " (-" + c + " damage).", { rx: 1 }); }
         t.S.prevented += Math.min(c, t.hp);
@@ -1047,6 +1047,31 @@ function EngineFactory() {
       }
       return !on(u) || !!flag(u, "noMove");
     }
+    /* Weapon masteries: what a hit does on top. `more` is how many attacks are still to come, so nobody is pushed out of reach too early. */
+    let more = 0;
+    function mastered(u, t, ab) {
+      const [k, n] = ab.mastery, say = x => ev("cond", t, t.name + " " + x + " (" + ab.name + ").");
+      if (k === "cleave") {
+        if (!ab.melee || u !== cur || u.cleaved === tick) return;
+        const v = foes(u).filter(f => f !== t && ud(t, f) <= 5 && ud(u, f) <= ab.range && sees(u, f) !== 1).sort((x, y) => x.hp - y.hp)[0]; if (!v) return;
+        u.cleaved = tick; const flat = ab.dmg[0][0].replace(/([+-]\d+)$/, (q, x) => { const y = +x - Math.max(0, u.sh.mods.str); return y > 0 ? "+" + y : y < 0 ? String(y) : ""; });
+        ev("buff", u, u.name + " swings on at " + v.name + " (Cleave).", { ts: [u.i] }); strike(u, v, Object.assign({}, ab, { mastery: null, dmg: [[flat, ab.dmg[0][1]], ...ab.dmg.slice(1)] })); return;
+      }
+      if (!on(t)) return;
+      if (k === "sap") { if (addStatus(u, t, { name: "Sapped", mods: { disAtk: 1 }, once: 1, rounds: 1 })) say("is sapped"); }
+      else if (k === "vex") addStatus(u, t, { key: "Vexed " + u.i, name: "Vexed", mods: { vex: 1 }, rounds: 2 });
+      else if (k === "slow") { if (t.sh.speed > 10 && addStatus(u, t, { name: "Hobbled", mods: { speed: (t.sh.speed - 10) / t.sh.speed }, rounds: 1 })) say("is slowed by 10 feet"); }
+      else if (k === "topple") { if (!hasCond(t, "prone") && !immuneTo(t, PRONE_, u) && !save(t, "con", n, {}) && addStatus(u, t, PRONE_)) say("is knocked down"); }
+      else if (k === "push" && !more && t.n <= 2 && !t.st.some(s => s.bound || s.conds.includes("grappled") || s.conds.includes("restrained"))) shove(u, t, 2);
+    }
+    const PRONE_ = { name: "Prone", conds: ["prone"], until: "stand", rounds: 99 };
+    /* Nick: the off-hand strike is part of the Attack action, once a turn. */
+    function nick(u, ab, t) {
+      const q = rules.mastery && ab.cost === "action" && u === cur && u.nicked !== tick && (ab.id === "w" || (ab.multi && ab.multi.includes("w"))) && u.sh.by["off-hand"];
+      if (!q || !q.mastery || q.mastery[0] !== "nick" || !on(u) || flag(u, "noAct")) return;
+      const v = t && on(t) && ud(u, t) <= q.range ? t : foes(u).filter(f => ud(u, f) <= q.range && sees(u, f) !== 1).sort((x, y) => x.hp - y.hp)[0];
+      if (v) { u.nicked = tick; strike(u, v, q, { rx: 1 }); }
+    }
     let watch = [];
     function strike(u, t, ab, o) {
       o = o || {}; if (o.rx || ab.passive || ab.covered) u.S.did[ab.id] = (u.S.did[ab.id] || 0) + 1;
@@ -1055,6 +1080,7 @@ function EngineFactory() {
       const guard = warded(u, t, ab, e); if (guard) { e.a--; e.aS = null; e.dS = e.a < 0 ? { src: guard } : null; }
       const unseen = u.st.find(s => s.key === "Hidden"); if (unseen) u.st.splice(u.st.indexOf(unseen), 1);   // attacking gives it away
       reveal(u);
+      if (rules.mastery) for (const s of t.st.slice()) if (s.mods.vex && s.src === u) t.st.splice(t.st.indexOf(s), 1);
       const r1 = d20(u), r2 = d20(u);
       const die = e.a > 0 ? Math.max(r1, r2) : e.a < 0 ? Math.min(r1, r2) : r1;
       for (const s of t.st.slice()) if (s.once && s.mods.advAgainst) t.st.splice(t.st.indexOf(s), 1);
@@ -1087,6 +1113,7 @@ function EngineFactory() {
         if (wall && total >= ac - wall.mods.ac && die !== 1) wall.src.S.prevented += ab.avg;
         else if (e.dS && e.dS.src !== u && Math.max(r1, r2) + b >= ac) e.dS.src.S.prevented += ab.avg;
         ev("miss", u, u.name + (o.oa ? " strikes as " + t.name + " leaves" : " attacks " + t.name) + " with " + ab.name + ": " + total + " misses AC " + ac + ".", { tg: t.i, a: ab.name });
+        if (rules.mastery && ab.mastery && ab.mastery[0] === "graze" && ab.mastery[1] > 0 && !t.dead) hurt(u, t, [[ab.mastery[1], ab.dmg[0][1]]], { name: ab.name, magical: ab.magical, weapon: true });
         if (t.counter) { t.counter = 0; if (on(u) && t.sh.oa && d <= t.sh.reach) strike(t, u, t.sh.oa, { rx: 1 }); }
         if (t.sh.rx.missed && ab.melee) riposte(u, t, d);
         return false;
@@ -1126,6 +1153,7 @@ function EngineFactory() {
       if (ab.corrode && t.sh.metal && acOf(t) > 10 && !t.dead) { t.acLoss++; ev("cond", t, t.name + "'s armour corrodes: AC " + acOf(t) + "."); }
       if (ab.rider && !t.dead) applyRider(u, t, ab.rider, ab);
       if (ab.status && !ab.rider && !t.dead && !t.down) addStatus(u, t, ab.status, ab.conc ? u.conc && u.conc.id : 0, ab.status.dc, ab.spell != null || ab.magical);
+      if (rules.mastery && ab.mastery && on(u)) mastered(u, t, ab);
       answer(u, t, ab, ab.melee || d <= 5);
       if (T.cleave && (crit || !on(t)) && ab.melee && u === cur && u.bon > 0 && on(u) && !o.rx) { const n = foes(u).filter(f => ud(u, f) <= ab.range && sees(u, f) !== 1).sort((x, y) => x.hp - y.hp)[0]; if (n) { u.bon = 0; ev("buff", u, u.name + " follows through (bonus action).", { ts: [u.i] }); strike(u, n, ab, { rx: 1 }); } }
       if (!on(u)) return true;
@@ -1164,6 +1192,7 @@ function EngineFactory() {
     }
     function topSlot(u, ab) { for (let l = 9; l > ab.slot; l--) if (u.pools["slot" + l] > 0) return l; return ab.slot; }
     function usable(u, ab) {
+      if (ab.id === "off-hand" && u.nicked === tick) return false;
       const us = ab.use;
       if (!us) return true;
       if (us.recharge) return u.ready[ab.id] !== false;
@@ -1326,7 +1355,7 @@ function EngineFactory() {
       return l.sort((a, b) => b[0] - a[0]).slice(0, n);
     }
     function vSingle(u, t, ab, slot, d, cov) {
-      if (ab.slay) return t.hp > ab.slay ? 0 : vDmg(u, t, t.hp + t.temp);
+      if (ab.slay) return t.hp > ab.slay ? 0 : vDmg(u, t, t.hp + t.temp) + t.sh.threat * 2;   // no roll and no save: worth more than a stun that may fail
       if (ab.held && !holds(u, t) && !(ab.held === 2 && (hasCond(t, "restrained") || flag(t, "noAct")))) return 0;                               // swallowing needs a creature already held
       let v = 0;
       if (ab.multi) {
@@ -1939,7 +1968,7 @@ function EngineFactory() {
       if (ab.cost === "action" && (ab.multi || ab.weapon)) u.struck = 1;
       if (ab.slot) u.cast = 1;
       if (!ab.multi && ab.attack == null) { const y = u.S.by[ab.name] = u.S.by[ab.name] || { uses: 0, dmg: 0, hits: 0 }; y.uses++; }
-      if (ab.multi) { volley(u, ab, o.t); return; }
+      if (ab.multi) { volley(u, ab, o.t); more = 0; nick(u, ab, o.t); return; }
       const up = o.slot > ab.slot ? o.slot - ab.slot : 0;
       if (ab.attack == null || ab.spell != null) ev("cast", u, u.name + (ab.spell != null ? " casts " : " uses ") + ab.name + (up ? " with a level " + o.slot + " slot" : "") + (o.t ? " on " + o.t.name : "") + ".", { tg: o.t ? o.t.i : -1, cells: events && o.cells ? pack(o.cells) : events && o.aura ? pack(auraCells(u, ab.area.size)) : undefined, ty: ab.dmg && ab.dmg[0] ? ab.dmg[0][1] : ab.heal ? "heal" : "magic", a: ab.name });
       if (counter(u, ab, o.slot || ab.spell)) return;
@@ -1999,6 +2028,7 @@ function EngineFactory() {
           if (!t) break;
           strike(u, t, shot);
         }
+        nick(u, ab, o.t);
         return endConc(u, heldBefore);
       }
       if (ab.slay) {
@@ -2052,8 +2082,9 @@ function EngineFactory() {
     /* Several attacks in a row; each may pick a new target if the first is down. */
     function volley(u, ab, t) {
       const parts = modAny(u, "oneAttack") ? ab.parts.slice(0, 1) : ab.parts, tally = {};
+      more = parts.length;
       for (let p of parts) {
-        if (!on(u) || flag(u, "noAct")) return;
+        more--; if (!on(u) || flag(u, "noAct")) return;
         if (!t || !on(t) || ud(u, t) > rangeOf(u, p) || sees(u, t) === 1) {
           look(u);
           let b = null, bs = 0;
@@ -2581,6 +2612,7 @@ function EngineFactory() {
   /* ---------- many fights ---------- */
   const RULES = {
     flanking: ["Flanking", "Two allies on opposite sides of an enemy, both close enough to strike, get advantage on melee attacks."],
+    mastery: ["Weapon masteries", "Barbarians, fighters, paladins, rangers and rogues use the mastery of their weapon, from the 2024 free rules: knocking down, pushing, slowing and more."],
     noMagic: ["No magic", "No spells, spell slots or smites. Breath weapons and other natural powers still work."],
     feats: ["Feats for everyone", "Ready-made characters, and saved ones without feats, get feats that suit their class. Later feats replace some ability increases."],
     noSummons: ["No summons", "Nobody can call in extra creatures."],

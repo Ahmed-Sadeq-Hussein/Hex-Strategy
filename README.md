@@ -13,8 +13,8 @@ Set up a fight for a fifth edition game, play it hundreds of times on a real gri
 - **Fight:** pick a party, enemies and a map. You get a danger score, win rate, grades for each creature, a fight you can watch move by move, and the same fight again without area attacks, buffs, control, healing or limited-use abilities.
 - **Sandbox:** any creatures or characters against any others. Drag buffs, curses and items onto them, move them on the map, switch house rules on, then watch one fight or run hundreds. Setups can be saved or shared as a link.
 - **Portraits and pictures:** all 1,151 creatures and every character have a portrait on the map and in lists. There are 365 original drawings, made in code from shared shapes, so ten dragons are one design in different colours and horns, and all goblins share a face. A character's face comes from the race and the outfit from the class, which gives 108 looks. You can give a creature or character you made your own picture, which stays in your browser.
-- **Pixel art:** a switch in the header swaps portraits for full-body pixel sprites, which move while a fight plays. They cover the 12 classes in every race, everyone in the ready-made fights and the most common creatures. The rest keep their portraits for now.
-- **Pixel spell effects:** with pixel art on, spells, shots and blows are animated by what they are: fireballs burst outwards, lightning jumps, clouds drift and fire walls burn. Lasting areas move too. If your device asks for less motion, they are left out.
+- **Pixel art:** a switch in the header swaps portraits for full-body pixel sprites, which move while a fight plays. They cover the 12 classes in every race and all 1,151 creatures. Creatures of one kind share a sprite, and families share a body: horses, birds, dragons and so on.
+- **Pixel spell effects:** with pixel art on, spells, shots and blows are animated by what they are: fireballs burst outwards, lightning jumps, clouds drift and fire walls burn. Lasting areas move too. Walls of stone, force, fire, thorns and ice stand up from the ground, webs, charms and stone cling to whoever they catch, and 33 emblems mark other spells. If your device asks for less motion, they are left out.
 - **Challenge:** a small game. You get credits and a random enemy, buy creatures, characters, buffs and gear, then fight it yourself or let the computer play your side. Prices were learned from tens of thousands of simulated battles. Every challenge has a link.
 - **Adventuring day:** up to eight fights in a row. Hit points, slots, potions and deaths carry over, with rests and loot in between.
 - **Encounter builder:** ask for a kind of enemy and a danger level, and it tests combinations against your party.
@@ -25,7 +25,7 @@ Set up a fight for a fifth edition game, play it hundreds of times on a real gri
 - **Goals:** hold out, protect someone, stop a ritual or escape.
 - **Boss phases and lairs:** five of each, to add to any creature.
 - **DM sheet:** a printable summary with tactics, hit point boxes and tested ways to make the fight easier or harder.
-- **House rules:** flanking, no magic, no summons, no healing, no legendary powers, no opportunity attacks, morale, brutal criticals, quick potions, sudden death.
+- **House rules:** flanking, no magic, no summons, no healing, no legendary powers, no opportunity attacks, morale, brutal criticals, quick potions, sudden death, and weapon masteries from the 2024 free rules.
 - **Battle plans:** choose how each side thinks, from Basic to Think ahead, or test which plan works best for a fight.
 - **Maps:** 23, from a tavern to four of 100 by 100 squares, three of them with doors, plus random ones and your own drawings.
 - **Examples:** 38 ready-made fights, from cellar rats to a tarrasque.
@@ -34,6 +34,7 @@ Set up a fight for a fifth edition game, play it hundreds of times on a real gri
 - **Water:** shallow water slows everyone. Deep water halves movement for anyone who cannot swim or fly and makes swinging weapons harder (stabbing is fine). Swimmers use their real swimming speeds, resist fire in deep water, and some cannot leave it. Drowning and depth are not simulated.
 - **Story fights:** a crime lord's den, a vault heist with five endings, and a god-king's last stand. The characters and places are original.
 - **Items and kits:** 194 items, 16 ready-made kits and a kit builder. Attunement and item slots are enforced.
+- **Starting kits, shields and fighting styles:** each class has at least three starting kits to choose from. A shield is its own choice: it adds 2 to AC, needs a free hand, and rules out two-handed weapons and grappling. Fighters, paladins and rangers pick from six fighting styles.
 - **Variants:** 11 ways to change any creature, such as Elite, Minion or Fiery.
 - **Create a character:** 9 races, 12 classes with 8 to 10 subclasses each, 10 backgrounds, 45 feats, levels 1 to 20.
 - **Reactions:** turn a hit aside, soften it, strike back, step in for an ally, punish a spell and more. When you play by hand, the fight stops and asks which reaction to take. You and the computer can both ready an attack.

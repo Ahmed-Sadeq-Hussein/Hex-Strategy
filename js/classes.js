@@ -26,15 +26,42 @@ const BACKGROUNDS = {
   noble: { name: "Fallen Heir", own: 1, bonus: ["cha", "int"], ac: 1, text: "+2 Cha, +1 Int. Inherited gear: +1 AC." },
   brawler: { name: "Pit Fighter", own: 1, bonus: ["str", "dex"], hpFlat: 5, text: "+2 Str, +1 Dex. +5 hit points." }
 };
+/* d is the damage in one hand, d2 in two. both: always takes two hands. two: one weapon in each hand. mast: its mastery. */
 const WEAPONS = {
-  greatsword: { name: "Greatsword", d: "2d6", t: "slashing", st: "str" }, greataxe: { name: "Greataxe", d: "1d12", t: "slashing", st: "str" },
-  longsword: { name: "Longsword and shield", w: "Longsword", d: "1d8", t: "slashing", st: "str", shield: 1 }, warhammer: { name: "Warhammer and shield", w: "Warhammer", d: "1d8", t: "bludgeoning", st: "str", shield: 1 },
-  glaive: { name: "Glaive (10 ft. reach)", w: "Glaive", d: "1d10", t: "slashing", st: "str", reach: 10 }, mace: { name: "Mace and shield", w: "Mace", d: "1d6", t: "bludgeoning", st: "str", shield: 1 },
-  rapier: { name: "Rapier", d: "1d8", t: "piercing", st: "dex", fin: 1 }, rapiershield: { name: "Rapier and shield", w: "Rapier", d: "1d8", t: "piercing", st: "dex", fin: 1, shield: 1 },
-  shortswords: { name: "Two shortswords", w: "Shortsword", d: "1d6", t: "piercing", st: "dex", fin: 1, two: 1 },
-  longbow: { name: "Longbow", d: "1d8", t: "piercing", st: "dex", range: 150, fin: 1 }, shortbow: { name: "Shortbow", d: "1d6", t: "piercing", st: "dex", range: 80, fin: 1 },
-  quarterstaff: { name: "Quarterstaff", d: "1d8", t: "bludgeoning", st: "str" }, dagger: { name: "Dagger", d: "1d4", t: "piercing", st: "dex", fin: 1 }, unarmed: { name: "Unarmed strikes", w: "Unarmed strike", d: "1d4", t: "bludgeoning", st: "dex" }
+  greatsword: { name: "Greatsword", d: "2d6", t: "slashing", st: "str", both: 1, mast: "graze" }, greataxe: { name: "Greataxe", d: "1d12", t: "slashing", st: "str", both: 1, mast: "cleave" }, maul: { name: "Maul", d: "2d6", t: "bludgeoning", st: "str", both: 1, mast: "topple" },
+  longsword: { name: "Longsword", d: "1d8", d2: "1d10", t: "slashing", st: "str", mast: "sap" }, warhammer: { name: "Warhammer", d: "1d8", d2: "1d10", t: "bludgeoning", st: "str", mast: "push" }, battleaxe: { name: "Battleaxe", d: "1d8", d2: "1d10", t: "slashing", st: "str", mast: "topple" },
+  glaive: { name: "Glaive (10 ft. reach)", w: "Glaive", d: "1d10", t: "slashing", st: "str", reach: 10, both: 1, mast: "graze" }, halberd: { name: "Halberd (10 ft. reach)", w: "Halberd", d: "1d10", t: "slashing", st: "str", reach: 10, both: 1, mast: "cleave" }, mace: { name: "Mace", d: "1d6", t: "bludgeoning", st: "str", mast: "sap" },
+  rapier: { name: "Rapier", d: "1d8", t: "piercing", st: "dex", fin: 1, mast: "vex" },
+  shortswords: { name: "Two shortswords", w: "Shortsword", d: "1d6", t: "piercing", st: "dex", fin: 1, two: 1, mast: "vex" }, scimitars: { name: "Two scimitars", w: "Scimitar", d: "1d6", t: "slashing", st: "dex", fin: 1, two: 1, mast: "nick" },
+  longbow: { name: "Longbow", d: "1d8", t: "piercing", st: "dex", range: 150, fin: 1, both: 1, mast: "slow" }, shortbow: { name: "Shortbow", d: "1d6", t: "piercing", st: "dex", range: 80, fin: 1, both: 1, mast: "vex" },
+  quarterstaff: { name: "Quarterstaff", d: "1d6", d2: "1d8", t: "bludgeoning", st: "str", mast: "topple" }, dagger: { name: "Dagger", d: "1d4", t: "piercing", st: "dex", fin: 1, mast: "nick" }, unarmed: { name: "Unarmed strikes", w: "Unarmed strike", d: "1d4", t: "bludgeoning", st: "dex" }
 };
+/* What the hands hold. Characters saved before shields were a choice of their own carried one with these weapons. */
+const SHIELD_BEFORE = ["longsword", "warhammer", "mace"], SHIELD_CLASSES = ["barbarian", "cleric", "druid", "fighter", "paladin", "ranger"];
+function handsOf(o) {
+  const c = CLASSES[o.cls], old = o.weapon === "rapiershield", id = old ? "rapier" : o.weapon, wk = c.weapons.includes(id) ? id : c.weapons[0], w = WEAPONS[wk];
+  const why = !SHIELD_CLASSES.includes(o.cls) ? "a " + c.name.toLowerCase() + " is not trained with shields" : w.both ? "this weapon takes both hands" : w.two ? "there is a weapon in each hand" : "";
+  const want = o.shield == null ? old || SHIELD_BEFORE.includes(wk) : !!o.shield;
+  return { wk, w: Object.assign({}, w, { shield: want && !why ? 1 : 0 }), why };
+}
+/* Fighting styles. The first that fits is used unless one is chosen. */
+const STYLES = {
+  archery: { name: "Archery", text: "+2 to hit with bows.", need: w => w.range ? "" : "needs a bow" },
+  "two-weapon": { name: "Two-Weapon Fighting", text: "The off-hand strike adds your ability score to damage.", need: w => w.two ? "" : "needs two weapons" },
+  "great-weapon": { name: "Great Weapon Fighting", text: "Damage dice of a weapon held in two hands never count as less than 3.", need: w => !w.range && !w.shield && (w.both || w.d2) ? "" : "needs a melee weapon in two hands" },
+  defence: { name: "Defence", text: "+1 AC in armour.", need: (w, armour) => ["heavy", "medium", "light"].includes(armour) ? "" : "wears no armour" },
+  duelling: { name: "Duelling", text: "+2 damage with a melee weapon in one hand and no other weapon.", need: w => !w.range && !w.both && !w.two ? "" : "needs a melee weapon in one hand" },
+  protection: { name: "Protection", text: "Reaction: hold your shield in front of an ally within 5 feet, so the attack has disadvantage.", need: w => w.shield ? "" : "needs a shield" }
+};
+const STYLE_LISTS = { fighter: Object.keys(STYLES), paladin: ["great-weapon", "defence", "duelling", "protection"], ranger: ["archery", "two-weapon", "defence", "duelling"] };
+/* How many styles somebody has: a champion learns a second at level 10. */
+const styleRoom = (cls, level, sub) => !STYLE_LISTS[cls] ? 0 : cls === "fighter" ? (level >= 10 && sub === "champion" ? 2 : 1) : level >= 2 ? 1 : 0;
+/* Weapon masteries (2024 free rules), used when the rule is switched on. */
+const MASTERY = {
+  cleave: ["Cleave", "a hit also swings at a second enemy beside the first, once a turn"], graze: ["Graze", "a miss still deals your ability score in damage"], nick: ["Nick", "the off-hand strike comes free with the Attack action"], push: ["Push", "a hit can push a Large or smaller target 10 feet"],
+  sap: ["Sap", "a hit gives the target disadvantage on its next attack"], slow: ["Slow", "a hit takes 10 feet off the target's speed"], topple: ["Topple", "a hit knocks the target down unless it saves (Constitution)"], vex: ["Vex", "a hit gives you advantage on your next attack against that target"]
+};
+const MASTERS = ["barbarian", "fighter", "paladin", "ranger", "rogue"];
 const FULL = [[2], [3], [4, 2], [4, 3], [4, 3, 2], [4, 3, 3], [4, 3, 3, 1], [4, 3, 3, 2], [4, 3, 3, 3, 1], [4, 3, 3, 3, 2], [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 2, 1, 1, 1, 1], [4, 3, 3, 3, 3, 1, 1, 1, 1], [4, 3, 3, 3, 3, 2, 1, 1, 1], [4, 3, 3, 3, 3, 2, 2, 1, 1]];
 
 const self = (name, status, more) => Object.assign({ id: Importer.slug(name), name, cost: "bonus", side: "self", status: Object.assign({ name }, status) }, more);
@@ -42,7 +69,7 @@ const self = (name, status, more) => Object.assign({ id: Importer.slug(name), na
    `b` is the builder: b.L level, b.m(stat) modifier, b.pb proficiency, b.t traits, b.add(ability), b.pool(name, n), b.say(text). */
 const CLASSES = {
   barbarian: {
-    name: "Barbarian", hd: 12, saves: ["str", "con"], order: ["str", "con", "dex", "wis", "cha", "int"], armour: "barb", weapons: ["greataxe", "greatsword", "longsword"], extra: 5,
+    name: "Barbarian", hd: 12, saves: ["str", "con"], order: ["str", "con", "dex", "wis", "cha", "int"], armour: "barb", weapons: ["greataxe", "greatsword", "maul", "halberd", "longsword", "battleaxe", "warhammer"], extra: 5,
     text: "Rages for damage and toughness, and attacks without a thought for defence.",
     f(b) {
       const dmg = b.L >= 16 ? 4 : b.L >= 9 ? 3 : 2;
@@ -106,7 +133,7 @@ const CLASSES = {
     }
   },
   fighter: {
-    name: "Fighter", hd: 10, saves: ["str", "con"], order: ["str", "con", "dex", "wis", "cha", "int"], armour: "heavy", weapons: ["greatsword", "longsword", "glaive", "longbow"], extra: 5, boosts: [6, 14], bowOrder: ["dex", "con", "str", "wis", "cha", "int"],
+    name: "Fighter", hd: 10, saves: ["str", "con"], order: ["str", "con", "dex", "wis", "cha", "int"], armour: "heavy", weapons: ["greatsword", "maul", "longsword", "battleaxe", "warhammer", "glaive", "halberd", "rapier", "shortswords", "scimitars", "longbow"], extra: 5, boosts: [6, 14], bowOrder: ["dex", "con", "str", "wis", "cha", "int"],
     text: "Reliable weapon master with a burst of extra action.",
     f(b) {
       b.add({ id: "second-wind", name: "Second Wind", cost: "bonus", side: "self", use: { per: 1 }, heal: "1d10+" + b.L }); b.say("Second Wind.");
@@ -114,7 +141,6 @@ const CLASSES = {
       if (b.L >= 5) b.say("Extra Attack: " + (b.L >= 20 ? 4 : b.L >= 11 ? 3 : 2) + " attacks.");
       if (b.L >= 11) b.extra = 3; if (b.L >= 20) b.extra = 4;
       if (b.L >= 9) { b.t.indomitable = b.L >= 17 ? 3 : b.L >= 13 ? 2 : 1; b.say("Indomitable: rerolls " + b.t.indomitable + " important failed saves."); }
-      b.style = 1; b.say("Fighting Style: +1 AC with a shield, +2 to hit with bows, +1 damage otherwise.");
     },
     subs: {
       champion: { name: "Champion", text: "Critical hits on a 19 or 20.", f(b) { b.t.critRange = b.L >= 15 ? 18 : 19; if (b.L >= 18) b.t.survivor = 5 + b.m("con"); } },
@@ -146,12 +172,12 @@ const CLASSES = {
     }
   },
   paladin: {
-    name: "Paladin", hd: 10, saves: ["wis", "cha"], order: ["str", "cha", "con", "wis", "dex", "int"], armour: "heavy", weapons: ["longsword", "greatsword", "glaive"], extra: 5, cast: "half", stat: "cha",
+    name: "Paladin", hd: 10, saves: ["wis", "cha"], order: ["str", "cha", "con", "wis", "dex", "int"], armour: "heavy", weapons: ["longsword", "battleaxe", "warhammer", "greatsword", "maul", "glaive", "halberd"], extra: 5, cast: "half", stat: "cha",
     spells: ["bless", "shield of faith", "cure wounds", "heroism", "command", "lesser restoration", "dispel magic", "revivify", "banishment"], text: "Smites with holy power and protects those nearby.",
     f(b) {
       const n = Math.max(1, Math.floor(b.L * 5 / 2));
       b.add({ id: "lay-on-hands", name: "Lay on Hands", cost: "action", side: "ally", range: 5, use: { per: 2 }, heal: String(n) }); b.say("Lay on Hands (" + b.L * 5 + " hit points, in two uses).");
-      if (b.L >= 2) { b.t.smite = 1; b.style = 1; b.say("Divine Smite."); }
+      if (b.L >= 2) { b.t.smite = 1; b.say("Divine Smite."); }
       if (b.L >= 6) { b.t.saveAura = Math.max(1, b.m("cha")); b.say("Aura of Protection: +" + b.t.saveAura + " to nearby allies' saves."); }
       if (b.L >= 10) { b.t.courage = 1; b.say("Aura of Courage: nearby allies cannot be frightened."); }
       if (b.L >= 18) { b.t.wideAura = 1; b.say("Both auras reach 30 feet instead of 10."); }
@@ -167,8 +193,8 @@ const CLASSES = {
     }
   },
   ranger: {
-    name: "Ranger", hd: 10, saves: ["str", "dex"], order: ["dex", "wis", "con", "str", "int", "cha"], armour: "medium", weapons: ["longbow", "shortswords", "rapiershield"], extra: 5, cast: "half", stat: "wis",
-    spells: ["hunter's mark", "cure wounds", "spike growth", "fog cloud", "silence", "conjure animals", "lesser restoration", "stoneskin", "conjure woodland beings"], text: "Marks a target and wears it down from afar.", f(b) { if (b.L >= 2) { b.style = 1; b.say("Fighting Style: +2 to hit with bows."); } if (b.L >= 20) { b.t.foeSlayer = { n: Math.max(0, b.m("wis")), types: b.foes }; b.say("Foe Slayer: once on each of its turns, adds its Wisdom bonus to an attack or its damage against " + b.foes.map(k => FOE_KINDS[k]).join(", ") + "."); } },
+    name: "Ranger", hd: 10, saves: ["str", "dex"], order: ["dex", "wis", "con", "str", "int", "cha"], armour: "medium", weapons: ["longbow", "shortswords", "scimitars", "rapier"], extra: 5, cast: "half", stat: "wis",
+    spells: ["hunter's mark", "cure wounds", "spike growth", "fog cloud", "silence", "conjure animals", "lesser restoration", "stoneskin", "conjure woodland beings"], text: "Marks a target and wears it down from afar.", f(b) { if (b.L >= 20) { b.t.foeSlayer = { n: Math.max(0, b.m("wis")), types: b.foes }; b.say("Foe Slayer: once on each of its turns, adds its Wisdom bonus to an attack or its damage against " + b.foes.map(k => FOE_KINDS[k]).join(", ") + "."); } },
     subs: {
       hunter: { name: "Hunter", text: "Colossus Slayer: +1d8 damage once a turn against anyone already hurt. Later, hard to hit twice.", f(b) { b.t.hitDie = "1d8"; b.t.hurtOnly = 1; if (b.L >= 11) b.volley = 1; if (b.L >= 7) b.t.multiDefense = 1; if (b.L >= 15) b.t.uncanny = 1; } },
       snare: { name: "Snare Keeper", own: 1, text: "Throws nets and traps that hold a group in place.", f(b) { b.add({ id: "snare", name: "Snare Field", cost: "bonus", range: 60, use: { per: 2 }, save: { stat: "str", dc: b.dc }, area: { shape: "cube", size: 15, selective: 1 }, status: { name: "Snared", conds: ["restrained"], escape: b.dc } }); } },
@@ -176,7 +202,7 @@ const CLASSES = {
     }
   },
   rogue: {
-    name: "Rogue", hd: 8, saves: ["dex", "int"], order: ["dex", "con", "wis", "cha", "int", "str"], armour: "light", weapons: ["shortswords", "rapier", "shortbow"], boosts: [10],
+    name: "Rogue", hd: 8, saves: ["dex", "int"], order: ["dex", "con", "wis", "cha", "int", "str"], armour: "light", weapons: ["shortswords", "scimitars", "rapier", "dagger", "shortbow"], boosts: [10],
     text: "One precise, deadly hit a turn.",
     f(b) { b.t.sneak = Math.ceil(b.L / 2) + "d6"; b.say("Sneak Attack " + b.t.sneak + "."); if (b.L >= 2) { b.t.nimble = 1; b.t.cunning = 1; b.say("Cunning Action."); } if (b.L >= 3) { b.t.aim = 1; b.say("Take Aim (optional rule): stand still and use a bonus action for advantage on one attack."); } if (b.L >= 5) { b.t.uncanny = 1; b.say("Uncanny Dodge."); } if (b.L >= 7) { b.t.evasion = 1; b.say("Evasion."); } if (b.L >= 15) { b.saves.push("wis"); b.say("Slippery Mind."); } if (b.L >= 18) { b.t.elusive = 1; b.say("Elusive: no attack has advantage against you."); } if (b.L >= 20) { b.t.strokeOfLuck = 1; b.say("Stroke of Luck."); } },
     subs: {
@@ -223,7 +249,7 @@ const favored = l => { const q = [...new Set(l || [])].filter(k => FOE_KINDS[k])
 
 /* Standard array in the class's favourite order, background bonuses, then level-up increases. */
 function autoScores(cls, level, bg, feats, weapon, boon) {
-  const c = CLASSES[cls], s = {}, order = c.bowOrder && (WEAPONS[weapon] || {}).range ? c.bowOrder : c.order;
+  const c = CLASSES[cls], s = {}, order = c.bowOrder && (WEAPONS[weapon] || {}).fin ? c.bowOrder : c.order;
   order.forEach((k, i) => s[k] = ARRAY[i]);
   if (BACKGROUNDS[bg]) { s[BACKGROUNDS[bg].bonus[0]] += 2; s[BACKGROUNDS[bg].bonus[1]] += 1; }
   return raiseScores(s, order, boostLevels(cls), level, feats, boon);
@@ -243,7 +269,7 @@ function boonScore(cls, abil, boon) {
   abil[k] = Math.min(30, abil[k] + 1); return k;
 }
 
-/* o = {name, race, cls, sub, bg, level, weapon, feats (list of ids), foes (a ranger's favored enemies), gear (0 to 3, or left out to suit the level), scores (optional, final), spells (optional list)} */
+/* o = {name, race, cls, sub, bg, level, weapon, shield (true or false; left out, it suits the weapon), styles (up to two ids), kit (a starting kit id), feats (list of ids), foes (a ranger's favored enemies), gear (0 to 3, or left out to suit the level), scores (optional, final), spells (optional list)} */
 function makeCharacter(o) {
   const s = assemble(o); if (!s.featsUnused || o.scores) return s;
   return Object.assign(assemble(Object.assign({}, o, { feats: s.feats || [] })), { featsUnused: s.featsUnused, built: s.built });   // a feat that was turned down costs no ability points
@@ -273,7 +299,13 @@ function assemble(o) {
   if (L >= subLevel) { sub.f(b); b.features.push(sub.name + ": " + sub.text); }
 
   // Feats come after the class, so they can see its armour, weapon and saves.
-  b.wk = c.weapons.includes(o.weapon) ? o.weapon : c.weapons[0]; b.w = WEAPONS[b.wk];
+  const hold = handsOf(o); b.wk = hold.wk; b.w = hold.w; b.styles = [];
+  const styles = STYLE_LISTS[o.cls] || [], fits = k => styles.includes(k) && !b.styles.includes(k) && !STYLES[k].need(b.w, b.armour);
+  for (let i = 0, n = styleRoom(o.cls, L, o.sub || Object.keys(c.subs)[0]); i < n; i++) { const k = [(o.styles || [])[i], ...styles].find(fits); if (k) { b.styles.push(k); b.say("Fighting Style, " + STYLES[k].name + ": " + STYLES[k].text); } }
+  const styled = k => b.styles.includes(k);
+  if (styled("great-weapon")) b.t.greatWeapon = 1;
+  if (styled("defence")) b.acBonus++;
+  if (styled("protection")) b.react("style-ward", "Protection", "ward");
   const feats = [], noFeat = [];
   for (const id of [...new Set(o.feats || [])]) {
     const f = FEATS[id]; if (!f) continue;
@@ -287,16 +319,16 @@ function assemble(o) {
   if (b.wild) b.abilities.push({ id: "wild-shape", name: "Wild Shape", cost: b.moon ? "bonus" : "action", side: "self", ...(L >= 20 && o.cls === "druid" ? {} : { use: { per: 2, short: 1 } }), shape: { pick: b.wild.split(" "), ...(b.moon && L >= 6 ? { magic: 1 } : {}) } });
 
   // Weapon
-  const wk = c.weapons.includes(o.weapon) ? o.weapon : c.weapons[0], w = WEAPONS[wk], style = b.style ? 1 : 0;
+  const wk = b.wk, w = b.w, one = w.shield || styled("duelling"), die = w.d2 && !one ? w.d2 : w.d;
   const wst = o.cls === "monk" ? "dex" : w.fin ? "dex" : w.st, bow = !!w.range;
-  const flat = m(wst) + gear + (bg.dmg || 0) + (style && !bow && !w.shield ? 1 : 0);
+  const flat = m(wst) + gear + (bg.dmg || 0) + (styled("duelling") ? 2 : 0);
   if (!(o.cls === "monk" && wk === "unarmed")) {
-    const atk = { id: "w", name: w.w || w.name, cost: "action", attack: pb + m(wst) + gear + (style && bow ? 2 : 0) + (bow && bg.ranged ? 1 : 0), melee: !bow, range: bow ? w.range : w.reach || 5, ...(bow ? { long: w.range * 4 } : {}), weapon: true, magical: gear > 0, plus: gear, dmg: [[w.d + (flat >= 0 ? "+" : "") + flat, w.t], ...b.riderDmg] };
+    const atk = { id: "w", name: w.w || w.name, cost: "action", attack: pb + m(wst) + gear + (styled("archery") ? 2 : 0) + (bow && bg.ranged ? 1 : 0), melee: !bow, range: bow ? w.range : w.reach || 5, ...(bow ? { long: w.range * 4 } : {}), weapon: true, magical: gear > 0, plus: gear, dmg: [[die + (flat >= 0 ? "+" : "") + flat, w.t], ...b.riderDmg] };
     if (w.fin) atk.finesse = 1;
     if (b.rider) atk.rider = b.rider;
     b.abilities.unshift(atk);
     if (b.extra > 1) b.abilities.push({ id: "attack-action", name: "Attack x" + b.extra, cost: "action", alt: bow ? "blade" : "javelin", multi: Array(b.extra).fill("w") });
-    if (w.two) b.abilities.push(Object.assign({}, atk, { id: "off-hand", name: "Off-hand strike", cost: "bonus", follow: 1, dmg: [[w.d + (gear ? "+" + gear : ""), w.t], ...b.riderDmg] }));
+    if (w.two) b.abilities.push(Object.assign({}, atk, { id: "off-hand", name: "Off-hand strike", cost: "bonus", follow: 1, dmg: [[w.d + (gear + (styled("two-weapon") ? Math.max(0, m(wst)) : 0) ? "+" + (gear + (styled("two-weapon") ? Math.max(0, m(wst)) : 0)) : ""), w.t], ...b.riderDmg] }));
   } else if (b.extra > 1) b.abilities.push({ id: "attack-action", name: "Attack x2", cost: "action", alt: "sidearm", multi: ["fist", "fist"] });
   if (!bow && ["fighter", "barbarian", "paladin", "ranger", "cleric"].includes(o.cls) && !w.range) {
     const js = Math.max(m("str"), m("dex")), j = { id: "javelin", name: "Javelin", cost: "action", attack: pb + js, melee: false, range: 30, long: 120, weapon: true, dmg: [["1d6" + (js >= 0 ? "+" : "") + js, "piercing"]] };
@@ -317,6 +349,12 @@ function assemble(o) {
   for (const a of b.abilities) if (a.attack == null && a.alt && !b.abilities.some(x => x.id === a.alt)) delete a.alt;
   for (const a of b.abilities) if (a.copy) { const src = b.abilities.find(x => x.id === a.copy); delete a.copy; const keep = { id: a.id, name: a.name, cost: a.cost, needs: a.needs, follow: 1 }; Object.assign(a, JSON.parse(JSON.stringify(src)), keep); }
 
+  // Weapon masteries. They do nothing unless the fight uses that rule.
+  if (MASTERS.includes(o.cls)) for (const [id, k] of [["w", w.mast], ["off-hand", w.mast], ["javelin", "slow"], ["sidearm", "vex"], ["blade", "vex"]]) {
+    const a = b.abilities.find(x => x.id === id); if (!a || !k) continue;
+    const n = m(id === "w" || id === "off-hand" ? wst : id === "javelin" ? "str" : "dex"); a.mastery = [k, k === "graze" ? Math.max(0, n) : k === "topple" ? 8 + pb + n : 0];
+  }
+
   // Volley and Whirlwind Attack: one swing or shot at everyone in a small area.
   if (b.volley) {
     const near = b.abilities.find(a => a.id === (bow ? "blade" : "w")), far = b.abilities.find(a => a.id === (bow ? "w" : "javelin"));
@@ -330,7 +368,7 @@ function assemble(o) {
   if (m("str") >= 2) {
     const dc = 8 + pb + m("str"), big = race.size === "small" ? "medium" : "large";
     b.abilities.push({ id: "shove", name: "Shove", cost: "action", melee: true, range: 5, save: { stat: "str", dc }, status: { name: "Prone", conds: ["prone"], until: "stand", rounds: 99, maxSize: big } });
-    b.abilities.push({ id: "grapple", name: "Grapple", cost: "action", melee: true, range: 5, save: { stat: "str", dc }, status: { name: "Grappled", conds: ["grappled"], bound: 1, escape: dc, rounds: 99, maxSize: big } });
+    if (!w.shield && !w.two) b.abilities.push({ id: "grapple", name: "Grapple", cost: "action", melee: true, range: 5, save: { stat: "str", dc }, status: { name: "Grappled", conds: ["grappled"], bound: 1, escape: dc, rounds: 99, maxSize: big } });
     const own = ["w", "fist"].find(id => b.abilities.some(a => a.id === id));
     if (b.extra > 1 && !bow && own) b.abilities.push({ id: "shove-x", name: "Shove and strike", cost: "action", multi: ["shove", ...Array(b.extra - 1).fill(own)] });
   }
@@ -362,7 +400,7 @@ function assemble(o) {
   if (b.potions) b.abilities.push({ id: "potion", name: "Healing Potion", cost: b.quickPotion ? "bonus" : "action", side: "ally", range: 5, use: { per: b.potions }, heal: "2d4+2" });
 
   // Armour and hit points
-  const dx = m("dex"), sh = w.shield ? 2 + (o.cls === "fighter" && style ? 1 : 0) : 0;
+  const dx = m("dex"), sh = w.shield ? 2 : 0;
   const ac = { heavy: L >= 5 ? 18 : 16, medium: (L >= 5 ? 15 : 14) + Math.min(2, dx), light: (L >= 5 ? 12 : 11) + dx, mage: 13 + dx, barb: 10 + dx + m("con"), monk: 10 + dx + m("wis") }[b.armour] + sh + b.acBonus + (gear > 1 ? gear - 1 : 0);
   const hp = c.hd + m("con") + (L - 1) * (c.hd / 2 + 1 + m("con")) + L * b.hpPer + (bg.hpFlat || 0);
   const saves = {}; [...new Set(b.saves)].forEach(k => saves[k] = m(k) + pb);
@@ -371,12 +409,14 @@ function assemble(o) {
     ac, hp: Math.max(1, hp), speed: b.speed, ...(b.fly ? { fly: b.fly } : {}), abil, saves, res: [...new Set(b.res)], imm: b.imm, vuln: [], ci: b.ci, dark: b.dark, blind: 0, metal: b.armour === "heavy" || b.armour === "medium", traits: b.t, pools: b.pools, abilities: b.abilities, features: b.features, notes: [], built: JSON.parse(JSON.stringify(o))
   };
   if (b.temp) sheet.temp = b.temp;
+  if (w.shield) sheet.shield = 1;
   if (gear > 1) sheet.plusArmour = gear - 1;
   if (b.known) { sheet.known = b.known; sheet.avail = b.avail; sheet.limit = b.limit; }
   const out = JSON.parse(JSON.stringify(sheet));
   if (sub.after) sub.after(out, b);
   for (const f of feats) if (f.after) f.after(out, b);
   if (feats.length) out.feats = feats.map(f => f.id); if (noFeat.length) out.featsUnused = noFeat;
-  if (o.items && o.items.length) { const no = Items.equip(out, o.items); out.features.push("Items: " + (Items.words(out.worn.list) || "none in use")); if (no.length) out.unused = no; }
+  const kit = (STARTERS[o.cls] || []).find(k => k.id === o.kit), stuff = (kit ? kit.items : []).concat(o.items || []);
+  if (stuff.length) { const no = Items.equip(out, stuff); out.features.push("Items: " + (Items.words(out.worn.list) || "none in use")); if (no.length) out.unused = no; }
   return out;
 }

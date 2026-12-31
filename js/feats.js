@@ -4,14 +4,14 @@
 const FEATS = (() => {
   const L = {}, add = (id, name, group, text, o) => { L[id] = Object.assign({ id, name, group, text, own: 1 }, o); }, SRD = { own: 0 };
   const arms = s => s.abilities.filter(a => a.weapon && a.attack != null && !a.multi && !a.item), up = (a, n) => { a.dmg[0][0] += "+" + n; };
-  const shield = b => b.w.shield ? "" : "needs a shield", casts = b => b.cast ? "" : "casts no spells", heavy = b => b.w.fin || b.w.range || b.cls === "monk" ? "needs a heavier melee weapon" : "", bow = b => b.w.range ? "" : "needs a bow", light = b => b.w.fin || b.cls === "monk" ? "" : "needs a light, quick weapon", armoured = b => ["heavy", "medium", "light"].includes(b.armour) ? "" : "wears no armour";
+  const shield = b => b.w.shield ? "" : "needs a shield", casts = b => b.cast ? "" : "casts no spells", heavy = b => b.w.fin || b.w.range || b.cls === "monk" ? "needs a heavier melee weapon" : "", bow = b => b.w.range ? "" : "needs a bow", light = b => b.w.fin || b.cls === "monk" ? "" : "needs a light, quick weapon", had = (b, k) => (b.styles || []).includes(k) ? "already has it as a fighting style" : "", armoured = b => ["heavy", "medium", "light"].includes(b.armour) ? "" : "wears no armour";
   const learn = (stat, cantrip, spell) => ({ own: 0, f: b => { const m = Math.max(b.m(stat), 1), c = { dc: 8 + b.pb + m, atk: b.pb + m, mod: m, level: b.L }; for (const [n, per] of [[cantrip, 0], [spell, 1]]) for (const a of makeSpell(n, per ? Object.assign({ per }, c) : c)) { if (b.abilities.some(x => x.id === a.id) || b.spells.includes(n) && !per) continue; a.id = "feat-" + a.id; b.abilities.push(a); } } });
 
   const R = "Reactions";
   add("riposte", "Turn the Blade", R, "Reaction: when a melee attack misses you, strike back.", { f: b => b.react("feat-riposte", "Turn the Blade", "missed") });
   add("stand-fast", "Stand Fast", R, "Reaction: strike an enemy in reach that hurts one of your allies. Your opportunity attacks also stop people in their tracks.", { f: b => { b.t.pin = 1; b.react("feat-standfast", "Stand Fast", "avenge"); } });
   add("set-spear", "Set Against the Charge", R, "Reaction: strike an enemy as it steps into your reach.", { f: b => b.react("feat-enter", "Set Against the Charge", "enter") });
-  add("shield-friend", "Shield Friend", R, "Reaction: hold your shield in front of an ally within 5 feet, so the attack has disadvantage.", { need: shield, f: b => b.react("feat-ward", "Shield Friend", "ward", { only: undefined }) });
+  add("shield-friend", "Shield Friend", R, "Reaction: hold your shield in front of an ally within 5 feet, so the attack has disadvantage.", { need: b => shield(b) || had(b, "protection"), f: b => b.react("feat-ward", "Shield Friend", "ward", { only: undefined }) });
   add("take-the-blow", "Step In", R, "Reaction: step into a blow aimed at an ally within 5 feet, cutting the damage by 1d10 plus your proficiency bonus.", { f: b => b.react("feat-guard", "Step In", "guard", { die: "1d10+" + b.pb }) });
   add("blade-guard", "Blade Guard", R, "Reaction: with a light, quick weapon, add your proficiency bonus to AC against a melee hit.", { need: light, f: b => b.react("feat-parry", "Blade Guard", "hit", { special: "parry", bonus: b.pb }) });
   add("roll-with-it", "Roll with It", R, "Reaction: cut a hit by 1d8 plus your proficiency bonus, that many times a day.", { f: b => b.react("feat-soak", "Roll with It", "soak", { die: "1d8+" + b.pb, use: { per: b.pb } }) });
@@ -22,10 +22,10 @@ const FEATS = (() => {
 
   const W = "Fighting";
   add("savage", "Savage Attacker", W, "Once a turn, roll weapon damage twice and keep the better.", { own: 0, f: b => { b.t.savage = 1; } });
-  add("archery", "Archery", W, "+2 to hit with ranged weapons.", { own: 0, need: b => bow(b) || (b.style ? "this class already has it" : ""), after: s => { for (const a of arms(s)) if (!a.melee && /bow/i.test(a.name)) a.attack += 2; } });
-  add("defence", "Defence", W, "+1 AC in armour.", { own: 0, need: armoured, after: s => { s.ac++; } });
-  add("great-weapon", "Great Weapon Fighting", W, "Damage dice of a two-handed weapon never count as less than 3.", { own: 0, need: b => /greatsword|greataxe|glaive/.test(b.wk) ? "" : "needs a two-handed weapon", f: b => { b.t.greatWeapon = 1; } });
-  add("two-weapon", "Two-Weapon Fighting", W, "The off-hand strike adds your ability score to damage.", { own: 0, need: b => b.w.two ? "" : "needs two weapons", after: (s, b) => { const o = s.abilities.find(a => a.id === "off-hand"); if (o) up(o, Math.max(0, b.m("dex"))); } });
+  add("archery", "Archery", W, "+2 to hit with ranged weapons.", { own: 0, need: b => bow(b) || had(b, "archery"), after: s => { for (const a of arms(s)) if (!a.melee && /bow/i.test(a.name)) a.attack += 2; } });
+  add("defence", "Defence", W, "+1 AC in armour.", { own: 0, need: b => armoured(b) || had(b, "defence"), after: s => { s.ac++; } });
+  add("great-weapon", "Great Weapon Fighting", W, "Damage dice of a two-handed weapon never count as less than 3.", { own: 0, need: b => STYLES["great-weapon"].need(b.w) || had(b, "great-weapon"), f: b => { b.t.greatWeapon = 1; } });
+  add("two-weapon", "Two-Weapon Fighting", W, "The off-hand strike adds your ability score to damage.", { own: 0, need: b => (b.w.two ? "" : "needs two weapons") || had(b, "two-weapon"), after: (s, b) => { const o = s.abilities.find(a => a.id === "off-hand"); if (o) up(o, Math.max(0, b.m("dex"))); } });
   add("heavy-swing", "Heavy Swing", W, "Trades 5 to hit for 10 damage with a heavy melee weapon, whenever the odds favour it.", { need: heavy, f: b => { b.t.heavySwing = 1; } });
   add("long-shot", "Long Shot", W, "Trades 5 to hit for 10 damage with a bow, whenever the odds favour it.", { need: bow, f: b => { b.t.longShot = 1; } });
   add("follow-through", "Follow Through", W, "A critical hit or a kill gives one more swing as a bonus action.", { f: b => { b.t.cleave = 1; } });
@@ -68,6 +68,6 @@ const featRoom = (level, cls) => featLevels(cls).filter(l => level >= l).length;
 /* A sensible choice for each class, best first. Anything that does not fit the weapon or armour is skipped. */
 const FEAT_PICKS = {
   barbarian: ["heavy-swing", "savage", "stand-fast", "hardy", "follow-through", "roll-with-it"], bard: ["steady-mind", "sidestep", "alert", "iron-body", "vengeful-spark", "second-chance"], cleric: ["shield-friend", "steady-mind", "iron-body", "hardy", "elemental-brace", "stand-fast"], druid: ["steady-mind", "hardy", "elemental-brace", "iron-body", "sidestep", "alert"],
-  fighter: ["savage", "heavy-swing", "long-shot", "stand-fast", "great-weapon", "shield-friend", "hardy", "riposte", "second-chance"], monk: ["riposte", "blade-guard", "hardy", "alert", "second-chance", "quick-feet"], paladin: ["shield-friend", "heavy-swing", "stand-fast", "hardy", "thick-plate", "savage"], ranger: ["long-shot", "savage", "two-weapon", "alert", "riposte", "second-chance", "hardy"],
+  fighter: ["savage", "heavy-swing", "long-shot", "stand-fast", "defence", "shield-friend", "hardy", "riposte", "second-chance", "roll-with-it"], monk: ["riposte", "blade-guard", "hardy", "alert", "second-chance", "quick-feet"], paladin: ["shield-friend", "heavy-swing", "stand-fast", "hardy", "thick-plate", "savage"], ranger: ["long-shot", "savage", "two-weapon", "alert", "riposte", "second-chance", "hardy"],
   rogue: ["riposte", "blade-guard", "alert", "second-chance", "two-weapon", "sidestep", "hardy"], sorcerer: ["vengeful-spark", "hardy", "sidestep", "alert", "far-caster", "elemental-brace"], warlock: ["far-caster", "steady-mind", "hardy", "sidestep", "vengeful-spark", "iron-body"], wizard: ["steady-mind", "iron-body", "sidestep", "hardy", "alert", "elemental-brace"]
 };

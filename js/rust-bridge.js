@@ -14,7 +14,7 @@ function RustBridgeFactory(Engine) {
   const SPECIAL = ["", "sleep", "counterspell", "shield", "parry", "cut", "dispel"], SHAPES = ["sphere", "cube", "cone", "line", "wall", "aura"], UNTIL = ["srcStart", "stand", "tgtEnd", "hurt", "aura"];
   // Fields the Rust engine understands, then fields that never change how a fight plays out.
   const ABILITY = ("cost attack weapon melee range long dmg multi magical finesse avg covered parts ranges rider vsGrappled advDmg critDmg charge use passive side spell slot grows daily innate conc follow notSelf needs count targets alt combo " +
-    "save status heal up area zone grants special pool destroy eager lifesteal corrode halfAt held teleport leave cure when die bonus any ally far self near only half take dire types counter mod summon shape legend push darts noCover once step stepFeet stepSafe after dash raise slay mine sure id name text desc note src tag plus ammo thrown versatile grown").split(" ");
+    "save status heal up area zone grants special pool destroy eager lifesteal corrode halfAt held teleport leave cure when die bonus any ally far self near only half take dire types counter mod summon shape legend push darts noCover once step stepFeet stepSafe after dash raise slay mine sure id name text desc note src tag plus ammo thrown versatile grown mastery").split(" ");
   const STATUS = "name conds mods rounds until saveEnds saveHurt saveStat dc endOnDmg shrug wake escape dot once bound temp tempTurn worsen cap maxSize maxHp only not charm aura crash deft frail images text".split(" ");
   const MODS = "atk atkDice saves dexSave saveDice ac speed advAtk disAtk advAgainst disAgainst saveAdv dmg dmgType meleeOnly resist mark hasteAct oneAttack noReact noCast noHeal".split(" ");
   const ZONE = "name any late difficult obscure burns ground step startOnly noCast follow immuneOnSave half radius steer drift left pool save dmg status ally look text".split(" ");
@@ -146,6 +146,7 @@ function RustBridgeFactory(Engine) {
   function trace(f) {
     const t = [];
     for (const e of f.log.events) {
+      if (e.soft) continue;                       // words for the reader only: the Rust engine does not note these
       const k = EVENTS.indexOf(e.k); if (k < 0) throw new Error("Unexpected event " + e.k);
       t.push(k, e.u, e.tg == null ? -1 : e.tg, e.d || 0, e.cells ? e.cells.length : 0, e.path ? e.path.length : 0, ...(e.path || []));
       const ids = Object.keys(e.s); t.push(ids.length);

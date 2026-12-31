@@ -113,10 +113,12 @@ function Replay(root, fight, map, sheets, live) {
   /* The same moments with pixel effects. `t` below zero means it starts a little later. */
   function pixels(e) {
     const here = i => i >= 0 && state[i] && units[i] && state[i][5] !== 3 && state[i][0] >= 0, add = (k, ty, o) => fx.push(Object.assign({ k, ty, px: 1, t: 0 }, o)), pop = (i, ty, lag, d) => { if (here(i)) add("burst", ty, { b: mid(i), r: units[i].n, v: i % 3, t: -(lag || 0), d: d || 520 }); };
+    const sign = (i, name, lag) => { const id = SpellArt.emblem(name); if (id && here(i)) fx.push({ k: "sign", id, b: mid(i), r: units[i].n, t: -(lag || 0), d: 900 }); return id; };
+    const rays = /\bray\b|eldritch blast|disintegrat|beam/i.test(e.a || "") ? 1 : 0, sky = /meteor|call lightning|flame strike|fire storm/i.test(e.a || "");
     const text = (i, s, c, big, lag) => fx.push({ k: "text", b: mid(i), s, c, t: -(lag || 0), d: big ? 850 : 600, big });
     if ((e.k === "hit" || e.k === "miss") && here(e.u) && here(e.tg)) {
       const ty = Effects.kind(e.ty || "", e.a), far = e.rg || dist(e.u, e.tg) > 1.6;
-      if (far) { const d = Math.min(420, 160 + 9 * Math.hypot(mid(e.u)[0] - mid(e.tg)[0], mid(e.u)[1] - mid(e.tg)[1]) / 10); add("shot", ty, { a: mid(e.u), b: mid(e.tg), d }); wait = Math.max(wait, d + 60); if (e.k === "hit") pop(e.tg, ty, d - 20, 420); }
+      if (far) { const d = Math.min(420, 160 + 9 * Math.hypot(mid(e.u)[0] - mid(e.tg)[0], mid(e.u)[1] - mid(e.tg)[1]) / 10); if (/magic missile/i.test(e.a || "")) for (const k of [-1, 0, 1]) add("shot", ty, { a: [mid(e.u)[0], mid(e.u)[1] + k * S * 0.9], b: mid(e.tg), d, t: -60 * (k + 1) }); else add("shot", ty, { a: mid(e.u), b: mid(e.tg), d, beam: rays }); wait = Math.max(wait, d + 60); if (e.k === "hit") pop(e.tg, ty, d - 20, 420); }
       else { add("slash", ty, { a: mid(e.u), b: mid(e.tg), r: units[e.tg].n, d: 260 }); if (e.k === "hit" && ty !== "steel") pop(e.tg, ty, 120, 420); }
       if (e.k === "miss") text(e.tg, "miss", Board.css("--ink2"), 0, 120);
     }
@@ -124,18 +126,18 @@ function Replay(root, fight, map, sheets, live) {
       const ty = Effects.kind(e.ty || "magic", e.a || String(e.txt).replace((units[e.u] || {}).name || "", "")), next = events[at + 1] || {}, spell = / casts /.test(e.txt);
       if (e.cells && e.cells.length) {
         const cs = e.cells.map(c => [c % W, (c / W) | 0]), s = here(e.u) && state[e.u], n = s ? units[e.u].n : 1, c = [0, 1].map(k => cs.reduce((a, p) => a + p[k], 0) / cs.length), close = s && cs.some(p => p[0] >= s[0] - 1 && p[0] <= s[0] + n && p[1] >= s[1] - 1 && p[1] <= s[1] + n);
-        const thrown = s && !close, lag = thrown ? 340 : 0; if (thrown) add("shot", ty, { a: mid(e.u), b: [(c[0] + 0.5) * S, (c[1] + 0.5) * S], d: lag, big: 1 });
+        const thrown = s && !close, lag = thrown ? 340 : 0; if (sky) for (let i = 0; i < Math.min(5, cs.length); i++) { const p = cs[Math.floor((i + 0.5) / 5 * cs.length)], b = [(p[0] + 0.5) * S, (p[1] + 0.5) * S]; add("shot", ty, { a: [b[0] - (ty === "lightning" ? 0 : S * 4), b[1] - S * 8], b, d: 340, t: -i * 50, big: 1 }); } else if (thrown) add("shot", ty, { a: mid(e.u), b: [(c[0] + 0.5) * S, (c[1] + 0.5) * S], d: lag, big: 1 });
         add("area", ty, { cells: e.cells, from: close ? [s[0] + n / 2 - 0.5, s[1] + n / 2 - 0.5] : c, t: -lag, d: 1000 }); wait = lag + 650;
       } else if (here(e.tg) && e.tg !== e.u && here(e.u) && units[e.tg].team !== units[e.u].team) {
         if ((next.k === "hit" || next.k === "miss") && next.u === e.u) { pop(e.u, "magic", 0, 360); wait = 260; }   // the attack itself follows
-        else { add("shot", ty, { a: mid(e.u), b: mid(e.tg), d: 340 }); pop(e.tg, ty, 320); }
-      } else pop(here(e.tg) ? e.tg : e.u, ty === "steel" ? "bless" : ty);
+        else { if (sky) add("shot", ty, { a: [mid(e.tg)[0], mid(e.tg)[1] - S * 8], b: mid(e.tg), d: 340 }); else add("shot", ty, { a: mid(e.u), b: mid(e.tg), d: 340, beam: rays }); pop(e.tg, ty, 320); sign(e.tg, e.a || e.txt, 340); }
+      } else { const who = here(e.tg) ? e.tg : e.u; pop(who, ty === "steel" ? "bless" : ty); sign(who, e.a || String(e.txt).replace((units[e.u] || {}).name || "", ""), 80); }
       if (spell && here(e.u) && (e.cells || e.tg !== e.u)) pop(e.u, "magic", 0, 420);
     }
     if (e.k === "dmg" && here(e.u)) text(e.u, "-" + e.d, Board.TINT[e.ty] || Board.css("--bad"), 1);
     if (e.k === "heal" && here(e.u)) { pop(e.u, "heal", 0, 700); text(e.u, "+" + e.d, Board.TINT.heal, 1); }
     if (e.k === "form" || e.k === "phase") pop(e.u, e.k === "phase" ? "fire" : "plant", 0, 700);
-    if (e.k === "blink" || e.k === "spawn") pop(e.u, "force", 0, 500);
+    if (e.k === "blink" || e.k === "spawn") { pop(e.u, "force", 0, 500); sign(e.u, e.k === "blink" ? "teleport" : "summon"); }
     if (e.k === "dead") pop(e.u, "shadow", 0, 600);
     if (e.k === "buff") for (const t of e.ts || []) pop(t, "bless", 0, 520);
   }
@@ -157,14 +159,16 @@ function Replay(root, fight, map, sheets, live) {
     const pixel = Art.style() === "pixel", tick = playing && !calm ? Math.floor(performance.now() / 170) : 0;
     for (const g of areas) {
       const tile = pixel && !g.w && Effects.GROUND[Board.lookName(g)] ? Board.lookName(g) : "";
+      const wall = pixel && g.c && SpellArt.wallKind(g);
+      if (wall) { cx.globalAlpha = wall === "force" ? 0.75 : 1; for (const q of g.c) SpellArt.wall(cx, wall, q % W, (q / W) | 0, S, tick); cx.globalAlpha = 1; continue; }
       if (g.w) { const [col, p] = Board.look(g); cx.fillStyle = col; cx.strokeStyle = g.w === 3 ? "#fff" : "#3c4654"; cx.lineWidth = 1.6; for (const q of g.c) { cx.globalAlpha = g.w === 3 ? 0.5 : 0.95; cx.fillRect((q % W) * S, ((q / W) | 0) * S, S + 0.5, S + 0.5); cx.globalAlpha = 0.6; Board.mark(cx, p, q % W, (q / W) | 0, S); } cx.globalAlpha = 1; continue; }
       const [col, p] = Board.look(g), dark = p === "s"; cx.fillStyle = col; cx.strokeStyle = col; cx.lineWidth = 1.6;
-      if (g.c && tile) { cx.globalAlpha = dark ? 0.4 : 0.16; for (const q of g.c) cx.fillRect((q % W) * S, ((q / W) | 0) * S, S + 0.5, S + 0.5); cx.globalAlpha = dark || tile === "poison" ? 0.7 : 0.95; for (const q of g.c) Effects.floor(cx, tile, q % W, (q / W) | 0, S, tick); }
+      if (g.c && tile) { cx.globalAlpha = dark ? 0.4 : 0.16; for (const q of g.c) cx.fillRect((q % W) * S, ((q / W) | 0) * S, S + 0.5, S + 0.5); cx.globalAlpha = dark || tile === "poison" ? 0.7 : 0.95; for (const q of g.c) Effects.floor(cx, tile, q % W, (q / W) | 0, S, tick); const fig = SpellArt.figureOf(g.n || ""); if (fig && g.c.length) { const xs = g.c.map(c => c % W), ys = g.c.map(c => (c / W) | 0), a = Math.min(...xs), b = Math.min(...ys); cx.globalAlpha = 1; SpellArt.figure(cx, fig, (a + Math.max(...xs) + 1) / 2, (b + Math.max(...ys) + 1) / 2, (Math.max(...xs) + 1 - a) / 2, S, tick); } }
       else if (g.c) { cx.globalAlpha = dark ? 0.62 : 0.28; for (const q of g.c) cx.fillRect((q % W) * S, ((q / W) | 0) * S, S + 0.5, S + 0.5); cx.globalAlpha = 0.75; if (!dark) for (const q of g.c) Board.mark(cx, p, q % W, (q / W) | 0, S); }
       else {
         const s = state[g.u], u = units[g.u]; if (!s || !u || s[5] > 0 || s[0] < 0) continue; let x = s[0], y = s[1];
         if (move && move.u === g.u) { const q = Math.min(1, move.t / move.d) * (move.path.length - 1), k = Math.min(move.path.length - 1, Math.floor(q)), a = move.path[k], b = move.path[Math.min(move.path.length - 1, k + 1)]; x = a[0] + (b[0] - a[0]) * (q - k); y = a[1] + (b[1] - a[1]) * (q - k); }
-        const r = g.r / 5, w = (u.n + 2 * r) * S; cx.beginPath(); cx.roundRect ? cx.roundRect((x - r) * S, (y - r) * S, w, w, S * 0.5) : cx.rect((x - r) * S, (y - r) * S, w, w); cx.globalAlpha = dark ? 0.5 : 0.15; cx.fill(); if (tile) { cx.globalAlpha = dark ? 0.6 : 0.8; const m = Math.round(u.n + 2 * r); for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) Effects.floor(cx, tile, x - r + i, y - r + j, S, tick); } cx.globalAlpha = 0.85; cx.lineWidth = 2.5; cx.setLineDash([9, 6]); cx.stroke(); cx.setLineDash([]);
+        const r = g.r / 5, w = (u.n + 2 * r) * S; cx.beginPath(); cx.roundRect ? cx.roundRect((x - r) * S, (y - r) * S, w, w, S * 0.5) : cx.rect((x - r) * S, (y - r) * S, w, w); cx.globalAlpha = dark ? 0.5 : 0.15; cx.fill(); if (tile) { cx.globalAlpha = dark ? 0.6 : 0.8; const m = Math.round(u.n + 2 * r); for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) Effects.floor(cx, tile, x - r + i, y - r + j, S, tick); } cx.globalAlpha = 0.85; cx.lineWidth = 2.5; cx.setLineDash([9, 6]); cx.stroke(); cx.setLineDash([]); if (tile && SpellArt.figureOf(g.n || "") === "spirit") { cx.globalAlpha = 0.9; SpellArt.figure(cx, "spirit", x + u.n / 2, y + u.n / 2, r + u.n / 2, S, tick); }
       }
       cx.globalAlpha = 1;
     }
@@ -183,12 +187,16 @@ function Replay(root, fight, map, sheets, live) {
       if (air) { cx.strokeStyle = "#e8f1ff"; cx.lineWidth = 3; cx.lineCap = "round"; for (const d of [-1, 1]) for (const [a, h] of [[0.62, -0.42], [0.5, -0.05]]) { cx.beginPath(); cx.moveTo(px + d * r * 0.95, py + r * (h + 0.35)); cx.quadraticCurveTo(px + d * r * (1 + a * 0.7), py + r * (h - 0.25), px + d * r * (1 + a), py + r * h); cx.stroke(); } cx.lineCap = "butt"; }   // wings: flying over a chasm
       cx.fillStyle = Board.css("--paper"); cx.beginPath(); cx.arc(px, py, r, 0, 7); cx.fill(); cx.fillStyle = team; cx.beginPath(); cx.arc(px, py, r - 4, 0, 7); cx.fill();
       cx.strokeStyle = ring; cx.lineWidth = 3.5; cx.beginPath(); cx.arc(px, py, r - 2, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, s[2] / u.max)); cx.stroke();
+      if (pixel && !s[5] && s[4].some(c => /^mirror image/i.test(c))) for (const d of [-0.75, 0.75]) { cx.globalAlpha = 0.35; Art.paint(cx, u.shape ? { name: u.shape, type: "beast" } : u.who, u.name, px + r * d, py, r - 4, team, Board.css("--paper"), () => draw(0), 0); cx.globalAlpha = 1; }
       Art.paint(cx, u.shape ? { name: u.shape, type: "beast" } : u.who, u.name, px, py, r - 4, team, Board.css("--paper"), () => draw(0), playing && !calm && !s[5] ? Math.floor(performance.now() / 190) + i : 0);
+      const grip = pixel && !s[5] && s[4].length ? SpellArt.held(s[4]) : "";
+      if (grip) SpellArt.hold(cx, grip, px, py, r, tick);
       s[4].slice(0, 4).forEach((c, k) => { cx.fillStyle = Board.css("--c2"); cx.strokeStyle = Board.css("--ink"); cx.lineWidth = 1; cx.beginPath(); cx.arc(px - r * 0.6 + k * 9, py + r * 0.85, 3.5, 0, 7); cx.fill(); cx.stroke(); });
       cx.globalAlpha = 1;
     }
     for (const f of fx) {
       if (f.k === "area") { if (f.px) Effects.area(cx, f, W, S); continue; }
+      if (f.k === "sign") { f.t += dt; if (f.t >= 0) SpellArt.show(cx, f, S); continue; }
       f.t += dt; if (f.t < 0 || (f.px && Effects.draw(cx, f, S))) continue;
       const q = Math.min(1, f.t / f.d);
       if (f.k === "shot") { const k = Math.min(1, q * 1.4), x = f.a[0] + (f.b[0] - f.a[0]) * k, y = f.a[1] + (f.b[1] - f.a[1]) * k; cx.strokeStyle = f.c; cx.lineWidth = 3; cx.globalAlpha = 1 - q; cx.beginPath(); cx.moveTo(x - (f.b[0] - f.a[0]) * 0.12, y - (f.b[1] - f.a[1]) * 0.12); cx.lineTo(x, y); cx.stroke(); cx.fillStyle = f.c; cx.beginPath(); cx.arc(x, y, 5, 0, 7); cx.fill(); }

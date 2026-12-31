@@ -368,7 +368,7 @@ impl<'a> Fight<'a> {
     fn fails(&self, t: usize, s: Option<Save>) -> f64 { s.map_or(1.0, |s| 1.0 - self.save_chance(t, s.stat, s.dc, SaveBy::default())) }
     pub(crate) fn range_of(&self, u: usize, ab: &Ability) -> i32 { if self.u[u].far { ab.far() } else { ab.range } }
     pub(crate) fn v_single(&self, u: usize, t: usize, ab: &Ability, slot: i32, d: i32, cov: u8) -> f64 {
-        if ab.slay > 0 { return if self.u[t].hp > ab.slay { 0.0 } else { self.v_dmg(u, t, (self.u[t].hp + self.u[t].temp) as f64) }; }
+        if ab.slay > 0 { return if self.u[t].hp > ab.slay { 0.0 } else { self.v_dmg(u, t, (self.u[t].hp + self.u[t].temp) as f64) + self.sh(t).threat * 2.0 }; }
         // Swallowing needs a creature already held.
         if ab.held != 0 && !self.u[t].st.iter().any(|s| s.src == u && s.def.conds & cond::GRAPPLED != 0) && !(ab.held == 2 && self.has(t, cond::RESTRAINED | cond::NO_ACT)) { return 0.0; }
         let (lost, hp) = ((self.u[u].max - self.u[u].hp) as f64, (self.u[t].hp, self.u[t].temp));

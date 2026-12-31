@@ -122,5 +122,5 @@ const Effects = (() => {
   const DRAW = { shot, slash: blow, burst };
   /* Returns false for things that have no pixel version, such as damage numbers. */
   const draw = (cx, f, S) => { if (!DRAW[f.k] || !f.ty) return false; DRAW[f.k](cx, f, S); return true; };
-  return { PAL, FORM, GROUND, CW, CH, FN, GN, FRAMES, LOOPS, TURNS, kind, cellData, flyData, slashData, groundData, area, draw, floor };
+  return { PAL, FORM, GROUND, CW, CH, FN, GN, FRAMES, LOOPS, TURNS, kind, cellData, flyData, slashData, groundData, area, draw, floor, paint: { field, canvas, once, rnd, near, noise } };
 })();
