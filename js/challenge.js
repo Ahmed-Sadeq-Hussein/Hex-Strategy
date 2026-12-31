@@ -6,7 +6,7 @@ const Shop = (() => {
   /* A buff or item costs a share of its wearer, because it is worth more on someone stronger. */
   function gear(tok, base) {
     if (Arms.is(tok)) return Arms.buff(tok) ? 0 : null;   // ordinary weapons and armour are free
-    const [k, id, n] = String(tok).split(":"), key = k === "item" ? "item:" + id : tok, g = Object.hasOwn(PRICES.gear, key) ? PRICES.gear[key] : null; if (!g) return null;
+    const [k, id, n] = String(tok).split(":"), key = k === "item" ? "item:" + id : k === "feat" ? "feat:" + (featIds([id])[0] || id) : tok, g = Object.hasOwn(PRICES.gear, key) ? PRICES.gear[key] : null; if (!g) return null;
     if (k === "item" || k === "tip" && id === "ward" || (BUFFS.find(b => b.id === tok) || {}).group === "Items that call allies") base = Math.max(base, LV[0]);   // a horn that calls allies is worth as much to a rat as to a knight
     const x = Math.log(base); let s = g[0]; for (let i = 0; i < 2; i++) { const a = Math.log(LV[i]), b = Math.log(LV[i + 1]); if (x > a) s = g[i] + (g[i + 1] - g[i]) * Math.min(1, (x - a) / (b - a)); }
     return Math.max(1, Math.round(base * s)) * (k === "item" ? Math.max(1, +n || 1) : 1);
