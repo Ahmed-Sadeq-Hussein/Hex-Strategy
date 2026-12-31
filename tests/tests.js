@@ -791,7 +791,7 @@ function everyAbility() {
   };
   for (const m of MONSTERS) for (const a of m.abilities) add(m, a, m.id);
   for (const c in CLASSES) for (const sub in CLASSES[c].subs) for (const l of [6, 17]) { const p = hero(c, l, { sub }); for (const a of p.abilities) add(p, a, c + "/" + sub); }
-  for (const it of Items.LIST) for (const [c, weapon] of [["fighter", "longsword"], ["wizard", "dagger"], ["rogue", "shortswords"], ["ranger", "longbow"]]) { const p = hero(c, 7, { weapon, items: [[it.id, 1]] }); if (p.unused) continue; for (const a of p.abilities) if (a.item || /^item-/.test(a.id)) add(p, a, it.id); break; }
+  for (const it of Items.LIST) for (const [c, weapon] of [["fighter", "longsword"], ["wizard", "dagger"], ["rogue", "shortswords"], ["ranger", "longbow"]]) { const p = hero(c, 7, { weapon, items: [[it.id, 1]] }); if (p.unused) continue; for (const a of p.abilities) if (!a.passive && (a.item || /^(item|coat|coated)-/.test(a.id))) add(p, a, it.id); break; }
   for (const f in FEATS) for (const [c, weapon] of [["fighter", "greatsword"], ["fighter", "longsword"], ["rogue", "shortswords"], ["wizard", "dagger"]]) { const p = hero(c, FEATS[f].min || 7, { weapon, feats: [f] }); if (!p.feats) continue; for (const a of p.abilities) if (/^feat-/.test(a.id)) add(p, a, f); break; }
   return jobs;
 }
