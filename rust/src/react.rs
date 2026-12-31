@@ -357,10 +357,13 @@ impl<'a> Fight<'a> {
             }
         }
         let mut heavy = 0; // trading accuracy for weight, when the numbers favour it
-        if ab.weapon && if ab.melee { s.heavy_swing && !ab.finesse } else { s.long_shot } {
+        if ab.weapon && ab.rider.is_none() && if ab.melee { s.heavy_swing && !ab.finesse } else { s.long_shot } {
             let p = clamp((21 + b - ac) as f64 / 20.0, 0.05, 0.95);
             let q = clamp(p - 0.25, 0.05, 0.95);
-            if twice(q, e) * (ab.avg + 10.0) > twice(p, e) * ab.avg { heavy = 10; b -= 5; }
+            // Everything a miss would waste counts, and nothing past the last hit point.
+            let w = self.extra_dice(u, t, ab, e).iter().fold(ab.avg, |n, x| n + x.0.avg());
+            let left = (self.u[t].hp + self.u[t].temp) as f64;
+            if twice(q, e) * left.min(w + 10.0) > twice(p, e) * left.min(w) { heavy = 10; b -= 5; }
         }
         let from = if ab.weapon && s.crit_range > 0 { s.crit_range } else { 20 };
         let mut total = die + b;

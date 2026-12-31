@@ -1095,7 +1095,7 @@ function EngineFactory() {
         if (!im.images) removeStatus(t, im); return false;
       }
       let heavy = 0;                                                         // trading accuracy for weight, when the numbers favour it
-      if (ab.weapon && (ab.melee ? T.heavySwing && !ab.finesse : T.longShot)) { const p = clamp((21 + b - ac) / 20, 0.05, 0.95), q = clamp(p - 0.25, 0.05, 0.95), two = x => e.a > 0 ? 1 - (1 - x) * (1 - x) : e.a < 0 ? x * x : x; if (two(q) * (ab.avg + 10) > two(p) * ab.avg) { heavy = 10; b -= 5; } }
+      if (ab.weapon && !ab.rider && (ab.melee ? T.heavySwing && !ab.finesse : T.longShot)) { const p = clamp((21 + b - ac) / 20, 0.05, 0.95), q = clamp(p - 0.25, 0.05, 0.95), two = x => e.a > 0 ? 1 - (1 - x) * (1 - x) : e.a < 0 ? x * x : x; const w = extraDice(u, t, ab, e, d).reduce((n, [s]) => n + dice(s).avg, ab.avg), left = t.hp + t.temp; if (two(q) * Math.min(left, w + 10) > two(p) * Math.min(left, w)) { heavy = 10; b -= 5; } }   // everything a miss would waste counts, and nothing past the last hit point
       let total = die + b, crit = die >= (ab.weapon && u.sh.traits.critRange || 20), hit = crit || (die !== 1 && total >= ac);
       let slay = T.foeSlayer && u === cur && !o.rx && ab.attack != null && u.slayTag !== tick && T.foeSlayer.types.includes(t.sh.type) ? T.foeSlayer.n : 0;   // Foe Slayer: on the attack if that turns a miss into a hit, otherwise on the damage
       if (slay && !hit && die !== 1 && total + slay >= ac) { u.slayTag = tick; total += slay; slay = 0; hit = true; ev("buff", u, u.name + " knows this enemy, and the miss becomes a hit.", { ts: [u.i] }); }
