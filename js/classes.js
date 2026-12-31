@@ -329,7 +329,7 @@ function lookOf(o, w, wk) {
   const gun = o.cls === "fighter" && o.sub === "gunslinger", first = STARTERS[o.cls][0]; if (!gun && wk === first.weapon && !!w.shield === !!first.shield) return "";
   const hold = Object.keys(HOLDS).find(k => HOLDS[k].split(" ").includes(wk)); return hold ? [hold, w.shield ? "shield" : "", gun ? "gunslinger" : ""].join("/") : "";
 }
-/* o = {name, race, cls, sub, bg, level, weapon, shield (true or false; left out, it suits the weapon), second (a weapon to fall back on), armour (a suit; left out, it suits the level), styles (up to two ids), kit (a starting kit id), feats (list of ids), bought (feats paid for with points or credits: they cost no ability points, but take up room like any other), foes (a ranger's favored enemies), gear (0 to 3, or left out to suit the level), scores (optional, final), spells (optional list)} */
+/* o = {name, race, cls, sub, bg, level, weapon, shield (true or false; left out, it suits the weapon), second (a weapon to fall back on), armour (a suit; left out, it suits the level), styles (up to two ids), kit (a starting kit id), feats (list of ids), bought (feats paid for with points or credits: they cost no ability points, but take up room like any other), foes (a ranger's favored enemies), extras (features written as data: [{ id, name, text, grants }]), gear (0 to 3, or left out to suit the level), scores (optional, final), spells (optional list)} */
 function makeCharacter(o) {
   if ((WEAPONS[o.weapon] || {}).gun && [o.feats, o.bought].some(l => (l || []).includes("quick-loader"))) { const swap = l => (l || []).map(f => f === "quick-loader" ? "gunner" : f); o = Object.assign({}, o, { feats: swap(o.feats), bought: swap(o.bought) }); }   // an old feat that covered crossbows and guns
   let s = assemble(o); const built = s.built, lost = [];
@@ -341,10 +341,13 @@ function makeCharacter(o) {
 function assemble(o) {
   const c = CLASSES[o.cls], race = RACES[o.race] || RACES.human, bg = BACKGROUNDS[o.bg] || { bonus: [] }, L = Math.max(1, Math.min(20, o.level | 0 || 1));
   if (!c) throw new Error("Unknown class: " + o.cls);
+  /* Content written as data (grants.js): [id, what it gives]. Features added by hand travel inside the character. */
+  const chosenSub = c.subs[o.sub] || Object.values(c.subs)[0], given = [[race.id, race.grants], [bg.id, bg.grants], ...Grants.upTo(chosenSub.levels, L).map(x => [chosenSub.id, x.grants]), ...(o.extras || []).map(x => [x.id, x.grants])].filter(x => x[1]);
   const paid = featIds(o.bought), chosen = featIds(o.feats).filter(f => !paid.includes(f)), raised = {};
   const boon = L >= 19 && (o.feats || []).map(f => FEATS[f]).find(f => f && f.boon);
   const abil = o.scores ? Object.assign({}, o.scores) : autoScores(o.cls, L, o.bg, Math.min(featRoom(L, o.cls), featIds(o.feats).length), o.weapon, !!boon);
   for (const id of o.scores ? paid : paid.concat(chosen).slice(0, featRoom(L, o.cls))) if (FEATS[id].plus) raised[id] = featScore(o.cls, abil, FEATS[id]);
+  if (!o.scores) Grants.early(given.map(x => x[1]), abil);
   const plus = boon && !o.scores ? boonScore(o.cls, abil, boon) : "";
   const m = k => Engine.mod(abil[k]), pb = 2 + Math.floor((L - 1) / 4), gear = o.gear == null || o.gear === "" ? (L >= 17 ? 3 : L >= 11 ? 2 : L >= 5 ? 1 : 0) : o.gear | 0;
   const b = {
@@ -362,11 +365,14 @@ function assemble(o) {
   if (bg.name) b.features.push(bg.name + ": " + bg.text);
   c.f(b);
   const subLevel = 1, sub = c.subs[o.sub] || Object.values(c.subs)[0];
-  if (L >= subLevel) { sub.f(b); b.features.push(sub.name + ": " + sub.text); }
+  if (L >= subLevel) { if (sub.f) sub.f(b); b.features.push(sub.name + ": " + sub.text); }
+  for (const x of Grants.upTo(sub.levels, L)) if (x.text) b.features.push(sub.name + ": " + x.text);
+  for (const x of o.extras || []) b.features.push(x.name + ": " + (x.text || Grants.words(x.grants)));
+  for (const [, g] of given) { b.saves.push(...(g.saves || [])); if (g.known) b.spells.unshift(...g.known); }
 
   for (const id of paid.concat(chosen)) if (FEATS[id].pre && !(FEATS[id].race && !FEATS[id].race.includes(o.race || "human"))) FEATS[id].pre(b);
   const trained = b.armour, suit = suitsFor(b.armour).includes(o.armour) ? ARMOUR[o.armour] : null;
-  if (suit) { b.armour = suit.k || "bare"; if (suit.str > abil.str) b.speed -= 10; b.say("Wears " + suit.name.toLowerCase() + (suit.str > abil.str ? ", which is too heavy for its Strength (10 feet slower)" : "") + "."); }
+  if (suit) { b.armour = suit.k || "bare"; const heavy = suit.str > abil.str && !o.fitted; if (heavy) b.speed -= 10; b.say("Wears " + suit.name.toLowerCase() + (heavy ? ", which is too heavy for its Strength (10 feet slower)" : "") + "."); }
 
   // Feats come after the class, so they can see its armour, weapon and saves.
   const hold = handsOf(o); b.wk = hold.wk; b.w = hold.w; b.styles = [];
@@ -495,6 +501,7 @@ function assemble(o) {
   if (b.known) { sheet.known = b.known; sheet.avail = b.avail; sheet.limit = b.limit; }
   const out = JSON.parse(JSON.stringify(sheet));
   if (sub.after) sub.after(out, b);
+  for (const [id, g] of given) Grants.apply(out, g, id, { built: 1 });
   for (const f of feats) if (f.after) f.after(out, b);
   if (feats.length) out.feats = feats.map(f => f.id); if (noFeat.length) out.featsUnused = noFeat;
   const kit = (STARTERS[o.cls] || []).find(k => k.id === o.kit), stuff = (kit ? kit.items : []).concat(o.items || []);

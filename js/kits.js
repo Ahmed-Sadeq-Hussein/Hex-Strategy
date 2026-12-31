@@ -37,10 +37,9 @@ const Gear = (() => {
   /* --- the Kits page --- */
   let edit = null;
   function page(main, o) {
-    const card = (k, mine) => `<section class="card stack kit"><div><h3>${esc(k.name)}</h3><p class="small dim">${esc(k.text || "")}</p></div><p class="small">${esc(Items.words(k.items)) || "Empty"}</p><div class="row"><button class="btn tiny" data-kparty="${esc(k.id)}">Give to the party</button><button class="btn tiny" data-kcopy="${esc(k.id)}">${mine ? "Copy" : "Copy and change"}</button>${mine ? `<button class="btn tiny" data-kedit="${esc(k.id)}">Edit</button><button class="btn tiny" data-kdel="${esc(k.id)}">Delete</button>` : ""}</div></section>`;
+    const card = (k, mine) => `<section class="card stack kit"><div><h3>${esc(k.name)}</h3><p class="small dim">${esc(k.text || "")}</p></div><p class="small">${esc(Items.words(k.items)) || "Empty"}</p><div class="row"><button class="btn tiny" data-kparty="${esc(k.id)}">Give to the party</button><button class="btn tiny" data-kcopy="${esc(k.id)}">${mine ? "Copy" : "Copy and change"}</button>${mine ? `<button class="btn tiny" data-kedit="${esc(k.id)}">Edit</button><button class="btn tiny" data-kget="${esc(k.id)}">Download</button><button class="btn tiny" data-kdel="${esc(k.id)}">Delete</button>` : ""}</div></section>`;
     main.innerHTML = `<div class="row between"><div class="stack" style="gap:6px"><h1>Kits</h1><p class="dim">Bundles of gear you can hand to anyone. Your kits are saved in this browser and also appear in the Sandbox tray and every Gear popup.</p></div><button class="btn main" data-knew>New kit</button></div><div id="kitedit"></div>
       ${Items.mine.length ? `<h2>Your kits</h2><div class="kits">${Items.mine.map(k => card(k, 1)).join("")}</div>` : ""}<h2>Ready-made kits</h2><div class="kits">${Items.KITS.map(k => card(k)).join("")}</div>`;
-    const store = () => { o.keep(Items.mine); page(main, o); };
     const editor = () => {
       const r = main.querySelector("#kitedit"); if (!edit) { r.innerHTML = ""; return; }
       r.innerHTML = `<section class="card stack"><h2>${edit.fresh ? "New kit" : "Change this kit"}</h2><label>Name<input data-kname maxlength="40" value="${esc(edit.name)}" placeholder="My kit"></label><div data-kbody></div><div class="row"><button class="btn main" data-ksave>Save kit</button><button class="btn" data-kcancel>Cancel</button></div></section>`;
@@ -52,12 +51,13 @@ const Gear = (() => {
       else if (d.kcopy) { const k = Items.kit(d.kcopy); edit = { id: "my-" + Date.now().toString(36), name: k.name + " copy", items: k.items.map(x => x.slice()), fresh: 1 }; editor(); scrollTo(0, 0); }
       else if (d.kedit) { edit = JSON.parse(JSON.stringify(Items.kit(d.kedit))); editor(); scrollTo(0, 0); }
       else if ("kcancel" in d) { edit = null; editor(); }
-      else if ("ksave" in d) { const name = main.querySelector("[data-kname]").value.trim() || "My kit"; if (!edit.items.length) return o.toast("Add at least one item first."); const k = { id: edit.id, name, text: "Made by you", items: edit.items }, at = Items.mine.findIndex(x => x.id === k.id); if (at < 0) Items.mine.push(k); else Items.mine[at] = k; edit = null; store(); o.toast(name + " saved."); }
-      else if (d.kdel) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Really delete?"; return; } Items.mine = Items.mine.filter(k => k.id !== d.kdel); store(); o.removed(); o.toast("Deleted."); }
+      else if ("ksave" in d) { const name = main.querySelector("[data-kname]").value.trim() || "My kit"; if (!edit.items.length) return o.toast("Add at least one item first."); o.save({ id: edit.id, name, items: edit.items }); edit = null; page(main, o); o.toast(name + " saved."); }
+      else if (d.kdel) { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Really delete?"; return; } o.drop(d.kdel); page(main, o); o.removed(); o.toast("Deleted."); }
+      else if (d.kget) o.get(d.kget);
       else if (d.kparty) o.party(d.kparty);
     };
     editor();
   }
-  const valid = v => (Array.isArray(v) ? v : []).filter(k => k && typeof k.id === "string" && /^my-\w+$/.test(k.id) && typeof k.name === "string" && Array.isArray(k.items)).map(k => ({ id: k.id, name: k.name.slice(0, 40), text: "Made by you", items: k.items.filter(x => Array.isArray(x) && Items.get(x[0])).map(([i, n]) => [i, Math.max(1, Math.min(20, n | 0))]) }));
+  const valid = v => (Array.isArray(v) ? v : []).filter(k => k && typeof k.id === "string" && /^my-[\w-]+$/.test(k.id) && typeof k.name === "string" && Array.isArray(k.items)).map(k => ({ id: k.id, name: k.name.slice(0, 40), text: "Made by you", items: k.items.filter(x => Array.isArray(x) && Items.get(x[0])).map(([i, n]) => [i, Math.max(1, Math.min(20, n | 0))]) }));
   return { open, page, valid };
 })();

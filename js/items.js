@@ -251,6 +251,14 @@ const Items = (() => {
   add("bear-tonic", "Bear Tonic", "potion", "Uncommon", "Resists bludgeoning, piercing and slashing damage for three rounds", drink({ rounds: 3, mods: { resist: ["bludgeoning", "piercing", "slashing"] } }), OWN);
 
   const byId = new Map(L.map(i => [i.id, i]));
+  /* An item written as data (grants.js). Potions and gear are used up, so carrying more gives more uses. */
+  const SLOTS = ["weapon", "bow", "armour", "shield", "cloak", "neck", "hands", "wrists", "belt", "feet", "head", "ring", "held", "potion", "gear", ""];
+  function addOwn(d) {
+    const g = d.grants || {}, plusTo = d.slot === "weapon" || d.slot === "bow" ? weapon(d.plus || 0, null, d.slot === "bow" ? "bow" : "blade") : null;
+    add(d.id, d.name, d.slot || "", d.rarity || "Common", d.text || "", (s, it, n) => { const no = d.slot === "shield" && s.kind === "pc" && !carries(s) ? "not carrying a shield" : plusTo && plusTo(s); if (no) return no; Grants.apply(s, g, d.id, { item: 1, uses: n }); }, { own: 1, mine: 1, magic: d.magic !== false, ...(d.att ? { att: 1 } : {}) });
+    byId.set(d.id, L[L.length - 1]);
+  }
+  function dropOwn(id) { const i = L.findIndex(x => x.id === id && x.mine); if (i >= 0) { L.splice(i, 1); byId.delete(id); } }
   const KITS = [
     { id: "potion-bag", name: "Potion bag", text: "Healing for a long fight", items: [["healing", 4], ["greater-healing", 1]] }, { id: "big-potion-bag", name: "Big potion bag", text: "For tougher days", items: [["greater-healing", 3], ["superior-healing", 1], ["heroism", 1], ["speed", 1]] },
     { id: "plus-1", name: "+1 gear", text: "+1 weapon, bow, armour and wand", items: [["weapon-1", 1], ["bow-1", 1], ["wraps-1", 1], ["armour-1", 1], ["wand-war-1", 1]] }, { id: "plus-2", name: "+2 gear", text: "+2 weapon, bow, armour and wand", items: [["weapon-2", 1], ["bow-2", 1], ["wraps-2", 1], ["armour-2", 1], ["wand-war-2", 1]] }, { id: "plus-3", name: "+3 gear", text: "+3 weapon, bow, armour and wand", items: [["weapon-3", 1], ["bow-3", 1], ["wraps-3", 1], ["armour-3", 1], ["wand-war-3", 1]] },
@@ -281,7 +289,7 @@ const Items = (() => {
   }
   let mine = [];
   const kit = id => KITS.concat(mine).find(k => k.id === id) || null;
-  return { LIST: L, KITS, coat, get: id => byId.get(id), kit, equip, get mine() { return mine; }, set mine(v) { mine = v; }, words: l => l.filter(([i]) => byId.has(i)).map(([i, n]) => (n > 1 ? n + " x " : "") + byId.get(i).name).join(", ") };
+  return { LIST: L, KITS, SLOTS, addOwn, dropOwn, coat, get: id => byId.get(id), kit, equip, get mine() { return mine; }, set mine(v) { mine = v; }, words: l => l.filter(([i]) => byId.has(i)).map(([i, n]) => (n > 1 ? n + " x " : "") + byId.get(i).name).join(", ") };
 })();
 
 /* Starting kits, three for each class: what is in the hands and what is in the bag. The first is what ready-made characters carry. Everything in them is ordinary gear. */

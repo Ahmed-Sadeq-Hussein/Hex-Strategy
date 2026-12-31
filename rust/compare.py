@@ -11,7 +11,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 JS = HERE.parent / "js"
 PACKED = JS / "rust-engine.js"                                                # written by pack.py
-APP = "engine spells importer specials monsters monsters-more monsters-own swim reactions classes subclasses feats items tip extras maps mapmaker".split()
+APP = "engine spells importer specials monsters monsters-more monsters-own swim reactions grants classes subclasses feats items tip extras maps mapmaker".split()
 
 
 def browser():

@@ -17,7 +17,8 @@ Set up a fight for a fifth edition game, play it hundreds of times on a real gri
 - **Pixel spell effects:** with pixel art on, spells, shots and blows are animated by what they are: fireballs burst outwards, lightning jumps, clouds drift and fire walls burn. Lasting areas move too. Walls of stone, force, fire, thorns and ice stand up from the ground, webs, charms and stone cling to whoever they catch, and 33 emblems mark other spells. If your device asks for less motion, they are left out.
 - **Challenge:** a small game. You get credits and a random enemy, buy creatures, characters, buffs, feats and gear, then fight it yourself or let the computer play your side. Prices were learned from tens of thousands of simulated battles. Every challenge has a link.
 - **Best parties:** for each of the 53 ready-made fights, a search over 103 of the 104 subclasses looked for the strongest party of four different classes. The Fight page loads it, shows how it compares with the ready-made one, and tells you if you beat it.
-- **Campaign:** up to five characters from level 1 to the last boss. Fights pay points for gear, weapon upgrades and feats, and beating a fight above your level gives everybody a level. The **hard campaign** is twenty tougher fights in a row, each at exactly your level.
+- **Fight summary:** after each replay or hand-played fight, a damage chart per character and creature, with healing, turns lost to crowd control, critical hits and kills.
+- **Campaign:** up to five characters from level 1 to the last boss. Fights pay points for weapons, armour, gear, weapon upgrades and feats, and beating a fight above your level gives everybody a level. The **hard campaign** is twenty tougher fights in a row, each at exactly your level.
 - **Adventuring day:** up to eight fights in a row. Hit points, slots, potions and deaths carry over, with rests and loot in between.
 - **Encounter builder:** ask for a kind of enemy and a danger level, and it tests combinations against your party.
 - **Play it yourself:** run either side by hand against the computer, with undo.
@@ -31,7 +32,7 @@ Set up a fight for a fifth edition game, play it hundreds of times on a real gri
 - **Battle plans:** choose how each side thinks, from Basic to Think ahead, or test which plan works best for a fight.
 - **Maps:** 23, from a tavern to four of 100 by 100 squares, three of them with doors, plus random ones and your own drawings.
 - **Examples:** 53 ready-made fights, from cellar rats to a tarrasque.
-- **Creatures:** 1,151 stat blocks: 1,018 from three free rule sets (330 from SRD 5.1, 328 from SRD 5.2.1, 360 from Black Flag) and 133 originals, with a "Campaign classics" list. Many creatures appear in more than one set, with different numbers. Some famous creatures are not in the free rules, so they are not included. You can paste in a sheet you own; it stays in your browser. Copy and edit them, add abilities with a form, paste a sheet as text, or open a fillable PDF or a Foundry actor file.
+- **Creatures:** 1,151 stat blocks: 1,018 from three free rule sets (330 from SRD 5.1, 328 from SRD 5.2.1, 360 from Black Flag) and 133 originals, with a "Campaign classics" list. Many creatures appear in more than one set, with different numbers. Some famous creatures are not in the free rules, so they are not included. Copy and edit them, or add abilities with a form.
 - **Lasting areas and auras:** webs, fog, spikes, walls of fire, drifting clouds and auras stay on the map and are drawn in the replay.
 - **Water:** shallow water slows everyone. Deep water halves movement for anyone who cannot swim or fly and makes swinging weapons harder (stabbing is fine). Swimmers use their real swimming speeds, resist fire in deep water, and some cannot leave it. Drowning and depth are not simulated.
 - **Story fights:** a crime lord's den, a vault heist with five endings, and a god-king's last stand. The characters and places are original.
@@ -39,10 +40,26 @@ Set up a fight for a fifth edition game, play it hundreds of times on a real gri
 - **Items and kits:** 211 items, 16 ready-made kits and a kit builder. Attunement and item slots are enforced.
 - **Starting kits, shields and fighting styles:** each class has at least three starting kits to choose from. A shield is its own choice: it adds 2 to AC, needs a free hand, and rules out two-handed weapons and grappling. Fighters, paladins and rangers pick from six fighting styles.
 - **Variants:** 11 ways to change any creature, such as Elite, Minion or Fiery.
-- **Create a character:** 14 races, 12 classes with 8 to 10 subclasses each, 10 backgrounds, 86 feats including 15 racial ones, levels 1 to 20.
+- **Create a character:** 14 races, 12 classes with 8 to 10 subclasses each, 10 backgrounds, 100 feats including 15 racial ones, levels 1 to 20.
+- **Library:** import, export and back up everything you can make: creatures, characters, features, feats, races, backgrounds, subclasses, items, kits, maps and fights. It reads its own files, stat block text, a single pasted ability, fillable PDF character sheets, Foundry characters and open 5e API creatures. Everything is checked and test-fought before it is added.
 - **Reactions:** turn a hit aside, soften it, strike back, step in for an ally, punish a spell and more. When you play by hand, the fight stops and asks which reaction to take. You and the computer can both ready an attack.
 
 Everything stays in your browser. Nothing is uploaded.
+
+## Making your own content
+
+Every file has the same shape, and a pack holds several:
+
+```json
+{ "format": "hex-strategy", "version": 1, "kind": "feature",
+  "data": { "name": "Frost Breath", "text": "Breathes frost in a cone.",
+    "grants": { "res": ["cold"], "abilities": [
+      { "id": "breath", "name": "Frost Breath", "cost": "action", "range": 0, "use": { "recharge": 5 },
+        "save": { "stat": "con", "dc": "con", "half": true }, "dmg": [["3d6+level", "cold"]],
+        "area": { "shape": "cone", "size": 15, "self": 1 } } ] } } }
+```
+
+`kind` is one of creature, character, feature, feat, race, background, subclass, item, kit, map, fight or pack. The Library page has a working example of each. `js/grants.js` lists every word `grants` understands.
 
 ## The danger score
 
@@ -79,6 +96,8 @@ Each creature scores every move it could make this turn and takes the best. A ba
 | `js/monsters.js`, `js/monsters-more.js` | Creatures, written by `tools/fetch_srd.py` and `tools/fetch_more.py` |
 | `js/feats.js`, `js/reactions.js` | Feats and who they suit; reactions for creatures whose text the importer could not read |
 | `js/subclasses.js`, `js/extras.js` | Extra subclasses; starting buffs, items and summoned creatures |
+| `js/content.js`, `js/library.js` | The registry of everything a user can make: checks, import, export and backup; the Library page |
+| `js/grants.js` | What a feature, feat, race, background, subclass or item gives, as plain data |
 | `js/arms.js` | Choosing weapons, armour and shields |
 | `js/monsters-own.js`, `js/items.js`, `js/kits.js` | Original creatures; items and ready-made kits; the gear popup and Kits page |
 | `js/mapmaker.js`, `js/sandbox.js` | Random and large maps; the picker, and the starting-position board |
@@ -88,6 +107,7 @@ Each creature scores every move it could make this turn and takes the best. A ba
 | `js/sprites.js` | Pixel sprites: the painter, the creature bodies, and characters built from a race and a class |
 | `js/sprites-more.js` | More sprites: giants, undead, pirates, sea creatures, mimics and great beasts |
 | `js/effects.js` | Pixel effects: how each kind of spell, shot, blow and lasting area is painted |
+| `js/canvases.js` | Keeps painted pictures where a graphics restart cannot wipe them |
 | `js/draw.js`, `js/portraits.js`, `js/art.js` | The shapes portraits are drawn from; which portrait each creature gets; showing them, and your own pictures |
 | `js/app.js`, `js/results.js`, `js/replay.js` | The screens |
 

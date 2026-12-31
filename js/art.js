@@ -29,8 +29,8 @@ const Art = (() => {
     const k = kind(s); if (sprites.has(k)) return sprites.get(k);
     const [how, a, cls, look] = k.split(":"), draw = how === "pc" ? Sprites.pc(a, cls, look) : how === "name" ? Sprites.find(a) : null, n = Sprites.N; let out = null;
     if (draw) {
-      const sheet = (w, h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; }, frames = [0, 1, 2, 3].map(f => { const c = sheet(n, n); c.getContext("2d").putImageData(new ImageData(draw(f), n, n), 0, 0); return c; });
-      const [x, y, w] = how === "pc" ? Sprites.pcHead(a) : Sprites.head(a), c = sheet(w * 2, w * 2), cx = c.getContext("2d"); cx.imageSmoothingEnabled = false; cx.drawImage(frames[0], x, y, w, w, 0, 0, w * 2, w * 2);
+      const frames = [0, 1, 2, 3].map(f => Canvases.make(n, n, draw(f)));
+      const [x, y, w] = how === "pc" ? Sprites.pcHead(a) : Sprites.head(a), c = Canvases.make(w * 2, w * 2), cx = c.getContext("2d"); cx.imageSmoothingEnabled = false; cx.drawImage(frames[0], x, y, w, w, 0, 0, w * 2, w * 2);
       out = { kind: k, frames, head: c, url: c.toDataURL(), whole: frames[0].toDataURL() };
     }
     sprites.set(k, out); return out;
@@ -70,7 +70,7 @@ const Art = (() => {
   function paint(cx, s, name, x, y, r, ink, paper, again, frame = 0) {
     const q = pixel(s); if (q) { body(cx, q, frame, x, y, r); return badge(cx, name, x, y, r, ink, paper); }
     const p = pic(s.id) || drawing(s);
-    if (!p.img) { p.img = new Image(); p.img.src = p.url; }
+    if (!p.img || (p.img.complete && !p.img.naturalWidth && (p.tries = (p.tries || 0) + 1) < 4)) { p.img = new Image(); p.img.src = p.url; }   // a picture that failed to load gets three more tries
     cx.save(); cx.beginPath(); cx.arc(x, y, r, 0, 7); cx.fillStyle = PALE; cx.fill();
     if (p.img.complete && p.img.naturalWidth) { cx.clip(); cx.imageSmoothingQuality = "high"; cx.drawImage(p.img, x - r, y - r, r * 2, r * 2); }
     else if (!p.img.complete && again) p.img.addEventListener("load", again, { once: true });

@@ -75,6 +75,26 @@ Adventuring days carry wounds and spell slots from fight to fight. All the tests
 
 The new rule makes slots expensive while the party is healthy and cheap once it is hurt. In four sample days, the share of days finished went from 25% to 53% at level 3, and from 42% to 86% at level 5.
 
+## 7. One registry for everything users can make
+
+At first each kind of content had its own way in. Creatures could be pasted, kits had a form, and a new race meant editing code. Now there is one registry, `js/content.js`, and one file format.
+
+**To add a kind of content,** call `add(kind, { ... })` in `js/content.js` with a name, the key it is saved under, `check`, and `on` and `off` to put it into the live lists and take it out. Importing, exporting, backups, the Library page and most of the tests loop over the registry, so they need no changes.
+
+**To add an effect,** add a word to `js/grants.js`. Features, feats, races, backgrounds, subclasses and items all use it, so the new word works in all six.
+
+**To add a page,** write a file with a `page(main, app)` function and add one line to `PAGES` in `js/app.js`. `app` is the only way pages reach each other. New files go in `index.html`, and in `tests/index.html` if a test needs them. A test fails if a file is never loaded.
+
+Imported files are treated as untrusted data:
+
+1. They are parsed as JSON or text and never run as code.
+2. Sizes and nesting are limited, and characters that could become markup are removed.
+3. Every field the engine depends on is checked, with a message that names the mistake. The checks accept all 1,151 built-in creatures and every subclass, which is how their limits were set.
+4. Whatever passes has to be shown and fight six short fights. If that throws an error, it is refused.
+5. Nothing is saved until the user has seen the result. A clash of names adds a copy unless they choose to replace, and references inside the file follow the new name.
+
+The built-in classes, feats and items are still written as JavaScript functions. Moving them to the data format would touch most of the rules for no gain to players, so only new content uses it.
+
 ## Tests
 
 `python -X utf8 tests/run.py` runs the parts in headless Edge, three at a time. They check dice odds against the exact probabilities, creature numbers, class features, every map, house rules, goals, doors, days, imports, reactions, feats and random hand-played games.

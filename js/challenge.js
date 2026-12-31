@@ -146,7 +146,7 @@ const Challenge = (() => {
       setup = make(C.team, C.foes, C.map); const sheets = setup.sides.flat();
       root.innerHTML = `<section class="card stack"><div class="row between"><h2>${hand ? "Your fight" : "The computer plays your side"}</h2>${hand ? "" : `<button class="btn tiny" data-cd="skip">Skip to the result</button>`}</div><div data-cr></div></section>`;
       if (hand) Play.start({ root: root.querySelector("[data-cr]"), setup, sheets, team: 0, seed, done: finish });
-      else { const f = Engine.fight(Engine.prepare(setup), seed, { log: 1, why: 1 }), me = busy; let over = false; const end = () => { if (over || me !== busy) return; over = true; finish(f, 0); }; const r = Replay(root.querySelector("[data-cr]"), f, setup.map, sheets); root.querySelector("[data-cr]").addEventListener("fightend", end); root.skip = () => { r.stop(); end(); document.getElementById("cend").scrollIntoView({ block: "center" }); }; A.replay(r); r.play(); }
+      else { const f = Engine.fight(Engine.prepare(setup), seed, { log: 1, why: 1 }), me = busy; let over = false; const end = () => { if (over || me !== busy) return; over = true; finish(f, 0); }; const r = Replay(root.querySelector("[data-cr]"), f, setup.map, sheets); root.querySelector("[data-cr]").addEventListener("fightend", end); root.skip = () => { r.stop(); r.go(r.length - 1); end(); document.getElementById("cend").scrollIntoView({ block: "center" }); }; A.replay(r); r.play(); }
       root.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     } catch (e) { root.innerHTML = `<p class="note err">${esc(e.message)}</p>`; }
   }

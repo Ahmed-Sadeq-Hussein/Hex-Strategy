@@ -4,6 +4,8 @@ const Campaign = (() => {
   const esc = Describe.esc, MOST = 5, FLAGS = 3, KINDS = { normal: "Campaign", hard: "Hard campaign" };
   /* What gear costs in points. Potions and other supplies are refilled before every fight, so they cost the same as things that last. */
   const COST = { Common: 40, Uncommon: 150, Rare: 500, "Very rare": 1400, Legendary: 3500, Feat: 250, "Epic boon": 1400 }, BANNER = 150;
+  /* Ordinary equipment. Everybody owns what its class starts with; the rest is bought. Selling gives half back. */
+  const WARES = { weapon: { Simple: 20, Martial: 60, Firearms: 150 }, armour: { padded: 10, leather: 10, studded: 40, hide: 20, chainshirt: 30, scale: 40, breastplate: 40, halfplate: 80, ring: 30, chainmail: 60, splint: 80, plate: 120 }, shield: 60 }, START = { heavy: "chainmail", medium: "scale", light: "leather" };
   const PARTY = [["paladin", "devotion"], ["wizard", "evoker"], ["cleric", "life"], ["fighter", "champion"], ["rogue", "firstblood"]];
   let A, S = null, C = null, busy = 0, now = null, look = { q: "", tier: "" };
   const num = n => Math.round(n).toLocaleString("en"), firstSub = c => Object.keys(CLASSES[c].subs)[0];
@@ -11,6 +13,8 @@ const Campaign = (() => {
   const FEAT = Object.values(FEATS).map(f => ({ id: "feat:" + f.id, name: f.name, text: [f.text, featFor(f)].filter(Boolean).join(" "), rarity: f.boon ? "Epic boon" : "Feat", kind: "Feats", feat: 1 })), GOODS = FEAT.concat(Items.LIST), thing = id => String(id).startsWith("feat:") ? FEAT.find(f => f.id === "feat:" + (FEATS[id.slice(5)] || {}).id) : Items.get(id), token = (id, n) => String(id).startsWith("feat:") ? id : `item:${id}:${n}`;
   /* have: how many steps of an upgrade there are already. Each step costs what a weapon with the bonus it reaches would, so sheet (with everything on) says where the weapon is now. */
   const price = (id, have, sheet) => { const it = thing(id); return !it ? Infinity : it.upgrade ? [COST.Uncommon, COST.Rare, COST["Very rare"]][sheet ? Math.max(0, it.f.at(sheet)) : have || 0] || Infinity : COST[it.rarity]; };
+  const wareName = key => { const [k, v] = key.split(":"); return k === "shield" ? "Shield" : k === "weapon" ? WEAPONS[v].name : ARMOUR[v].name; };
+  function warePrice(key) { const [k, v] = key.split(":"); if (k === "shield") return WARES.shield; if (k === "armour") return WARES.armour[v] || 0; const g = Object.keys(ARSENAL).find(g => ARSENAL[g].includes(v)); return !g || v === "unarmed" ? 0 : WARES.weapon[g.split(",")[0]]; }
   const ref = (h, level) => `quick:${h.cls}:${level}:${h.sub}:${h.race || ""}`;
 
   /* ---- the road ---- */
@@ -40,10 +44,34 @@ const Campaign = (() => {
     if (!c || c.mode !== mode || !Array.isArray(c.heroes) || c.heroes.length > MOST || !Array.isArray(c.done)) return null;
     if (![c.level, c.points, c.earned, c.flags, c.fights, c.dice].every(Number.isInteger) || c.level < 1 || c.level > 20 || c.points < 0) return null;
     for (const h of c.heroes) if (h && Array.isArray(h.gear)) { const seen = new Set(); h.gear = h.gear.map(g => Array.isArray(g) && String(g[0]).startsWith("feat:") && thing(g[0]) ? [thing(g[0]).id, 1] : g).filter(g => !Array.isArray(g) || !String(g[0]).startsWith("feat:") || !(seen.has(g[0]) || !seen.add(g[0]))); }   // feats that have a new name now
-    return c.heroes.every(h => h && CLASSES[h.cls] && CLASSES[h.cls].subs[h.sub] && (!h.race || RACES[h.race]) && (!h.arms || Array.isArray(h.arms) && h.arms.every(t => Arms.is(t) && Arms.buff(t))) && Array.isArray(h.gear) && h.gear.every(g => Array.isArray(g) && thing(g[0]) && Number.isInteger(g[1]) && g[1] > 0)) ? c : null;
+    return c.heroes.every(h => h && CLASSES[h.cls] && CLASSES[h.cls].subs[h.sub] && (!h.race || RACES[h.race]) && (!h.arms || Array.isArray(h.arms) && h.arms.every(t => Arms.is(t) && Arms.buff(t))) && (!h.own || Array.isArray(h.own) && h.own.every(o => Array.isArray(o) && /^(weapon|armour|shield)(:|$)/.test(o[0]) && (o[0] === "shield" || Arms.buff("arm:" + o[0])) && Number.isInteger(o[1]) && o[1] >= 0)) && Array.isArray(h.gear) && h.gear.every(g => Array.isArray(g) && thing(g[0]) && Number.isInteger(g[1]) && g[1] > 0)) ? inherit(c) : null;
   }
   const save = () => A.keep("campaign", S);
-  const tokens = h => (h.arms || []).concat(h.gear.map(([id, n]) => token(id, n))), team = c => c.heroes.map(h => [ref(h, c.level), 1, tokens(h)]);
+  /* What a character's class starts with, and what it owns by now. h.own holds [what, points paid]. Two of a weapon can also be used as one. */
+  const starts = h => { const s = A.sheet(ref(h, 1)), w = handsOf(s.built); return { weapon: w.wk, shield: !!w.w.shield, armour: START[s.trained || CLASSES[h.cls].armour] || "" }; };
+  function owns(h, k, v) { const st = starts(h), got = x => (h.own || []).some(o => o[0] === x); return k === "shield" ? st.shield || got("shield") : k === "armour" ? v === "none" || v === st.armour || got("armour:" + v) : v === "unarmed" || [v, v === "pistol" ? "" : v + "s"].some(x => x && (x === st.weapon || got("weapon:" + x))); }
+  /* The best suit of a class is what ready-made characters wear from level 5. It is made to fit, as theirs is, so it never slows anybody. */
+  const BEST = { chainmail: "plate", scale: "halfplate", leather: "studded" };
+  const worn = h => { const a = starts(h).armour, l = h.arms || [], best = "arm:armour:" + BEST[a]; if (a && l.includes(best)) return l.concat("arm:fitted:1"); return a && !l.some(t => t.startsWith("arm:armour:")) ? [`arm:armour:${a}`].concat(l) : l; };
+  /* Buys ordinary equipment. Returns why not, or nothing. */
+  function buyWare(c, i, key) {
+    const h = c.heroes[i], [k, v] = key.split(":"), cost = warePrice(key), s = A.sheet(ref(h, c.level)); if (owns(h, k, v)) return "Already has it."; if (!cost) return "That is not for sale.";
+    if (k === "weapon" ? !CLASSES[h.cls].weapons.includes(v) : k === "armour" ? !Arms.trained(s.built).includes(v) : !SHIELD_CLASSES.includes(h.cls)) return "This class is not trained with it."; if (k === "armour" && (ARMOUR[v].min || 0) > c.level) return `Only from level ${ARMOUR[v].min}.`; if (cost > c.points) return "Not enough points.";
+    c.points -= cost; h.own = (h.own || []).concat([[key, cost]]);
+  }
+  function sellWare(c, i, key) { const h = c.heroes[i], g = (h.own || []).find(o => o[0] === key); if (!g) return; h.own = h.own.filter(o => o !== g); c.points += Math.floor(g[1] / 2); tidy(h); }
+  /* Puts away what a character does not own, after a sale or a change of subclass. */
+  const tidy = h => { h.arms = (h.arms || []).filter(t => { const [, k, v] = t.split(":"); return k === "shield" ? v === "0" || owns(h, k) : owns(h, k === "armour" ? k : "weapon", v); }); };
+  /* Campaigns from before equipment had a price keep what they were using, but cannot sell it. */
+  function inherit(c) {
+    for (const h of c.heroes) if (!h.own) {
+      h.own = []; if (!c.on) { h.arms = []; continue; } const add = (k, v) => { if (!owns(h, k, v)) h.own.push([v ? k + ":" + v : k, 0]); }, a = starts(h).armour;
+      if (c.level >= 5 && a && !(h.arms || []).some(t => t.startsWith("arm:armour:"))) h.arms = (h.arms || []).concat("arm:armour:" + BEST[a]);
+      for (const t of h.arms || []) { const [, k, v] = t.split(":"); if (k !== "shield") add(k === "armour" ? k : "weapon", v); else if (v === "1") add("shield"); }
+    }
+    return c;
+  }
+  const tokens = h => worn(h).concat(h.gear.map(([id, n]) => token(id, n))), team = c => c.heroes.map(h => [ref(h, c.level), 1, tokens(h)]);
   /* The names stay short: the gear is on the page already. */
   function setup(c, f) { const s = Challenge.make(team(c), f.foes, f.map); s.sides[0] = s.sides[0].map((x, i) => Object.assign({}, x, { name: A.sheet(ref(c.heroes[i], c.level)).name })); return s; }
   /* Buys one item for a hero. Returns why not, or nothing. */
@@ -56,7 +84,7 @@ const Campaign = (() => {
   function sell(c, i, id) { const h = c.heroes[i], g = h.gear.find(x => x[0] === id); if (!g) return; if (--g[1] < 1) h.gear = h.gear.filter(x => x !== g); c.points += Math.floor(price(id, g[1]) / 2); }
 
   /* Nothing is lost when a character is changed or removed before its first fight. */
-  const refund = h => { for (const [id, n] of h.gear) for (let i = 0; i < n; i++) C.points += price(id, i); }, green = h => !C.on || h.green;
+  const refund = h => { for (const [id, n] of h.gear) for (let i = 0; i < n; i++) C.points += price(id, i); for (const o of h.own || []) C.points += o[1]; }, green = h => !C.on || h.green;
 
   /* ---- the page ---- */
   function page(main, app) {
@@ -64,11 +92,11 @@ const Campaign = (() => {
     const old = A.load("campaign", null) || {}; S = { at: KINDS[old.at] ? old.at : "normal", normal: sound(old.normal, "normal") || fresh("normal"), hard: sound(old.hard, "hard") || fresh("hard") }; C = S[S.at];
     main.innerHTML = `<div class="stack" style="gap:6px"><h1>Campaign</h1><p class="dim">Take one party from level 1 to the last boss. Win fights for points, spend the points on gear, and pick fights above your level to level up.</p></div><div class="row" role="group" aria-label="Which campaign">${Object.entries(KINDS).map(([k, n]) => `<button class="btn" data-cp="mode" data-v="${k}" aria-pressed="${k === S.at}">${n}</button>`).join("")}</div><div id="cphead" class="stack" style="gap:24px"></div><div class="two" id="cpmid"></div><div id="cpend" class="stack" role="status"></div><div id="cpfight" class="stack"></div>`;
     main.onclick = e => { const b = e.target.closest("[data-cp]"); if (b && !b.disabled) click(b); };
-    main.onchange = e => { const t = e.target, i = +t.dataset.i, k = t.dataset.hero; if (!k) return; const h = C.heroes[i]; if (k === "cls") { refund(h); Object.assign(h, { cls: t.value, sub: firstSub(t.value), gear: [], arms: [] }); } else h[k] = t.value; save(); draw(); const el = document.querySelector(`[data-hero="${k}"][data-i="${i}"]`); if (el) el.focus(); };
+    main.onchange = e => { const t = e.target, i = +t.dataset.i, k = t.dataset.hero; if (!k) return; const h = C.heroes[i]; if (k === "cls") { refund(h); Object.assign(h, { cls: t.value, sub: firstSub(t.value), gear: [], arms: [], own: [] }); } else { h[k] = t.value; if (k === "sub") tidy(h); } save(); draw(); const el = document.querySelector(`[data-hero="${k}"][data-i="${i}"]`); if (el) el.focus(); };
     draw();
   }
-  const RULES = { normal: `<li>Up to five characters. They share one purse of points.</li><li><b>Beat a fight above your level and everybody gains a level.</b> It also pays half as many points again.</li><li>Fights below your level pay half.</li><li>You have three chances, and losing a fight costs one. Between fights everyone recovers and supplies are refilled.</li>`,
-    hard: `<li>Twenty fights in a row, one for each level. Every enemy is your level, but stronger than usual.</li><li>There are no easy fights to go back to. Each win gives you the next level and double points.</li><li>Bring all five characters: the fights are made for that. When the computer played both sides, an ordinary party reached the end about one time in three, and a strong one nearly always.</li><li>One purse of points and three chances. Losing a fight costs one.</li>` };
+  const RULES = { normal: `<li>Up to five characters. They share one purse of points.</li><li><b>Beat a fight above your level and everybody gains a level.</b> It also pays half as many points again.</li><li>Fights below your level pay half.</li><li>You have three chances, and losing a fight costs one. Between fights everyone recovers and supplies are refilled.</li><li>Everybody starts with the usual equipment of their class. Better weapons and armour cost points.</li>`,
+    hard: `<li>Twenty fights in a row, one for each level. Every enemy is your level, but stronger than usual.</li><li>There are no easy fights to go back to. Each win gives you the next level and double points.</li><li>Bring all five characters: the fights are made for that. When the computer played both sides, an ordinary party reached the end about one time in four, and a strong one nearly always.</li><li>One purse of points and three chances. Losing a fight costs one.</li><li>Everybody starts with the usual equipment of their class. Better weapons and armour cost points.</li>` };
   function draw() {
     const head = document.getElementById("cphead"), mid = document.getElementById("cpmid"); if (!head) return; const all = road(C.mode), L = C.level;
     head.innerHTML = C.on ? `<section class="card stack"><div class="row between cpstats"><span><b class="num">${L}</b> <span class="dim">party level</span></span><span><b class="num">${num(C.points)}</b> <span class="dim">points to spend</span></span><span><b class="num">${C.done.length}</b> <span class="dim">of ${all.length} fights won</span></span><span><b class="num">${Math.max(0, C.flags)}</b> <span class="dim">${C.flags === 1 ? "chance" : "chances"} left</span></span></div><div class="bar" title="${C.done.length} of ${all.length}"><i style="width:${100 * C.done.length / all.length}%"></i></div><div class="row"><button class="btn tiny" data-cp="flag" ${C.points < BANNER || C.over ? "disabled" : ""}>Buy one more chance (${BANNER} points)</button><button class="link small" data-cp="new">Start over</button><details class="small"><summary>The rules</summary><ul class="advice">${RULES[C.mode]}</ul></details></div></section>` : `<section class="card stack"><h2>${KINDS[C.mode]}</h2><ul class="advice">${RULES[C.mode]}</ul></section>`;
@@ -94,9 +122,15 @@ const Campaign = (() => {
   /* Weapons and armour, with the enchantments that can be raised a step at a time. */
   function openArms(i) {
     const h = C.heroes[i], s = A.sheet(ref(h, C.level));
-    Arms.open({ name: s.name, sheet: s, get: () => tokens(h), set: l => { h.arms = l.filter(Arms.is); save(); draw(); }, click: d => { if (!d.up) return ""; const why = buy(C, i, d.up); save(); draw(); return why || "Upgraded."; }, more: () => {
+    Arms.open({ name: s.name, sheet: Extras.dress(s, worn(Object.assign({}, h, { arms: [] })), {}).sheet, shop: { has: (k, v) => owns(h, k, v), start: starts(h).armour }, wear: l => { const [a, g] = [l.filter(Arms.is), l.filter(t => !Arms.is(t))]; return worn(Object.assign({}, h, { arms: a })).concat(g); }, raw: s, get: () => (h.arms || []).concat(h.gear.map(([id, n]) => token(id, n))), set: l => { h.arms = l.filter(t => Arms.is(t) && t !== "arm:fitted:1"); save(); draw(); }, click: (d, box) => {
+      if (d.ware) { const key = box.querySelector(`[data-shop="${d.ware}"]`).value, [k, v] = key.split(":"), why = key ? buyWare(C, i, key) : "Choose something first."; if (!why && k !== "weapon") h.arms = (h.arms || []).filter(t => !t.startsWith(`arm:${k}:`)).concat(k === "shield" ? "arm:shield:1" : "arm:armour:" + v); save(); draw(); return why || (k === "weapon" ? `${wareName(key)} bought. Pick it in the menus above to use it.` : `${wareName(key)} bought.`); }
+      if (d.unware) { sellWare(C, i, d.unware); save(); draw(); return wareName(d.unware) + " sold."; } if (!d.up) return ""; const why = buy(C, i, d.up); save(); draw(); return why || "Upgraded."; }, more: () => {
       const z = Extras.dress(s, tokens(h), {}).sheet, rows = [["temper-main", "Main weapon", ["w", "fist"]], ["temper-off", "Off-hand weapon", ["off-hand"]], ["temper-spare", "Fallback weapon", ["javelin", "sidearm", "blade"]]].map(([id, n, ids]) => { const a = z.abilities.find(x => ids.includes(x.id) && !(id === "temper-spare" && x.thrown && x.plus != null && z.abilities.some(w => w.id === "w" && x.name.startsWith(w.name + " (")))), p = price(id, 0, z); if (!a) return ""; const at = a.plus || 0; return `<div class="row between"><span>${n}: <b>${esc(a.name)}${at ? " +" + at : ""}</b></span>${at >= 3 ? `<span class="small dim">as good as it gets</span>` : `<button class="btn tiny" data-up="${id}" ${p > C.points ? "disabled" : ""} aria-label="Upgrade ${esc(a.name)} to +${at + 1} for ${num(p)} points">Upgrade to +${at + 1}: ${num(p)} points</button>`}</div>`; }).join("");
-      return `<h3>Enchantment</h3><p class="small dim">Raise one weapon at a time. ${num(C.points)} points left.</p>${rows}`; } });
+      const opt = key => { const p = warePrice(key), v = key.split(":")[1], low = key.startsWith("armour") && (ARMOUR[v].min || 0) > C.level; return `<option value="${key}" ${low || p > C.points ? "disabled" : ""}>${esc(wareName(key))}: ${low ? `from level ${ARMOUR[v].min}` : num(p) + " points"}${key === "shield" ? ", +2 AC" : key.startsWith("armour") ? ", AC " + ARMOUR[v].ac : ", " + esc(WEAPONS[v].d + " " + WEAPONS[v].t)}</option>`; };
+      const guns = Arms.weaponsOf(h.cls).map(([g, l]) => [g, l.filter(k => !owns(h, "weapon", k))]).filter(g => g[1].length), suits = Arms.trained(s.built).filter(k => !owns(h, "armour", k)).map(k => "armour:" + k).concat(SHIELD_CLASSES.includes(h.cls) && !owns(h, "shield") ? ["shield"] : []), sold = (h.own || []).filter(o => o[1]);
+      const row = (k, name, body) => body ? `<div class="row" style="align-items:end"><label style="flex:1;min-width:0">${name}<select data-shop="${k}"><option value="">Choose</option>${body}</select></label><button class="btn" data-ware="${k}" aria-label="Buy the chosen ${k === "weapon" ? "weapon" : "armour"}">Buy</button></div>` : "";
+      const shop = `<h3>Buy equipment</h3><p class="small dim">${num(C.points)} points left. Selling gives half back.</p>${row("weapon", "Weapons", guns.map(([g, l]) => `<optgroup label="${g}">${l.map(k => opt("weapon:" + k)).join("")}</optgroup>`).join(""))}${row("armour", "Armour and shields", suits.map(opt).join(""))}${sold.length ? `<div class="row chips">${sold.map(([key, p]) => `<button class="btn tiny" data-unware="${key}">Sell ${esc(wareName(key))}: ${num(Math.floor(p / 2))} points</button>`).join("")}</div>` : ""}`;
+      return `${shop}<h3>Enchantment</h3><p class="small dim">Raise one weapon at a time. ${num(C.points)} points left.</p>${rows}`; } });
   }
   let box;
   function openGear(i) {
@@ -131,7 +165,7 @@ const Campaign = (() => {
       const s = setup(C, f), sheets = s.sides.flat();
       root.innerHTML = `<section class="card stack"><div class="row between"><h2>${esc(f.name)}</h2>${hand ? "" : `<button class="btn tiny" data-cp="skip">Skip to the result</button>`}</div><div data-cr></div></section>`; const at = root.querySelector("[data-cr]");
       if (hand) Play.start({ root: at, setup: s, sheets, team: 0, seed: C.dice, done: finish, once: 1 });
-      else { const res = Engine.fight(Engine.prepare(s), C.dice, { log: 1, why: 1 }), end = () => { if (me === busy) finish(res); }, r = Replay(at, res, s.map, sheets); at.addEventListener("fightend", end); root.skip = () => { r.stop(); end(); document.getElementById("cpend").scrollIntoView({ block: "center" }); }; A.replay(r); r.play(); }
+      else { const res = Engine.fight(Engine.prepare(s), C.dice, { log: 1, why: 1 }), end = () => { if (me === busy) finish(res); }, r = Replay(at, res, s.map, sheets); at.addEventListener("fightend", end); root.skip = () => { r.stop(); r.go(r.length - 1); end(); document.getElementById("cpend").scrollIntoView({ block: "center" }); }; A.replay(r); r.play(); }
       root.scrollIntoView({ behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
     } catch (e) { now = null; root.innerHTML = `<p class="note err">${esc(e.message)}</p>`; }
   }
@@ -154,5 +188,5 @@ const Campaign = (() => {
     else if (k === "skip") document.getElementById("cpfight").skip();
     else if (f && k === "scout") scout(f, b); else if (f) fight(f, k === "play");
   }
-  return { page, open, reward, settle, fresh, sound, buy, sell, setup, price, road, init: a => { A = a; Challenge.init(a); }, stop: () => { busy++; } };
+  return { page, open, reward, settle, fresh, sound, buy, sell, buyWare, sellWare, owns, warePrice, setup, price, road, init: a => { A = a; Challenge.init(a); }, stop: () => { busy++; } };
 })();

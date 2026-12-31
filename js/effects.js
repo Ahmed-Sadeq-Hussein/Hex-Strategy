@@ -51,7 +51,7 @@ const Effects = (() => {
     spike(q, v) { const up = Math.sin(Math.min(1, q * 1.05 + 0.08) * Math.PI) ** 0.5, L = [0, 1, 2, 3].map(i => [3 + i * 6, 8 + rnd(v * 3 + i) * 14, (rnd(v + i * 5) - 0.5) * 12]); return (x, y) => { let b = 0; for (const [a, h, l] of L) { const t = (32 - y) / (h * up); if (t < 0 || t > 1) continue; const u = (x - a - Math.sin(t * 2) * l) / (2 * (1 - t) + 0.5); if (Math.abs(u) < 1) b = Math.max(b, u < 0 ? 0.75 : 0.35); } return b; }; },
     strands(q, v) { const r = 14 * Math.min(1, q * 3.5), fade = Math.max(0, q - 0.7) / 0.3; return (x, y) => { const X = x - 12, Y = y - 22, d = Math.hypot(X, Y); if (d > r || rnd(Math.floor(x) + Math.floor(y) * 57) < fade) return 0; const a = ((Math.atan2(Y, X) + v * 0.4) / 0.7854 % 1 + 1) % 1, side = Math.min(a, 1 - a) * d * 0.78; return side < 0.7 ? 0.95 : Math.abs((d + Math.cos((a - 0.5) * 3.14) * 1.4) % 4.5 - 2) < 0.6 ? 0.6 : 0; }; }
   };
-  const canvas = (w, h, d) => { const c = document.createElement("canvas"); c.width = w; c.height = h; c.getContext("2d").putImageData(new ImageData(d, w, h), 0, 0); return c; }, kept = new Map();
+  const canvas = Canvases.make, kept = new Map();
   const once = (k, make) => { let c = kept.get(k); if (!c) kept.set(k, c = make()); return c; };
   const cellData = (k, v, f) => field(CW, CH, k, CELL[FORM[k]](f / (FRAMES - 1), v + 1, f));
   const cell = (k, v, f) => once(`c${k}${v}.${f}`, () => canvas(CW, CH, cellData(k, v, f)));

@@ -155,13 +155,15 @@ function EngineFactory() {
     }
     // Rough damage per round. The tactics use it to judge who is worth stopping.
     wayOut(s);
+    /* Somebody holding axes or javelins fights up close and throws them when nobody is in reach. A single throw hits as hard, but would waste a second weapon, Rage and the like. Several throws a turn are worth keeping a distance for. */
+    const inHand = s.kind === "pc" && s.abilities.some(a => a.id === "w" && a.melee);
     let t = 1, melee = 0, ranged = 0;
     for (const a of s.abilities) {
       if (a.side === "ally" || a.side === "self" || a.cost === "reaction") continue;
       let v = a.avg * (a.count || 1) * (a.area ? 0.9 : 0.65) + (a.zone && a.zone.dmg ? Math.max(8, a.zone.dmg.reduce((q, d) => q + dice(d[0]).avg, 0)) : 0);
       if (a.daily) v *= 0.75;
       if (a.cost === "action") t = Math.max(t, v);
-      if (!a.daily && !a.area && a.cost === "action") { if (a.melee || (a.range != null && a.range <= 10 && !a.multi)) melee = Math.max(melee, a.avg * (a.count || 1)); else ranged = Math.max(ranged, a.avg * (a.count || 1)); }
+      if (!(inHand && a.thrown) && !a.daily && !a.area && a.cost === "action") { if (a.melee || (a.range != null && a.range <= 10 && !a.multi)) melee = Math.max(melee, a.avg * (a.count || 1)); else ranged = Math.max(ranged, a.avg * (a.count || 1)); }
       if (a.attack != null && a.melee) s.reach = Math.max(s.reach || 0, a.range);
     }
     s.threat = t + (s.traits.sneak ? dice(s.traits.sneak).avg * 0.7 : 0);
@@ -2186,7 +2188,7 @@ function EngineFactory() {
     /* Under somebody else's control: strikes the nearest friend. Returns false when there is nobody to turn on. */
     function betray(u, s) {
       const F = mates(u).filter(v => v !== u), a = u.sh.abilities.filter(q => q.weapon && q.attack != null && !q.area && !q.multi && !q.daily && !q.use && q.cost === "action").sort((x, y) => y.avg - x.avg);
-      u.S.lost++; if (s.src.team !== u.team) s.src.S.control += u.sh.threat;
+      u.S.lost++; if (s.src.team !== u.team) { s.src.S.control += u.sh.threat; s.src.S.held = (s.src.S.held || 0) + 1; }
       look(u);
       const all = a.flatMap(ab => F.map(t => ({ ab, t, s: spot(u, t.x, t.y, t.n, ab.range) }))).filter(o => o.s).sort((x, y) => y.ab.avg - x.ab.avg || ud(u, x.t) - ud(u, y.t));
       if (!all.length) { ev("lost", u, u.name + " stands idle, under " + s.src.name + "'s control."); return; }
@@ -2265,7 +2267,7 @@ function EngineFactory() {
       const lock = flag(u, "noAct");
       if (lock) {
         u.S.lost++;
-        if (lock.src.team !== u.team) lock.src.S.control += u.sh.threat;
+        if (lock.src.team !== u.team) { lock.src.S.control += u.sh.threat; lock.src.S.held = (lock.src.S.held || 0) + 1; }
         ev("lost", u, u.name + " loses the turn (" + lock.name.toLowerCase() + ").");
         if (lock.conds.includes("fleeing") && !flag(u, "noMove")) flee(u);
         return;
@@ -2672,7 +2674,7 @@ function EngineFactory() {
     const alive = [0, 1].map(standing);
     // What summoned creatures did counts for whoever called them.
     for (const v of units) if (v.summoner) {
-      const S = v.summoner.S; for (const k of ["dmg", "assist", "prevented", "control", "heal", "kills", "over", "resisted"]) S[k] += v.S[k];
+      const S = v.summoner.S; for (const k of ["dmg", "assist", "prevented", "control", "heal", "kills", "over", "resisted"]) S[k] += v.S[k]; if (v.S.held) S.held = (S.held || 0) + v.S.held;
       for (const k in v.S.by) { const n = v.sh.name + ": " + k, b = S.by[n] = S.by[n] || { uses: 0, dmg: 0, hits: 0 }, q = v.S.by[k]; b.uses += q.uses; b.dmg += q.dmg; b.hits += q.hits; }
     }
     const got = goal && goal.k === "escape" && done === null && !alive[0] && own.filter(v => v.team === 0 && v.away).length * 2 >= own.filter(v => v.team === 0).length;   // enough got away before the rest fell

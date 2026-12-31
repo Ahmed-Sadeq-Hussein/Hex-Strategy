@@ -68,7 +68,7 @@ function Placement(root, o) {
     if (!whole && w > 40 && units.length) { x0 = Math.min(...units.map(u => u.x)) - 6; x1 = Math.max(...units.map(u => u.x + u.n)) + 6; y0 = Math.min(...units.map(u => u.y)) - 6; y1 = Math.max(...units.map(u => u.y + u.n)) + 6; const need = Math.max(x1 - x0, (y1 - y0) * 1.6, 30); const mx = (x0 + x1) / 2, my = (y0 + y1) / 2; x0 = mx - need / 2; x1 = mx + need / 2; y0 = my - need / 3.2; y1 = my + need / 3.2; x0 = Math.max(0, Math.floor(x0)); y0 = Math.max(0, Math.floor(y0)); x1 = Math.min(w, Math.ceil(x1)); y1 = Math.min(h, Math.ceil(y1)); }
     view = [x0, y0, x1 - x0, y1 - y0]; S = Math.min(44, 1300 / view[2]);
     cv.width = Math.round(view[2] * S); cv.height = Math.round(view[3] * S); cv.style.maxWidth = `calc(68vh * ${(view[2] / view[3]).toFixed(3)})`;
-    bg = document.createElement("canvas"); bg.width = cv.width; bg.height = cv.height; Board.ground(bg, { rows: map.rows.slice(view[1], view[1] + view[3]).map(r => r.slice(view[0], view[0] + view[2])) }, S);
+    bg = Canvases.make(cv.width, cv.height); Board.ground(bg, { rows: map.rows.slice(view[1], view[1] + view[3]).map(r => r.slice(view[0], view[0] + view[2])) }, S);
     draw();
   }
   function draw() {
@@ -86,6 +86,7 @@ function Placement(root, o) {
   cv.onpointermove = e => { if (!drag) { const u = hit(e); cv.style.cursor = u ? "grab" : ""; u ? Tip.show(e, `<b>${Describe.esc(u.name)}</b>${u.buffs ? "<br>" + Describe.esc(u.buffs) : ""}`) : Tip.hide(); return; } Tip.hide(); const [x, y] = at(e); drag.x = Math.round(x - drag.dx); drag.y = Math.round(y - drag.dy); draw(); };
   cv.onpointerup = () => { if (!drag) return; const d = drag; drag = null; if (d.x !== d.u.x || d.y !== d.u.y) o.move(d.u, d.x, d.y, units); else draw(); };
   cv.onpointercancel = () => { drag = null; draw(); }; cv.onpointerleave = () => Tip.hide();
+  Canvases.onReset(cv, draw);
   addEventListener("artstyle", function again() { if (!cv.isConnected) removeEventListener("artstyle", again); else draw(); });
   setup();
   return { redraw: setup, drop: (e, id) => { const u = hit(e); if (u) o.drop(u, id); }, whole: v => { whole = v; setup(); }, big: w > 40 };

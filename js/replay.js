@@ -3,6 +3,7 @@ const Board = (() => {
   const css = k => getComputedStyle(document.documentElement).getPropertyValue(k).trim();
   const TINT = { fire: "#f0602c", cold: "#58b7ea", lightning: "#6f7df2", acid: "#8cc63f", poison: "#5a9c3c", necrotic: "#6b4c8f", radiant: "#f3c12d", force: "#b25ce0", thunder: "#7f96b2", psychic: "#dd5fa8", heal: "#1fae6b", magic: "#8f7ae8", slashing: "#c94f4f", piercing: "#c94f4f", bludgeoning: "#c94f4f" };
   function ground(c, map, s) {
+    if (!c.floor) c.addEventListener("contextrestored", () => ground(c, ...c.floor)); c.floor = [map, s];   // see canvases.js
     const x = c.getContext("2d"), rows = map.rows, col = { "#": css("--wall"), "~": css("--rough"), o: css("--floor"), "^": css("--hazard"), x: css("--chasm"), s: css("--shallow"), w: css("--deep"), ".": css("--floor"), "+": css("--floor") };
     x.fillStyle = col["."]; x.fillRect(0, 0, c.width, c.height);
     rows.forEach((r, j) => [...r].forEach((ch, i) => {
@@ -56,10 +57,10 @@ function Replay(root, fight, map, sheets, live) {
   root.innerHTML = `<div class="stage"><div class="stack"><canvas role="img" aria-label="Battle map"></canvas>
     <div data-a="panel" class="stack"></div><input type="range" ${live ? "hidden" : ""} min="0" max="${events.length - 1}" value="0" aria-label="Position in the fight">
     <div class="row"><button class="btn main" data-a="play" ${live ? "hidden" : ""}>Play</button><button class="btn" ${live ? "hidden" : ""} data-a="back" aria-label="One step back">Back</button><button class="btn" ${live ? "hidden" : ""} data-a="next" aria-label="One step forward">Next</button><label class="row small" style="display:flex">Speed <select data-a="speed" style="width:auto"><option value="1">Normal</option><option value="2.5">Fast</option><option value="6">Very fast</option></select></label>${big ? `<button class="btn" data-a="cam" aria-pressed="false">Whole map</button>` : ""}<span class="dim small" data-a="round" aria-live="off"></span></div>
-    <p class="dim small">Outer ring: hit points. Faded: unconscious. Wings: flying over a drop. Small dots: conditions (point at a token to read them).</p><div class="key areas" data-a="areas" aria-label="Areas in effect"></div></div><div class="stack logs"><div class="log" tabindex="0" aria-label="Fight log"></div><div data-a="why" class="whybox small" role="status">${events.some(e => e.w) || live ? "Press <b>why?</b> beside a line to see what the creature was choosing between." : ""}</div></div></div>`;
+    <p class="dim small">Outer ring: hit points. Faded: unconscious. Wings: flying over a drop. Small dots: conditions (point at a token to read them).</p><div class="key areas" data-a="areas" aria-label="Areas in effect"></div></div><div class="stack logs"><div class="log" tabindex="0" aria-label="Fight log"></div><div data-a="why" class="whybox small" role="status">${events.some(e => e.w) || live ? "Press <b>why?</b> beside a line to see what the creature was choosing between." : ""}</div></div></div><div data-a="sum"></div>`;
   const cv = root.querySelector("canvas"), cx = cv.getContext("2d"), bar = root.querySelector("input"), log = root.querySelector(".log"), play = root.querySelector("[data-a=play]"), rd = root.querySelector("[data-a=round]");
   cv.width = VW * S * dpr; cv.height = VH * S * dpr; cv.style.maxWidth = `calc(78vh * ${(VW / VH).toFixed(3)})`;
-  const bg = document.createElement("canvas"); const bs = Math.min(S * dpr, 2400 / Math.max(W, H)); bg.width = Math.round(W * bs); bg.height = Math.round(H * bs); Board.ground(bg, map, bs);
+  const bs = Math.min(S * dpr, 2400 / Math.max(W, H)), bg = Canvases.make(Math.round(W * bs), Math.round(H * bs)); Board.ground(bg, map, bs);
   let areas = [], shown = null; const key = root.querySelector("[data-a=areas]"), inArea = (z, x, y) => { if (z.c) return z.c.includes(Math.floor(y) * W + Math.floor(x)); const s = state[z.u], u = units[z.u], r = z.r / 5; return s && u && s[5] < 1 && x >= s[0] - r && x < s[0] + u.n + r && y >= s[1] - r && y < s[1] + u.n + r; };
   let at = 0, playing = false, speed = 1, units, state, fx = [], raf = 0, last = 0, wait = 0, move = null, dead = false;
   const doors = []; map.rows.forEach((r, j) => [...r].forEach((ch, i) => { if (ch === "+") doors.push(j * W + i); })); let ajar = new Set();
@@ -85,7 +86,11 @@ function Replay(root, fight, map, sheets, live) {
     if (e.o) ajar = new Set(e.o);
     if (e.form) { units[e.u].max = e.form[0]; units[e.u].n = e.form[1]; units[e.u].shape = e.form[2]; }
   }
+  const sum = root.querySelector("[data-a=sum]"); let told = null;
+  /* The summary comes with the last event, and goes away again when somebody steps back. */
+  function tell() { const f = !fight.ask && at >= events.length - 1 ? fight : null; if (f === told) return; told = f; sum.innerHTML = f ? Summary.html(f) : ""; }
   function mark() {
+    tell();
     bar.value = at; rd.textContent = "Round " + events[at].r;
     if (shown !== areas) { shown = areas; const seen = new Set(); key.innerHTML = areas.map(z => { const t = `${esc(z.n)} (${esc(units[z.u] ? units[z.u].name.replace(/ \([^)]*\)/g, "") : "")})`; if (seen.has(t)) return ""; seen.add(t); return `<span><i style="background:${Board.look(z)[0]}"></i>${t}</span>`; }).join(""); }
     let cur = null; for (const [i, el] of lineEls) { el.style.opacity = i <= at ? 1 : 0.35; if (i <= at) cur = el; }
@@ -225,6 +230,7 @@ function Replay(root, fight, map, sheets, live) {
     draw(dt);
     if (playing || fx.length || move) raf = requestAnimationFrame(loop); else raf = 0;
   }
+  Canvases.onReset(cv, () => { if (!raf) draw(0); });
   addEventListener("artstyle", function again() { if (dead || !root.isConnected) removeEventListener("artstyle", again); else if (!raf) draw(0); });
   const kick = () => { if (!raf) { last = performance.now(); raf = requestAnimationFrame(loop); } };
   function go(i) { cam = null; at = Math.max(0, Math.min(events.length - 1, i)); fx = []; move = null; build(at); mark(); draw(0); }
@@ -242,7 +248,7 @@ function Replay(root, fight, map, sheets, live) {
   cv.onmouseleave = () => Tip.hide();
   go(0);
   /* New events for the same fight: play on from here, or jump straight to the end (undo). */
-  function extend(f, jump) { events = f.log.events; write(); if (jump || at >= events.length) go(events.length - 1); else { mark(); toggle(true); } }
+  function extend(f, jump) { fight = f; events = f.log.events; write(); if (jump || at >= events.length) go(events.length - 1); else { mark(); toggle(true); } }
   return { stop, play: () => toggle(true), go, extend, redraw: () => { if (!raf) draw(0); }, panel: root.querySelector("[data-a=panel]"), get state() { return state; }, get units() { return units; }, get at() { return at; }, get playing() { return playing; }, get length() { return events.length; } };
 }
 const Tip = (() => { let el; return { show(e, html) { if (!el) { el = document.createElement("div"); el.className = "tip"; document.body.append(el); } el.hidden = false; el.innerHTML = html; el.style.left = Math.min(innerWidth - el.offsetWidth - 8, e.clientX + 14) + "px"; el.style.top = Math.min(innerHeight - el.offsetHeight - 8, e.clientY + 14) + "px"; }, hide() { if (el) el.hidden = true; } }; })();
