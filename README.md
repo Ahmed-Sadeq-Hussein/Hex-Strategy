@@ -39,7 +39,7 @@ Set up a fight for a fifth edition game, play it hundreds of times on a real gri
 - **Items and kits:** 211 items, 16 ready-made kits and a kit builder. Attunement and item slots are enforced.
 - **Starting kits, shields and fighting styles:** each class has at least three starting kits to choose from. A shield is its own choice: it adds 2 to AC, needs a free hand, and rules out two-handed weapons and grappling. Fighters, paladins and rangers pick from six fighting styles.
 - **Variants:** 11 ways to change any creature, such as Elite, Minion or Fiery.
-- **Create a character:** 9 races, 12 classes with 8 to 10 subclasses each, 10 backgrounds, 46 feats, levels 1 to 20.
+- **Create a character:** 14 races, 12 classes with 8 to 10 subclasses each, 10 backgrounds, 86 feats including 15 racial ones, levels 1 to 20.
 - **Reactions:** turn a hit aside, soften it, strike back, step in for an ally, punish a spell and more. When you play by hand, the fight stops and asks which reaction to take. You and the computer can both ready an attack.
 
 Everything stays in your browser. Nothing is uploaded.
@@ -107,7 +107,7 @@ Three of the parts (`usage0` to `usage2`) give the computer every distinct abili
 - Regenerating creatures die at 0 hit points. Subclasses start at level 1.
 - Imps, duergar and other creatures that turn themselves invisible use the Invisibility spell's rules. Blood Frenzy, damage absorption and healing touches are simulated.
 - Each creature's sheet lists its own abilities that are not simulated.
-- The free rules include one subclass per class. The other seven to nine in each class, and six of the ten backgrounds, are originals written for this project. So are 101 creatures, most feats and some items, all marked. Original feats have their own names, because most well-known feats are not in the free rules.
+- The free rules include one subclass per class. The other seven to nine in each class, and six of the ten backgrounds, are originals written for this project. So are 101 creatures, and some items, all marked. The feats work like the ones players know, but every description here is written from scratch.
 - Walls of fire and blades do not block movement or sight. Wall of Stone, Wall of Force and doors do. Moonbeam stays where it was cast.
 - Loot odds, boss phases and lairs were written for this project.
 - Characters read from a file keep their numbers, but use this app's version of their class.

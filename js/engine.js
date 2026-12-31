@@ -657,7 +657,7 @@ function EngineFactory() {
       if (t.sh.phase && !t.used.phase && t.hp <= t.max * t.sh.phase.at) phase(t);
       const sp = t.sh.traits.split;
       if (sp && t.hp >= 10 && types.some(x => sp.includes(x)) || sp && t.hp >= 10 && parts.some(q => sp.includes(q[1]) && q[0] > 0)) divide(t);
-      if (total > 0) jolt(t, total, o.darts);
+      if (total > 0) jolt(t, total, o.darts, src);
       return eff;
     }
     /* Holding on to a spell through pain. Every dart of a Magic Missile is a hit of its own. */
