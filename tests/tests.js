@@ -813,12 +813,35 @@ T.parts.minds = () => {
   const c = mon("vampire-spawn-bf"); f = sim([c], rep("knight", 2), { map: FLAT(6, 3), maxRounds: 8 }); let k = 0; for (let i = 0; i < 30; i++) k += f(i).units[0].S.did["multiattack+"] ? 1 : 0; ok("two claws on the same target grab it", k > 3, k);
 };
 
+T.parts.bestParties = () => {
+  const E = Object.entries(BEST), odd = E.filter(([, b]) => b.party.length !== 4 || new Set(b.party.map(x => x.split(":")[0])).size !== 4 || b.party.some(x => { const [c, s] = x.split(":"); return !CLASSES[c] || !Object.hasOwn(CLASSES[c].subs, s); }));
+  ok("best parties are four different classes with real subclasses", E.length > 50 && !odd.length, odd.map(x => x[0]).join(", ") || E.length);
+  const w = q => 100 * q.win - 8 * q.dead - 2 * q.fell - q.rounds, worse = E.filter(([, b]) => w(b.q) < w(b.ready)); ok("each one does better than the ready-made party", !worse.length, worse.map(x => x[0]).join(", "));
+};
+T.parts.campaign = () => {
+  const four = l => [["quick:fighter:" + l, 1]], presets = [["Rats", four(1), [["rat", 2]], "field"], ["Goblins", four(1), [["goblin", 2]], "forest"], ["Wolves", four(2), [["wolf", 3]], "forest"], ["Ogre", four(5), [["ogre", 1]], "field"], ["Tarrasque", four(20), [["tarrasque", 1]], "field"], ["The Unwritten King's last stand", four(20), [["own-unwritten-king", 1]], "throne"]];
+  const made = {}, sheet = r => { if (!r.startsWith("quick:")) return MONSTERS.find(m => m.id === r); if (!made[r]) { const [, c, l, s, race] = r.split(":"), k = STARTERS[c][0]; made[r] = makeCharacter({ name: c, cls: c, level: +l, sub: s, race: race || "human", bg: "soldier", kit: k.id, weapon: k.weapon, shield: k.shield }); } return made[r]; };
+  Campaign.init({ presets, sheet, keep: () => { }, load: (k, d) => d });
+  const c = Campaign.fresh("normal"), names = () => Campaign.open(c).map(f => f.name).join(), res = (winner, down) => ({ winner, units: c.heroes.map((_, i) => ({ dead: false, S: { downs: down && !i ? 1 : 0 } })) }), f = n => Campaign.road(c.mode).find(x => x.name === n), KING = "The Unwritten King's last stand";
+  ok("a campaign opens with its own level and the next one", names() === "Rats,Goblins,Wolves", names());
+  let r = Campaign.settle(c, f("Goblins"), res(0)); ok("a fight at your level pays points but no level", c.level === 1 && r.points > 0 && !r.up && r.clean, r.points); const same = r.points;
+  r = Campaign.settle(c, f("Wolves"), res(0, 1)); ok("a fight above your level gives a level", c.level === 2 && r.up === 1 && !r.clean); ok("the next level up opens even across a gap", names() === "Rats,Ogre", names());
+  r = Campaign.settle(c, f("Rats"), res(0)); ok("a fight below your level pays half and gives no level", c.level === 2 && Math.abs(r.points - same / 2) <= 5, same + " then " + r.points);
+  const p = c.points; Campaign.settle(c, f("Ogre"), res(-1)); ok("a draw costs nothing", c.flags === 3 && c.points === p); Campaign.settle(c, f("Ogre"), res(0)); ok("the last boss waits for the others", names() === "Tarrasque", names());
+  Campaign.settle(c, f("Tarrasque"), res(0)); ok("then it opens", names() === KING); for (let i = 0; i < 2; i++) Campaign.settle(c, f(KING), res(1)); ok("two losses are survivable", !c.over && c.flags === 1); ok("a third ends it", Campaign.settle(c, f(KING), res(1)).over === -1 && c.over === -1);
+  const g = Campaign.fresh("normal"); g.points = 200; ok("gear is paid for once and not twice", !Campaign.buy(g, 0, "cloak-protection") && g.points === 50 && !!Campaign.buy(g, 0, "cloak-protection") && !!Campaign.buy(g, 1, "cloak-protection") && g.points === 50); Campaign.sell(g, 0, "cloak-protection"); ok("selling gives half back", g.points === 125 && !g.heroes[0].gear.length);
+  Campaign.buy(g, 0, "healing"); const s = Campaign.setup(g, f("Goblins")); ok("gear goes into the fight", s.sides[0].length === g.heroes.length && s.sides[0][0].worn.list.some(x => x[0] === "healing"));
+  ok("a damaged save is not used", !Campaign.sound({ mode: "normal", heroes: [{ cls: "nobody" }], done: [] }, "normal") && !Campaign.sound(Object.assign({}, g, { points: -5 }), "normal") && !!Campaign.sound(JSON.parse(JSON.stringify(g)), "normal"));
+  const h = Campaign.fresh("hard"), wrong = [], big = []; for (let i = 1; i <= 20; i++) { const [x, ...more] = Campaign.open(h); if (more.length || !x || x.level !== h.level || x.level !== i) { wrong.push(i); break; } try { Engine.fight(Engine.prepare(Object.assign(Campaign.setup(h, x), { maxRounds: 0 })), 1); } catch (e) { big.push(x.name + ": " + e.message); } Campaign.settle(h, x, { winner: 0, units: h.heroes.map(() => ({ S: {} })) }); }
+  ok("the hard campaign has one fight at every level", !wrong.length && h.over === 1 && h.level === 20, wrong.join()); ok("everybody fits on its maps", !big.length, big.join("; "));
+};
+
 /* The app's own workers, once with the Rust engine and once without: every number on the results page has to agree. */
 T.parts.engines = async () => {
-  const by = id => MONSTERS.find(m => m.id === id), x = (id, n) => Array(n).fill(by(id)), map = id => MAPS.find(m => m.id === id), team = (l, ...c) => c.map(k => makeCharacter({ name: k, cls: k, level: l })), four = l => team(l, "fighter", "cleric", "rogue", "wizard");
+  const by = id => MONSTERS.find(m => m.id === id), x = (id, n) => Array(n).fill(by(id)), map = id => MAPS.find(m => m.id === id), team = (l, ...c) => c.map(k => makeCharacter({ name: k, cls: k, level: l })), four = l => team(l, "fighter", "cleric", "rogue", "wizard"), kitted = (l, ...c) => c.map(k => { const o = STARTERS[k][0]; return makeCharacter({ name: k, cls: k, level: l, kit: o.id, weapon: o.weapon, shield: o.shield }); });
   const mk = (m, a, b, o) => Object.assign({ map: map(m), sides: [a, b], start: [a.map(() => []), b.map(() => [])], book: Object.fromEntries(MONSTERS.map(q => [q.id, q])), surprise: 0, policy: ["all", "all"], plan: ["clever", "clever"], maxRounds: 25, rules: {}, gap: 0, spots: null }, o);
   const list = [["goblins", mk("forest", four(1), x("goblin", 6)), 1], ["trolls", mk("bridge", four(7), x("troll", 3)), 1], ["a dragon", mk("field", four(12), x("adult-red-dragon", 1)), 1], ["summoners and beast shapes", mk("forest", team(8, "druid", "druid", "ranger", "paladin"), x("troll", 3)), 1], ["creatures thinking ahead", mk("forest", x("orc", 2), x("goblin", 3), { plan: ["ahead", "ahead"] }), 1],
-    ["a house rule", mk("forest", four(1), x("goblin", 6), { rules: { flanking: 1 } }), 0], ["a switched-off ability", mk("forest", four(3), x("ghoul", 4), { ablate: [{ noAoe: 1 }, {}] }), 0]];
+    ["characters with their starting kits", mk("forest", kitted(5, "fighter", "cleric", "rogue", "wizard"), x("ogre", 3)), 1], ["holy water against the undead", mk("forest", kitted(3, "cleric"), x("zombie", 2)), 0], ["a house rule", mk("forest", four(1), x("goblin", 6), { rules: { flanking: 1 } }), 0], ["a switched-off ability", mk("forest", four(3), x("ghoul", 4), { ablate: [{ noAoe: 1 }, {}] }), 0]];
   const play = async k => { Runner.use(k); const o = []; for (const [, raw] of list) o.push(await Runner.run(raw, 24, 1)); return o; }, a = await play(""), b = await play("js");
   list.forEach(([name, , rust], i) => { ok("the same results page with " + name, JSON.stringify(Score.summarise(a[i])) === JSON.stringify(Score.summarise(b[i]))); ok(name + (rust ? " run in Rust" : " stay in JavaScript"), a[i].rust === (rust ? 24 : 0) && b[i].rust === 0, a[i].rust + " of 24"); });
   Runner.use("");

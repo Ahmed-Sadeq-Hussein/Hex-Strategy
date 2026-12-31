@@ -14,7 +14,7 @@ function RustBridgeFactory(Engine) {
   const SPECIAL = ["", "sleep", "counterspell", "shield", "parry", "cut", "dispel"], SHAPES = ["sphere", "cube", "cone", "line", "wall", "aura"], UNTIL = ["srcStart", "stand", "tgtEnd", "hurt", "aura"];
   // Fields the Rust engine understands, then fields that never change how a fight plays out.
   const ABILITY = ("cost attack weapon melee range long dmg multi magical finesse avg covered parts ranges rider vsGrappled advDmg critDmg charge use passive side spell slot grows daily innate conc follow notSelf needs count targets alt combo " +
-    "save status heal up area zone grants special pool destroy eager lifesteal corrode halfAt held teleport leave cure when die bonus any ally far self near only half take dire types counter mod summon shape legend push darts noCover once step stepFeet stepSafe after dash raise slay mine sure id name text desc note src tag plus ammo thrown versatile grown mastery").split(" ");
+    "save status heal up area zone grants special pool destroy eager lifesteal corrode halfAt held teleport leave cure when die bonus any ally far self near only half take dire types counter mod summon shape legend push darts noCover once step stepFeet stepSafe after dash raise slay mine sure id name text desc note src tag plus ammo thrown versatile grown mastery item").split(" ");
   const STATUS = "name conds mods rounds until saveEnds saveHurt saveStat dc endOnDmg shrug wake escape dot once bound temp tempTurn worsen cap maxSize maxHp only not charm aura crash deft frail images text".split(" ");
   const MODS = "atk atkDice saves dexSave saveDice ac speed advAtk disAtk advAgainst disAgainst saveAdv dmg dmgType meleeOnly resist mark hasteAct oneAttack noReact noCast noHeal".split(" ");
   const ZONE = "name any late difficult obscure burns ground step startOnly noCast follow immuneOnSave half radius steer drift left pool solid save dmg status ally look text".split(" ");
@@ -25,7 +25,7 @@ function RustBridgeFactory(Engine) {
   const FORMAT = 5, NEWER = ["hurtOnly", "kiDash", "wideAura", "relentlessRage", "aim", "devotion"], LATER = NEWER.concat("ownLuck", "hurl", "frenzy", "absorb", "foeSlayer", "refill"); const OLDEST = 5; let format = FORMAT;
   class Refused extends Error {}
   const no = why => { throw new Refused(why); };
-  const known = (o, list, what) => { for (const k in o) if (o[k] != null && o[k] !== false && !list.includes(k)) no(what + " uses " + k); };
+  const known = (o, list, what, also) => { for (const k in o) if (o[k] != null && o[k] !== false && !list.includes(k) && k !== also) no(what + " uses " + k); };
   const yes = v => v ? 1 : 0;
 
   const typeOf = t => { const i = TYPES.indexOf(t); if (i < 0 || i > 12) no("damage type " + t); return i; };
@@ -42,6 +42,7 @@ function RustBridgeFactory(Engine) {
     /* The number of a sheet that turns up during the fight. A beast shape shares its limited uses with whoever wears it. */
     const later = (s, used) => { if (!extra.has(s)) { extra.set(s, own + extra.size); queue.push([s, used]); } return extra.get(s); };
     const put = (...v) => { for (const x of v) out.push(x); };
+    const picky = [], present = new Set();   // extra damage against some types only: the Rust engine leaves it out, so nobody of those types may be here
     const dice = s => { const d = Engine.dice(s); if (d.terms.length > 1) no("the dice " + s); const t = d.terms[0] || [0, 1]; put(t[0], t[1], d.flat); };
     const maybe = (v, f) => { put(v != null && v !== false ? 1 : 0); if (v != null && v !== false) f(v); };
     const dmg = d => { dice(d[0]); put(typeOf(d[1])); };
@@ -79,7 +80,8 @@ function RustBridgeFactory(Engine) {
       const at = sh.name + ": " + a.name, cost = ["action", "bonus", "reaction", "legendary"].indexOf(a.cost), side = [undefined, "ally", "self"].indexOf(a.side), special = SPECIAL.indexOf(a.special || "");
       if (cost < 0) no(at + " is a " + a.cost); if (a.dash && a.cost !== "legendary") no(at + " is a dash"); if (a.zone && (a.zone.cage || a.zone.solid > 2)) no(at + " uses walls of force");
       if (a.shape && a.side === "ally") no(at + " changes a friend's shape");
-      known(a, ABILITY, at); if (side < 0) no(at + " is for " + a.side); if (special < 0) no(at + " uses " + a.special);
+      if (a.vs) picky.push([a.vs[0], at]);
+      known(a, ABILITY, at, "vs"); if (side < 0) no(at + " is for " + a.side); if (special < 0) no(at + " uses " + a.special);
       put(cost, yes(a.multi), yes(a.attack != null), a.attack || 0, yes(a.weapon), yes(a.melee), yes(a.covered), yes(a.passive), side, a.spell == null ? -1 : a.spell, a.slot || 0, yes(a.grows), yes(a.daily), a.range, a.long || 0, a.avg,
         yes(a.magical), yes(a.finesse), yes(a.vsGrappled), yes(a.innate), yes(a.conc), yes(a.follow), yes(a.notSelf), a.needs ? key(a.needs) : -1, key(a.name));
       const u = a.use; if (u) known(u, ["recharge", "res", "n", "per", "group", "short"], at + " use");
@@ -99,7 +101,7 @@ function RustBridgeFactory(Engine) {
     }
     function sheet(s, used) {
       for (const k of ["startHp", "phase", "role", "lair"]) if (s[k]) no(s.name + " uses " + k);
-      known(s.traits, TRAITS.concat(LATER), s.name);
+      known(s.traits, TRAITS.concat(LATER), s.name); present.add(s.type);
       const T = s.traits, spell = f => yes(s.abilities.some(f)); used = used || new Map();
       put(s.n, s.rank, yes(s.kind === "pc"), s.ac, s.hp, s.temp || 0, s.speed, s.fly || 0, s.reach, s.threat, yes(s.ranged), yes(s.canShoot), yes(s.ranged || s.abilities.some(a => a.heal || a.spell > 0)), yes(s.hasArea), yes(s.metal), yes(s.rusts), yes(s.blinks), s.oneHit, s.attacks,
         spell(a => a.multi), spell(a => a.spell > 0), spell(a => a.spell != null && a.cost !== "reaction"), s.cr == null ? -1 : s.cr, kind(s.type), yes(s.type === "undead"), yes(s.type === "fiend"), yes(s.type === "construct"), s.abil.int, s.mods.str, s.mods.dex, s.prof || 2,
@@ -117,7 +119,8 @@ function RustBridgeFactory(Engine) {
       list(s.always, x => status(x, s.name)); list(s.innate, z => zone(Object.assign({ left: 999, follow: 1 }, z), "", s.name));
     }
     /* Everyone who fights from the start, then every sheet they can bring in: 1 before each, 0 at the end. */
-    function sides(l) { own = l[0].length + l[1].length; for (const side of l) { put(side.length); for (const s of side) sheet(s); } for (let i = 0; i < queue.length; i++) { put(1); sheet(...queue[i]); } put(0); }
+    function sides(l) { own = l[0].length + l[1].length; for (const side of l) { put(side.length); for (const s of side) sheet(s); } for (let i = 0; i < queue.length; i++) { put(1); sheet(...queue[i]); } put(0);
+      for (const [types, at] of picky) if ([...present].some(t => types.some(k => t.startsWith(k)))) no(at + " is stronger against somebody here"); }
     /* The words behind the numbers, for reading results back: abilities, areas and effects by key, and sheets by number. */
     const names = l => ({ keys: [...keys.keys()], sheets: l.flat().concat([...extra.keys()]).map(s => s.name) });
     return { out, put, dice, sides, names };

@@ -8,7 +8,7 @@ HERE = Path(__file__).resolve().parent
 BROWSERS = [r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", r"C:\Program Files\Google\Chrome\Application\chrome.exe", "google-chrome", "chromium"]
 FLAGS = ["--no-sandbox"] if os.environ.get("CI") else []          # test machines often forbid the browser's sandbox; only our own files are opened
 EXE = next(b for b in BROWSERS if os.path.exists(b) or not b.startswith("C:"))
-PARTS = sys.argv[1:] or ["start", "art", "engines", "tips", "challenge", "water", "usage0", "usage1", "usage2", "minds", "passiveFeats", "passiveItems", "reactions", "gear", "feats", "capstones", "build", "files", "luck", "day", "balance", "attacks", "features", "bosses", "pages", "resources", "rules", "damage", "saves", "effects", "space", "creatures0", "creatures1", "creatures2", "creatures3", "characters", "classRules", "fixes", "newRules", "sheets", "sandbox", "areas", "items", "originals", "maps", "tactics", "ahead", "legendary", "doors", "shapes", "goals", "phases", "why", "play", "playMagic", "creatureTraits", "banish", "closeIn"]
+PARTS = sys.argv[1:] or ["start", "art", "engines", "tips", "challenge", "bestParties", "campaign", "water", "usage0", "usage1", "usage2", "minds", "passiveFeats", "passiveItems", "reactions", "gear", "feats", "capstones", "build", "files", "luck", "day", "balance", "attacks", "features", "bosses", "pages", "resources", "rules", "damage", "saves", "effects", "space", "creatures0", "creatures1", "creatures2", "creatures3", "characters", "classRules", "fixes", "newRules", "sheets", "sandbox", "areas", "items", "originals", "maps", "tactics", "ahead", "legendary", "doors", "shapes", "goals", "phases", "why", "play", "playMagic", "creatureTraits", "banish", "closeIn"]
 
 
 def start():
@@ -24,7 +24,9 @@ def start():
     src = lambda n: (HERE.parent / "js" / n).read_text("utf-8")
     page = set(re.findall(r"[\w]+", re.sub(r"\([^()]*\) =>.*?(?=, \w+:|$)", "", next(l for l in src("app.js").splitlines() if "run, one, hand: playIt" in l))))
     clash = {b for b in re.findall(r'<button[^>]*data-a="(\w+)"', src("replay.js"))} & page
-    return f"{'PASS' if shown else 'FAIL'} the app opens and one click shows a fight\n{'PASS' if lines > 40 else 'FAIL'} with a full log  [{lines} lines]\n{'FAIL' if clash else 'PASS'} replay buttons do not trigger page buttons  [{' '.join(sorted(clash))}]\nDONE"
+    names = {n.encode().decode("unicode_escape") if "\\" in n else n for n in re.findall(r'\["([^"]+)", four\(', src("app.js"))}
+    best = set(re.findall(r'^  "([^"]+)": \{', src("best.js"), re.M))
+    return f"{'PASS' if names == best else 'FAIL'} every ready-made fight has a best party  [{len(best)} of {len(names)}{' ' + str(names ^ best) if names ^ best else ''}]\n{'PASS' if shown else 'FAIL'} the app opens and one click shows a fight\n{'PASS' if lines > 40 else 'FAIL'} with a full log  [{lines} lines]\n{'FAIL' if clash else 'PASS'} replay buttons do not trigger page buttons  [{' '.join(sorted(clash))}]\nDONE"
 
 
 def ready_made():

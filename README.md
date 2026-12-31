@@ -16,6 +16,8 @@ Set up a fight for a fifth edition game, play it hundreds of times on a real gri
 - **Pixel art:** a switch in the header swaps portraits for full-body pixel sprites, which move while a fight plays. They cover the 12 classes in every race and all 1,151 creatures. Creatures of one kind share a sprite, and families share a body: horses, birds, dragons and so on.
 - **Pixel spell effects:** with pixel art on, spells, shots and blows are animated by what they are: fireballs burst outwards, lightning jumps, clouds drift and fire walls burn. Lasting areas move too. Walls of stone, force, fire, thorns and ice stand up from the ground, webs, charms and stone cling to whoever they catch, and 33 emblems mark other spells. If your device asks for less motion, they are left out.
 - **Challenge:** a small game. You get credits and a random enemy, buy creatures, characters, buffs and gear, then fight it yourself or let the computer play your side. Prices were learned from tens of thousands of simulated battles. Every challenge has a link.
+- **Best parties:** for each of the 53 ready-made fights, a search over all 103 subclasses looked for the strongest party of four different classes. The Fight page loads it, shows how it compares with the ready-made one, and tells you if you beat it.
+- **Campaign:** up to five characters from level 1 to the last boss. Fights pay points for gear, and beating a fight above your level gives everybody a level. The **hard campaign** is twenty tougher fights in a row, each at exactly your level.
 - **Adventuring day:** up to eight fights in a row. Hit points, slots, potions and deaths carry over, with rests and loot in between.
 - **Encounter builder:** ask for a kind of enemy and a danger level, and it tests combinations against your party.
 - **Play it yourself:** run either side by hand against the computer, with undo.
@@ -28,7 +30,7 @@ Set up a fight for a fifth edition game, play it hundreds of times on a real gri
 - **House rules:** flanking, no magic, no summons, no healing, no legendary powers, no opportunity attacks, morale, brutal criticals, quick potions, sudden death, and weapon masteries from the 2024 free rules.
 - **Battle plans:** choose how each side thinks, from Basic to Think ahead, or test which plan works best for a fight.
 - **Maps:** 23, from a tavern to four of 100 by 100 squares, three of them with doors, plus random ones and your own drawings.
-- **Examples:** 38 ready-made fights, from cellar rats to a tarrasque.
+- **Examples:** 53 ready-made fights, from cellar rats to a tarrasque.
 - **Creatures:** 1,151 stat blocks: 1,018 from three free rule sets (330 from SRD 5.1, 328 from SRD 5.2.1, 360 from Black Flag) and 133 originals, with a "Campaign classics" list. Many creatures appear in more than one set, with different numbers. Some famous creatures are not in the free rules, so they are not included. You can paste in a sheet you own; it stays in your browser. Copy and edit them, add abilities with a form, paste a sheet as text, or open a fillable PDF or a Foundry actor file.
 - **Lasting areas and auras:** webs, fog, spikes, walls of fire, drifting clouds and auras stay on the map and are drawn in the replay.
 - **Water:** shallow water slows everyone. Deep water halves movement for anyone who cannot swim or fly and makes swinging weapons harder (stabbing is fine). Swimmers use their real swimming speeds, resist fire in deep water, and some cannot leave it. Drowning and depth are not simulated.
