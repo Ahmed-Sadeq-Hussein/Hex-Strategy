@@ -107,7 +107,7 @@ const Compare = (() => {
         // Which event was it?
         let at = 0, no = 0; const stop = i < 0 ? a.length : i;
         while (at < a.length) { let q = at + 6 + a[at + 5]; q += 1 + a[q] * 7; if (q > stop) break; at = q; no++; }
-        const all = f.log.events, ev = all.filter(e => !e.soft)[no] || {}, was = all.indexOf(ev), before = all.slice(Math.max(0, was - 6), Math.max(0, was)).map(e => e.txt).join(" | ");
+        const E = f.log.events, ev = E.filter(e => !e.soft)[no] || {}, was = E.indexOf(ev), before = E.slice(Math.max(0, was - 6), Math.max(0, was)).map(e => e.txt).join(" | ");
         bad.push(label(r) + " seed " + s + ": event " + no + " of " + f.log.events.length + ", " + ev.k + " '" + ev.txt + "' js[" + a.slice(at, at + 18) + "] rust[" + g.trace.slice(at, at + 18) + "] after: " + before);
       }
       for (const x of new Set(r.sides.flat().flatMap(m => m.id.split(":").length > 5 ? m.id.split(":").pop().split("&") : []))) { const b = blame[x] = blame[x] || [0, 0]; b[1]++; if (bad.length > worse) b[0]++; }
